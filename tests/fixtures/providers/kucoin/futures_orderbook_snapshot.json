@@ -1,0 +1,33 @@
+{
+  "_meta": {
+    "source": "https://api-futures.kucoin.com/api/v1/level2/snapshot?symbol=XBTUSDTM",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 1000 levels; sizes are contracts)"
+  },
+  "code": "200000",
+  "data": {
+    "sequence": 1750250876213,
+    "symbol": "XBTUSDTM",
+    "bids": [
+      [
+        59965.4,
+        126
+      ],
+      [
+        59963.6,
+        1
+      ]
+    ],
+    "asks": [
+      [
+        59965.5,
+        276
+      ],
+      [
+        59967.4,
+        100
+      ]
+    ],
+    "ts": 1795633890932000000
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "cts": null,
+    "asks": [
+      [
+        60230.2,
+        316637,
+        1
+      ],
+      [
+        60230.3,
+        6729,
+        1
+      ]
+    ],
+    "bids": [
+      [
+        60230.1,
+        320257,
+        1
+      ],
+      [
+        60230,
+        6738,
+        1
+      ]
+    ],
+    "version": 43911897625,
+    "timestamp": 1795634662423
+  },
+  "_meta": {
+    "source_url": "https://contract.mexc.com/api/v1/contract/depth/BTC_USDT?limit=5",
+    "captured_at": "2026-11-25T19:24:47.394Z",
+    "note": "real captured sample"
+  }
+}

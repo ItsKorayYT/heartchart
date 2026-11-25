@@ -1,0 +1,32 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634646016,
+  "data": [
+    [
+      "1735689420000",
+      "93652",
+      "93652.01",
+      "93640",
+      "93640",
+      "0.939115",
+      "87943.68182486",
+      "87943.68182486"
+    ],
+    [
+      "1735689480000",
+      "93640",
+      "93640",
+      "93623.01",
+      "93623.01",
+      "1.080977",
+      "101218.32424936",
+      "101218.32424936"
+    ]
+  ],
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/spot/market/history-candles?symbol=BTCUSDT&granularity=1min&limit=3&endTime=1735689600000",
+    "captured_at": "2026-11-25T19:24:30.717Z",
+    "note": "real captured sample"
+  }
+}

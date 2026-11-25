@@ -1,0 +1,30 @@
+{
+  "_meta": {
+    "venue": "coinbase-spot",
+    "source": "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60&start=2026-11-25T17:00:00Z&end=2026-11-25T19:00:00Z",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": "*",
+    "capturedAt": "2026-11-25T19:11:19.094Z",
+    "description": "Explicit start/end window returned 121 rows (2h of 1m candles + boundary); trimmed to 2 rows.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "candles": [
+    [
+      1795633200,
+      59617.29,
+      59699.08,
+      59650.91,
+      59650.93,
+      13.66671042
+    ],
+    [
+      1795633140,
+      59651.99,
+      59724.3,
+      59667.16,
+      59651.99,
+      5.92339397
+    ]
+  ]
+}

@@ -1,0 +1,16 @@
+﻿{
+    "_meta":  {
+                  "provider":  "eodhd",
+                  "label":  "403 Forbidden: exchanges-list with demo token",
+                  "captured_at_utc":  "2026-11-25T19:21:06Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin); no account, no browser",
+                  "request_url":  "https://eodhd.com/api/exchanges-list/?api_token=demo\u0026fmt=json",
+                  "http_status":  "403 Forbidden",
+                  "auth":  "demo token (documented, no account)",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "(absent)",
+                  "trimmed":  "not trimmed",
+                  "note":  "Demo token is NOT authorised for the exchange catalogue; body is the plain-text word Forbidden, not JSON."
+              },
+    "response":  "Forbidden"
+}

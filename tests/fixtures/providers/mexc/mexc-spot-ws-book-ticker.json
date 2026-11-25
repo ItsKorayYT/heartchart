@@ -1,0 +1,20 @@
+{
+  "channel": "spot@public.aggre.bookTicker.v3.api.pb@100ms@BTCUSDT",
+  "symbol": "BTCUSDT",
+  "symbolId": null,
+  "createTime": null,
+  "sendTime": 1795634925233,
+  "publicAggreBookTicker": {
+    "bidPrice": "60196.24",
+    "bidQuantity": "0.00734267",
+    "askPrice": "60196.25",
+    "askQuantity": "0.00898917",
+    "version": "87647631272",
+    "lastOrderCreateTime": 1795634925218
+  },
+  "_meta": {
+    "source_url": "wss://wbs-api.mexc.com/ws  (channel spot@public.aggre.bookTicker.v3.api.pb@100ms@BTCUSDT)",
+    "captured_at": "2026-11-25T19:29:10.241Z",
+    "note": "real captured sample (WebSocket frame, protobuf binary decoded to JSON)"
+  }
+}

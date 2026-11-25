@@ -1,0 +1,28 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634648485,
+  "data": [
+    {
+      "tradeId": "1509566615797907458",
+      "price": "60277.3",
+      "size": "0.0016",
+      "side": "buy",
+      "ts": "1795634648274",
+      "symbol": "BTCUSDT"
+    },
+    {
+      "tradeId": "1509566615797907456",
+      "price": "60277.3",
+      "size": "0.0024",
+      "side": "buy",
+      "ts": "1795634648274",
+      "symbol": "BTCUSDT"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/mix/market/fills?symbol=BTCUSDT&productType=usdt-futures&limit=3",
+    "captured_at": "2026-11-25T19:24:33.196Z",
+    "note": "real captured sample"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "_meta": {
+    "source": "https://api.crypto.com/exchange/v1/public/get-valuations?instrument_name=BTCUSD-PERP&valuation_type=mark_price&count=3",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 per-minute mark-price points)"
+  },
+  "id": -1,
+  "method": "public/get-valuations",
+  "code": 0,
+  "result": {
+    "data": [
+      {
+        "v": "59921.5",
+        "t": 1795633926000
+      },
+      {
+        "v": "59894.2",
+        "t": 1795633905000
+      }
+    ],
+    "instrument_name": "BTCUSD-PERP"
+  }
+}

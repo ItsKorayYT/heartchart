@@ -1,0 +1,26 @@
+{
+  "_meta": {
+    "source": "https://api.kucoin.com/api/v1/market/histories?symbol=BTC-USDT",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 100 trades)"
+  },
+  "code": "200000",
+  "data": [
+    {
+      "sequence": "25479014037078028",
+      "tradeId": "25479014037078028",
+      "price": "59970.5",
+      "size": "0.00001942",
+      "side": "sell",
+      "time": 1795633872709000000
+    },
+    {
+      "sequence": "25479014037078029",
+      "tradeId": "25479014037078029",
+      "price": "59970.2",
+      "size": "0.00001942",
+      "side": "sell",
+      "time": 1795633872709000000
+    }
+  ]
+}

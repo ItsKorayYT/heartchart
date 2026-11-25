@@ -1,0 +1,114 @@
+{
+  "_meta": {
+    "source": "POST https://api.hyperliquid.xyz/info  body {\"type\":\"perpCategories\"}  (and {\"type\":\"perpConciseAnnotations\"})",
+    "capturedAt": "2026-11-25T19:16:35.159Z",
+    "note": "real captured sample. perpCategories -> [[coin, category],...]; perpConciseAnnotations -> [[coin,{category,keywords?}],...]. Covers all currently-annotated deployed markets (includes delisted)."
+  },
+  "counts_by_category": {
+    "crypto": 12,
+    "stocks": 162,
+    "commodities": 24,
+    "indices": 27,
+    "preipo": 6,
+    "FX": 1,
+    "rates": 3,
+    "stock": 1,
+    "fx": 5
+  },
+  "indices": [
+    "flx:USA500",
+    "km:GLDMINE",
+    "km:SEMI",
+    "km:SMALL2000",
+    "km:US500",
+    "km:USENERGY",
+    "km:USTECH",
+    "mkts:SMALL2000",
+    "mkts:US500",
+    "mkts:USTECH",
+    "vntl:BIOTECH",
+    "vntl:DEFENSE",
+    "vntl:ENERGY",
+    "vntl:GOLDJM",
+    "vntl:INFOTECH",
+    "vntl:MAG7",
+    "vntl:NUCLEAR",
+    "vntl:ROBOT",
+    "vntl:SEMIS",
+    "vntl:SILVERJM",
+    "xyz:JP225",
+    "xyz:KR200",
+    "xyz:NIFTY",
+    "xyz:SP500",
+    "xyz:VIX",
+    "xyz:VOL",
+    "xyz:XYZ100"
+  ],
+  "commodities": [
+    "flx:COPPER",
+    "flx:GAS",
+    "flx:GOLD",
+    "flx:OIL",
+    "flx:PALLADIUM",
+    "flx:PLATINUM",
+    "flx:SILVER",
+    "km:GOLD",
+    "km:SILVER",
+    "km:USOIL",
+    "vntl:SOY",
+    "vntl:WHEAT",
+    "xyz:ALUMINIUM",
+    "xyz:BRENTOIL",
+    "xyz:CL",
+    "xyz:COPPER",
+    "xyz:CORN",
+    "xyz:GOLD",
+    "xyz:HO",
+    "xyz:NATGAS",
+    "xyz:PALLADIUM",
+    "xyz:PLATINUM",
+    "xyz:SILVER",
+    "xyz:WHEAT"
+  ],
+  "fx": [
+    "xyz:DXY",
+    "xyz:EUR",
+    "xyz:GBP",
+    "xyz:JPY",
+    "xyz:KRW",
+    "km:EUR"
+  ],
+  "preipo": [
+    "io:ANTH",
+    "io:OAI",
+    "vntl:ANTHROPIC",
+    "vntl:OPENAI",
+    "vntl:SPACEX",
+    "xyz:OURA"
+  ],
+  "rates": [
+    "para:10Y",
+    "para:2Y",
+    "para:30Y"
+  ],
+  "crypto": [
+    "flx:BTC",
+    "flx:USDE",
+    "flx:XMR",
+    "io:PRL",
+    "para:ANSEM",
+    "para:BTCD",
+    "para:DRV",
+    "para:HYPE2",
+    "para:OTHERS",
+    "para:PAPER",
+    "para:TOTAL2",
+    "para:TREAD"
+  ],
+  "stock_casing_variants": {
+    "stock": [
+      "para:AAOI"
+    ],
+    "stocks_count": 162
+  }
+}

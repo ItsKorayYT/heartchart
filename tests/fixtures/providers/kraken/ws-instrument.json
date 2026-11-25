@@ -1,0 +1,79 @@
+{
+  "_meta": {
+    "venue": "kraken-spot",
+    "source": "wss://ws.kraken.com/v2",
+    "method": "WebSocket",
+    "subscribe": {
+      "method": "subscribe",
+      "params": {
+        "channel": "instrument"
+      }
+    },
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:20:35.196Z",
+    "description": "Instrument channel snapshot: pairs (1436 on capture day) + assets; arrays trimmed to 2. Use symbol (BTC/USD) for v2 subscriptions.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "channel": "instrument",
+  "type": "snapshot",
+  "data": {
+    "assets": [
+      {
+        "id": "USD",
+        "status": "enabled",
+        "precision": 4,
+        "precision_display": 2,
+        "borrowable": true,
+        "collateral_value": 1,
+        "class": "currency",
+        "margin_rate": 0.025
+      },
+      {
+        "id": "EUR",
+        "status": "enabled",
+        "precision": 4,
+        "precision_display": 2,
+        "borrowable": true,
+        "collateral_value": 1,
+        "class": "currency",
+        "margin_rate": 0.02
+      }
+    ],
+    "pairs": [
+      {
+        "symbol": "EUR/USD",
+        "base": "EUR",
+        "quote": "USD",
+        "status": "online",
+        "qty_precision": 8,
+        "qty_increment": 1e-8,
+        "price_precision": 5,
+        "cost_precision": 5,
+        "marginable": false,
+        "has_index": false,
+        "ws_display_price_precision": 5,
+        "cost_min": 0.5,
+        "tick_size": 0.00001,
+        "price_increment": 0.00001,
+        "qty_min": 4
+      },
+      {
+        "symbol": "GBP/USD",
+        "base": "GBP",
+        "quote": "USD",
+        "status": "online",
+        "qty_precision": 8,
+        "qty_increment": 1e-8,
+        "price_precision": 5,
+        "cost_precision": 5,
+        "marginable": false,
+        "has_index": false,
+        "ws_display_price_precision": 5,
+        "cost_min": 0.5,
+        "tick_size": 0.00001,
+        "price_increment": 0.00001,
+        "qty_min": 4
+      }
+    ]
+  }
+}

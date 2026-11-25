@@ -1,0 +1,82 @@
+{
+  "_meta": {
+    "venue": "kraken-spot",
+    "source": "https://api.kraken.com/0/public/AssetPairs",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": "http://127.0.0.1:4174",
+    "corsVerdict": "Reflects the request Origin (not *). Simple GETs are browser-usable; OPTIONS preflight returns 404.",
+    "capturedAt": "2026-11-25T19:12:11.407Z",
+    "description": "result keys are canonical pair ids (XXBTZUSD); altname/wsname carry the friendly names. 1436 pairs on capture day.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "error": [],
+  "result": {
+    "XXBTZUSD": {
+      "altname": "XBTUSD",
+      "wsname": "XBT/USD",
+      "aclass_base": "currency",
+      "base": "XXBT",
+      "aclass_quote": "currency",
+      "quote": "ZUSD",
+      "lot": "unit",
+      "cost_decimals": 5,
+      "pair_decimals": 1,
+      "lot_decimals": 8,
+      "lot_multiplier": 1,
+      "leverage_buy": [
+        2,
+        3
+      ],
+      "leverage_sell": [
+        2,
+        3
+      ],
+      "fees": [],
+      "fees_maker": [],
+      "fee_volume_currency": "ZUSD",
+      "margin_call": 80,
+      "margin_stop": 40,
+      "ordermin": "0.00006",
+      "costmin": "0.5",
+      "tick_size": "0.1",
+      "status": "online",
+      "execution_venue": "international",
+      "long_position_limit": 350,
+      "short_position_limit": 250
+    },
+    "XETHZUSD": {
+      "altname": "ETHUSD",
+      "wsname": "ETH/USD",
+      "aclass_base": "currency",
+      "base": "XETH",
+      "aclass_quote": "currency",
+      "quote": "ZUSD",
+      "lot": "unit",
+      "cost_decimals": 5,
+      "pair_decimals": 2,
+      "lot_decimals": 8,
+      "lot_multiplier": 1,
+      "leverage_buy": [
+        2,
+        3
+      ],
+      "leverage_sell": [
+        2,
+        3
+      ],
+      "fees": [],
+      "fees_maker": [],
+      "fee_volume_currency": "ZUSD",
+      "margin_call": 80,
+      "margin_stop": 40,
+      "ordermin": "0.002",
+      "costmin": "0.5",
+      "tick_size": "0.01",
+      "status": "online",
+      "execution_venue": "international",
+      "long_position_limit": 6000,
+      "short_position_limit": 6000
+    }
+  }
+}

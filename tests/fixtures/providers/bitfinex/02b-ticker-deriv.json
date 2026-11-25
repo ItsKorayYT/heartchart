@@ -1,0 +1,34 @@
+{
+  "_meta": {
+    "source": "GET https://api-pub.bitfinex.com/v2/ticker/tBTCF0:USTF0",
+    "capturedAt": "2026-11-25T19:18:46.221Z",
+    "note": "real captured sample. Deriv tickers use the SAME 11-field trading-pair layout as spot: [BID,BID_SIZE,ASK,ASK_SIZE,CHANGE,CHANGE_RELATIVE,LAST_PRICE,VOLUME,HIGH,LOW,FIRST_TRADE]. There is NO FRATE/OI field on /ticker."
+  },
+  "symbol": "tBTCF0:USTF0",
+  "raw": [
+    60088,
+    15.31457808,
+    60101,
+    82.57452819,
+    -64,
+    -0.0010639,
+    60092,
+    1469.17157024,
+    60169,
+    57322,
+    1562164542332
+  ],
+  "named": {
+    "BID": 60088,
+    "BID_SIZE": 15.31457808,
+    "ASK": 60101,
+    "ASK_SIZE": 82.57452819,
+    "CHANGE": -64,
+    "CHANGE_RELATIVE": -0.0010639,
+    "LAST_PRICE": 60092,
+    "VOLUME": 1469.17157024,
+    "HIGH": 60169,
+    "LOW": 57322,
+    "FIRST_TRADE": 1562164542332
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "data": [
+    {
+      "last": "60238.6",
+      "low_24h": "57265",
+      "high_24h": "60389.9",
+      "volume_24h": "947041490",
+      "change_percentage": "0.58",
+      "change_price": "348.6",
+      "funding_rate_indicative": "0.0001",
+      "index_price": "60274.63",
+      "volume_24h_base": "94704",
+      "volume_24h_quote": "5573517367",
+      "contract": "BTC_USDT",
+      "volume_24h_settle": "5573517367",
+      "funding_rate": "0.0001",
+      "mark_price": "60249.55",
+      "total_size": "615358276",
+      "highest_bid": "60262.8",
+      "highest_size": "44067",
+      "lowest_ask": "60262.9",
+      "lowest_size": "32368",
+      "quanto_multiplier": "0.0001"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.gateio.ws/api/v4/futures/usdt/tickers?contract=BTC_USDT",
+    "captured_at": "2026-11-25T19:24:42.002Z",
+    "note": "real captured sample"
+  }
+}

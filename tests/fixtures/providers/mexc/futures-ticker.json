@@ -1,0 +1,43 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "contractId": 10,
+    "symbol": "BTC_USDT",
+    "lastPrice": 60219.5,
+    "bid1": 60222.8,
+    "ask1": 60222.9,
+    "volume24": 681750384,
+    "amount24": 4018103949.75441,
+    "holdVol": 484940921,
+    "lower24Price": 57261.7,
+    "high24Price": 60386,
+    "riseFallRate": 0.0326,
+    "riseFallValue": 1905.4,
+    "indexPrice": 60243.5,
+    "fairPrice": 60222.8,
+    "fundingRate": 0.000093,
+    "maxBidPrice": 66267.8,
+    "minAskPrice": 54219.1,
+    "timestamp": 1795634661851,
+    "riseFallRates": {
+      "zone": "UTC+8",
+      "r": 0.0326,
+      "v": 1905.4,
+      "r7": -0.0455,
+      "r30": -0.2509,
+      "r90": -0.2498,
+      "r180": -0.1837,
+      "r365": -0.3073
+    },
+    "riseFallRatesOfTimezone": [
+      0.0062,
+      0.0069
+    ]
+  },
+  "_meta": {
+    "source_url": "https://contract.mexc.com/api/v1/contract/ticker?symbol=BTC_USDT",
+    "captured_at": "2026-11-25T19:24:46.765Z",
+    "note": "real captured sample"
+  }
+}

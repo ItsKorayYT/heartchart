@@ -1,0 +1,66 @@
+{
+  "_meta": {
+    "source": "POST https://api.hyperliquid.xyz/info  body {\"type\":\"fundingHistory\",\"coin\":\"xyz:NVDA\",\"startTime\":...}",
+    "capturedAt": "2026-11-25T19:16:35.159Z",
+    "note": "real captured sample. fundingHistory accepts NAMESPACED HIP-3 coins. Funding interval is HOURLY (diffs = 3600000 ms) for both HIP-3 and main DEX."
+  },
+  "request": {
+    "type": "fundingHistory",
+    "coin": "xyz:NVDA",
+    "startTime": "derived: now-24h"
+  },
+  "xyz_NVDA": [
+    {
+      "coin": "xyz:NVDA",
+      "fundingRate": "0.00000625",
+      "premium": "0.0003202642",
+      "time": 1795550400018
+    },
+    {
+      "coin": "xyz:NVDA",
+      "fundingRate": "0.00000625",
+      "premium": "0.000337579",
+      "time": 1795554000023
+    },
+    {
+      "coin": "xyz:NVDA",
+      "fundingRate": "0.0000134541",
+      "premium": "0.0005152659",
+      "time": 1795557600065
+    },
+    {
+      "coin": "xyz:NVDA",
+      "fundingRate": "0.0000187533",
+      "premium": "0.0006000535",
+      "time": 1795561200055
+    }
+  ],
+  "btc_main": [
+    {
+      "coin": "BTC",
+      "fundingRate": "-0.0000138378",
+      "premium": "-0.000610702",
+      "time": 1795550400018
+    },
+    {
+      "coin": "BTC",
+      "fundingRate": "-0.0000180331",
+      "premium": "-0.0006442644",
+      "time": 1795554000023
+    },
+    {
+      "coin": "BTC",
+      "fundingRate": "-0.0000100024",
+      "premium": "-0.0005800193",
+      "time": 1795557600065
+    },
+    {
+      "coin": "BTC",
+      "fundingRate": "-0.0000046768",
+      "premium": "-0.0005374145",
+      "time": 1795561200055
+    }
+  ],
+  "observed_interval_ms": 3600000,
+  "observed_interval": "1h"
+}

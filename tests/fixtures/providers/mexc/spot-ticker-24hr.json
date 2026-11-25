@@ -1,0 +1,24 @@
+{
+  "symbol": "BTCUSDT",
+  "priceChange": "390.28",
+  "priceChangePercent": "0.0065",
+  "prevClosePrice": "59893.15",
+  "lastPrice": "60283.43",
+  "bidPrice": "60254.54",
+  "bidQty": "0.00856792",
+  "askPrice": "60254.55",
+  "askQty": "0.00845235",
+  "openPrice": "59893.15",
+  "highPrice": "60400",
+  "lowPrice": "57326.21",
+  "volume": "7571.87978974",
+  "quoteVolume": "446325011.08",
+  "openTime": 1795634652012,
+  "closeTime": 1795634659977,
+  "count": null,
+  "_meta": {
+    "source_url": "https://api.mexc.com/api/v3/ticker/24hr?symbol=BTCUSDT",
+    "captured_at": "2026-11-25T19:24:44.753Z",
+    "note": "real captured sample"
+  }
+}

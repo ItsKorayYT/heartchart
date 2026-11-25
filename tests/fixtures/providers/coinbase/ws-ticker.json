@@ -1,0 +1,28 @@
+{
+  "_meta": {
+    "venue": "coinbase-spot",
+    "source": "wss://ws-feed.exchange.coinbase.com",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.588Z",
+    "description": null,
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "type": "ticker",
+  "sequence": 140294572899,
+  "product_id": "BTC-USD",
+  "price": "60122.11",
+  "open_24h": "59601.3",
+  "volume_24h": "15805.84962793",
+  "low_24h": "57208.17",
+  "high_24h": "60139.06",
+  "volume_30d": "329128.79728069",
+  "best_bid": "60122.11",
+  "best_bid_size": "0.00033308",
+  "best_ask": "60122.12",
+  "best_ask_size": "0.80971496",
+  "side": "sell",
+  "time": "2026-11-25T19:18:10.216108Z",
+  "trade_id": 1147623963,
+  "last_size": "0.00000004"
+}

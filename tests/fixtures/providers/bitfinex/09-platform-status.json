@@ -1,0 +1,14 @@
+{
+  "_meta": {
+    "source": "GET https://api-pub.bitfinex.com/v2/platform/status",
+    "capturedAt": "2026-11-25T19:18:46.227Z",
+    "note": "real captured sample. Note: GET /v2/status does NOT exist (404); the correct path is /platform/status. 1 = operative."
+  },
+  "platform_status": [
+    1
+  ],
+  "nonexistent_status_path": {
+    "request": "GET /v2/status",
+    "observed": 404
+  }
+}

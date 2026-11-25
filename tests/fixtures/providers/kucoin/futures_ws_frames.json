@@ -1,0 +1,48 @@
+{
+  "_meta": {
+    "source": "wss://ws-api-futures.kucoin.com/?token=<bullet token>&connectId=<id>",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample; real captured WebSocket frames (trimmed; one ticker frame kept)"
+  },
+  "frames": [
+    {
+      "direction": "in",
+      "message": {
+        "id": "9876543212",
+        "type": "welcome"
+      }
+    },
+    {
+      "direction": "out",
+      "message": {
+        "id": "b1",
+        "type": "subscribe",
+        "topic": "/contractMarket/ticker:XBTUSDTM",
+        "privateChannel": false,
+        "response": true
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "topic": "/contractMarket/ticker:XBTUSDTM",
+        "type": "message",
+        "subject": "ticker",
+        "sn": 1957415955433,
+        "data": {
+          "symbol": "XBTUSDTM",
+          "sequence": 1957415955433,
+          "side": "buy",
+          "size": 5,
+          "price": "60142.3",
+          "bestBidSize": 225,
+          "bestBidPrice": "60142.2",
+          "bestAskPrice": "60142.3",
+          "tradeId": "1957415955433",
+          "bestAskSize": 238,
+          "ts": 1795634219922000000
+        }
+      }
+    }
+  ]
+}

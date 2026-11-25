@@ -1,7 +1,7 @@
 import { ExchangeHttp } from './http'
 import { analyticsPoint, analyticsRows, analyticsHour, type AnalyticsWindow } from '../analytics'
 import { bar, candleWindow, hyperliquidIntervals } from './common'
-import { marketKey } from './identity'
+import { marketKey, parseMarketKey } from './identity'
 import type {
   CandleQuery,
   CandlePage,
@@ -11,6 +11,7 @@ import type {
   FeedHandlers,
   FeedState,
   Instrument,
+  MarketKey,
   MarketStats,
   OrderBook,
   Trade,
@@ -18,6 +19,11 @@ import type {
 import { ChannelSocket } from '../stream'
 import { snapshotBook } from './book'
 import { durationMs, marketName, type Candle, type Interval } from '../market'
+import { read, save } from '../storage'
+import {
+  classifyLinkedAsset,
+} from './linked-assets'
+import type { AssetClass } from './types'
 
 const INFO = 'https://api.hyperliquid.xyz/info'
 const WS = 'wss://api.hyperliquid.xyz/ws'
@@ -28,7 +34,29 @@ interface PerpMeta {
     szDecimals: number
     maxLeverage: number
     isDelisted?: boolean
+    onlyIsolated?: boolean
   }[]
+}
+
+/** A Hyperliquid HIP-3 builder-deployed perpetual DEX namespace. */
+interface HipDex {
+  name?: string
+  fullName?: string | null
+  deployer?: string
+  oracleUpdater?: string | null
+  feeRecipient?: string
+}
+
+/** Public, serialisable description of one HIP-3 deployment. */
+export interface Hip3DexInfo {
+  name: string
+  fullName?: string
+  deployer?: string
+  feeRecipient?: string
+  /** Markets returned by the namespace during discovery. */
+  marketCount: number
+  /** False when the namespace could not be queried during discovery. */
+  available: boolean
 }
 interface PerpCtx {
   markPx: string
@@ -59,6 +87,34 @@ interface SpotCtx {
   prevDayPx: string
   dayNtlVlm: string
   dayBaseVlm?: string
+}
+
+/** Human words used when naming a linked HIP-3 perpetual. */
+const ASSET_CLASS_WORDS: Partial<Record<AssetClass, string>> = {
+  equity: 'equity',
+  commodity: 'commodity',
+  index: 'index',
+  forex: 'forex',
+  crypto: 'crypto',
+  futures: 'futures',
+}
+
+/**
+ * Maps Hyperliquid's venue-published `perpCategories` strings to asset classes.
+ * The venue is authoritative when it classifies a coin; the local heuristic is
+ * only a fallback for unclassified markets.
+ */
+export function categoryToAssetClass(
+  category: string,
+): AssetClass | undefined {
+  const value = category.trim().toLowerCase()
+  if (['stock', 'stocks', 'equity', 'equities'].includes(value)) return 'equity'
+  if (['index', 'indices', 'indexes'].includes(value)) return 'index'
+  if (['commodity', 'commodities'].includes(value)) return 'commodity'
+  if (['fx', 'forex', 'currency', 'currencies'].includes(value)) return 'forex'
+  if (['crypto', 'cryptocurrency', 'crypto'].includes(value)) return 'crypto'
+  if (['rate', 'rates', 'macro'].includes(value)) return undefined
+  return undefined
 }
 
 const sizePrecision = (decimals: number) => Math.max(0, Math.min(12, decimals))
@@ -112,14 +168,35 @@ export class HyperliquidProvider implements ExchangeProvider {
     liveBook: true,
     funding: true,
     openInterest: true,
+    fundingHistory: true,
+    interestHistory: false,
     pageSize: 5000,
     history: 'Latest 5,000 candles per interval; older history is unavailable.',
     orderBook: 'snapshot' as const,
+    assetClasses: ['crypto' as const],
+    latency: 'realtime' as const,
+    browserAccess: 'direct' as const,
+    credentials: 'none' as const,
+    delayed: false,
+    notes:
+      'HIP-3 builder-deployed perpetuals are discovered dynamically from every deployed DEX namespace. They are derivatives of the referenced asset, not the listed equity, futures contract or spot commodity itself.',
   }
   private http = new ExchangeHttp('Hyperliquid', 40, 15000)
+  /** Separate pacer so eleven HIP-3 namespace reads do not starve main data. */
+  private hipHttp = new ExchangeHttp('Hyperliquid HIP-3', 30, 20000)
+  /** Last discovered HIP-3 deployments, exposed for the settings panel/docs. */
+  hip3Dexes: Hip3DexInfo[] = []
 
-  private post<T>(body: unknown, signal: AbortSignal) {
-    return this.http.json<T>(INFO, signal, {
+  private post<T>(body: unknown, signal: AbortSignal): Promise<T> {
+    return this.postWith<T>(this.http, body, signal)
+  }
+
+  private postWith<T>(
+    client: ExchangeHttp,
+    body: unknown,
+    signal: AbortSignal,
+  ): Promise<T> {
+    return client.json<T>(INFO, signal, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -127,11 +204,14 @@ export class HyperliquidProvider implements ExchangeProvider {
   }
 
   async discover(signal: AbortSignal): Promise<Discovery> {
+    // Main perps + spot only. HIP-3 namespaces load in the background via
+    // `discoverMore` so the terminal becomes interactive immediately.
     const [perp, spot] = await Promise.all([
       this.post<[PerpMeta, PerpCtx[]]>({ type: 'metaAndAssetCtxs' }, signal),
-      this.post<
-        [{ tokens: SpotToken[]; universe: SpotPair[] }, SpotCtx[]]
-      >({ type: 'spotMetaAndAssetCtxs' }, signal),
+      this.post<[{ tokens: SpotToken[]; universe: SpotPair[] }, SpotCtx[]]>(
+        { type: 'spotMetaAndAssetCtxs' },
+        signal,
+      ),
     ])
     const instruments: Instrument[] = []
     const stats: Record<string, MarketStats> = {}
@@ -183,7 +263,7 @@ export class HyperliquidProvider implements ExchangeProvider {
         display,
         name:
           (baseToken.fullName ?? marketName(baseToken.name)) +
-          ' spot · ' +
+          ' spot Â· ' +
           (pair.isCanonical ? 'canonical pair' : 'HIP-1 pair'),
         pricePrecision: -1,
         sizePrecision: sizePrecision(baseToken.szDecimals),
@@ -197,25 +277,283 @@ export class HyperliquidProvider implements ExchangeProvider {
     return { instruments, stats }
   }
 
+  /**
+   * Loads every deployed HIP-3 namespace after the main DEX so first paint is
+   * not blocked by builder-deployed markets. The hub merges the result and
+   * emits a markets update.
+   */
+  async discoverMore(signal: AbortSignal): Promise<Discovery> {
+    // HIP-3 discovery fans out to every deployed namespace, which is expensive
+    // and hits Hyperliquid's info rate limit if repeated on every page load.
+    // Results are cached for ten minutes; a forced reconnect refreshes them.
+    const cached = this.readHip3Cache()
+    if (cached) {
+      this.hip3Dexes = cached.dexes
+      return { instruments: cached.instruments, stats: cached.stats }
+    }
+    const [dexes, categories] = await Promise.all([
+      this.post<(HipDex | null)[]>({ type: 'perpDexs' }, signal).catch(
+        () => [] as (HipDex | null)[],
+      ),
+      this.post<[string, string][]>({ type: 'perpCategories' }, signal).catch(
+        () => [] as [string, string][],
+      ),
+    ])
+    const categoryOf = new Map<string, string>(
+      (Array.isArray(categories) ? categories : []).filter(
+        (row): row is [string, string] =>
+          Array.isArray(row) &&
+          typeof row[0] === 'string' &&
+          typeof row[1] === 'string',
+      ),
+    )
+    const deployed = (Array.isArray(dexes) ? dexes : []).filter(
+      (dex): dex is HipDex => !!dex?.name,
+    )
+    const namespaces = await Promise.all(
+      deployed.map(async (dex) => {
+        try {
+          const page = await this.postWith<[PerpMeta, PerpCtx[]]>(
+            this.hipHttp,
+            { type: 'metaAndAssetCtxs', dex: dex.name },
+            signal,
+          )
+          return { dex, page }
+        } catch {
+          return { dex, page: undefined as [PerpMeta, PerpCtx[]] | undefined }
+        }
+      }),
+    )
+    const instruments: Instrument[] = []
+    const stats: Record<string, MarketStats> = {}
+    this.hip3Dexes = []
+    for (const { dex, page } of namespaces) {
+      const name = dex.name as string
+      const [meta, contexts] = page ?? [undefined, undefined]
+      let marketCount = 0
+      if (meta && contexts)
+        meta.universe.forEach((market, index) => {
+          const ctx = contexts[index]
+          if (market.isDelisted || !ctx || !market.name.includes(':')) return
+          const instrument = this.hip3Instrument(
+            dex,
+            market,
+            categoryOf.get(market.name),
+          )
+          instruments.push(instrument)
+          stats[instrument.key] = perpStats(ctx)
+          marketCount++
+        })
+      this.hip3Dexes.push({
+        name,
+        fullName: dex.fullName ?? undefined,
+        deployer: dex.deployer,
+        feeRecipient: dex.feeRecipient,
+        marketCount,
+        available: !!page,
+      })
+    }
+    this.writeHip3Cache({
+      instruments,
+      stats,
+      dexes: this.hip3Dexes,
+    })
+    return { instruments, stats }
+  }
+
+  private static readonly HIP3_CACHE_KEY = 'hip3Discovery'
+  private static readonly HIP3_CACHE_MS = 10 * 60_000
+
+  private readHip3Cache():
+    | { instruments: Instrument[]; stats: Record<string, MarketStats>; dexes: Hip3DexInfo[] }
+    | undefined {
+    try {
+      const row = read<{
+        at?: number
+        instruments?: Instrument[]
+        stats?: Record<string, MarketStats>
+        dexes?: Hip3DexInfo[]
+      }>(HyperliquidProvider.HIP3_CACHE_KEY, {})
+      if (
+        !row ||
+        typeof row.at !== 'number' ||
+        Date.now() - row.at > HyperliquidProvider.HIP3_CACHE_MS ||
+        !Array.isArray(row.instruments) ||
+        !row.instruments.length
+      )
+        return undefined
+      const instruments = row.instruments.filter(
+        (instrument) =>
+          instrument?.exchange === 'hyperliquid' &&
+          typeof instrument.key === 'string' &&
+          instrument.key.includes(':'),
+      )
+      if (!instruments.length) return undefined
+      return {
+        instruments,
+        stats: row.stats ?? {},
+        dexes: Array.isArray(row.dexes) ? row.dexes : [],
+      }
+    } catch {
+      return undefined
+    }
+  }
+
+  private writeHip3Cache(value: {
+    instruments: Instrument[]
+    stats: Record<string, MarketStats>
+    dexes: Hip3DexInfo[]
+  }) {
+    try {
+      save(HyperliquidProvider.HIP3_CACHE_KEY, {
+        at: Date.now(),
+        ...value,
+      })
+    } catch {
+      /* storage may be unavailable */
+    }
+  }
+
+  private hip3Instrument(
+    dex: HipDex,
+    market: { name: string; szDecimals: number; maxLeverage: number },
+    category?: string,
+  ): Instrument {
+    const name = dex.name as string
+    const bare = market.name.split(':').slice(1).join(':')
+    const link = classifyLinkedAsset(bare)
+    const venueCategory = category ? categoryToAssetClass(category) : undefined
+    const effectiveClass = venueCategory ?? link.assetClass
+    const classLabel =
+      effectiveClass === 'unknown'
+        ? link.label
+        : ASSET_CLASS_WORDS[effectiveClass] ?? link.label
+    const label = marketName(bare)
+    return {
+      key: marketKey('hyperliquid', 'perp', market.name),
+      exchange: 'hyperliquid',
+      type: 'perp',
+      symbol: market.name,
+      apiSymbol: market.name,
+      streamSymbol: market.name,
+      base: bare,
+      quote: 'USD',
+      display: bare + '/USD',
+      name:
+        label +
+        ' · ' +
+        (dex.fullName || name) +
+        ' ' +
+        (effectiveClass === 'unknown'
+          ? 'HIP-3 linked perpetual'
+          : classLabel + '-linked HIP-3 perpetual'),
+      pricePrecision: -1,
+      sizePrecision: sizePrecision(market.szDecimals),
+      tickSize: 0,
+      stepSize: step(market.szDecimals),
+      contractSize: 1,
+      maxLeverage: market.maxLeverage,
+      fundingIntervalHours: 1,
+      timeframes: hyperliquidIntervals,
+      assetClass: 'crypto',
+      instrumentType: 'HIP-3 perpetual',
+      listingExchange: 'Hyperliquid HIP-3 (' + name + ')',
+      executionVenue: 'Hyperliquid',
+      country: 'Decentralised',
+      currency: 'USD',
+      quoteCurrency: 'USD',
+      timezone: 'UTC',
+      sessionId: 'crypto',
+      latency: 'realtime',
+      volumeSemantics: 'base',
+      adjustment: 'unadjusted',
+      derivative: true,
+      underlying: link.underlying,
+      linkedAssetClass:
+        effectiveClass === 'unknown' ? undefined : effectiveClass,
+      docs: 'https://hyperliquid.gitbook.io/hyperliquid-docs/hyperliquid-improvement-proposals-hips/hip-3-builder-deployed-perpetuals',
+    }
+  }
+
+  /** Reconstructs a HIP-3 instrument for a market key that is not loaded yet. */
+  async resolve(key: MarketKey, signal: AbortSignal): Promise<Instrument | undefined> {
+    const parsed = parseMarketKey(key)
+    if (
+      !parsed ||
+      parsed.exchange !== 'hyperliquid' ||
+      !parsed.symbol.includes(':')
+    )
+      return undefined
+    const dexName = parsed.symbol.slice(0, parsed.symbol.indexOf(':'))
+    try {
+      const [meta, contexts] = await this.postWith<[PerpMeta, PerpCtx[]]>(
+        this.hipHttp,
+        { type: 'metaAndAssetCtxs', dex: dexName },
+        signal,
+      )
+      const index = meta.universe.findIndex((row) => row.name === parsed.symbol)
+      if (index < 0) return undefined
+      const known = this.hip3Dexes.find((row) => row.name === dexName)
+      return this.hip3Instrument(
+        { name: dexName, fullName: known?.fullName },
+        meta.universe[index],
+      )
+    } catch {
+      return undefined
+    }
+  }
+
   async stats(
     instruments: Instrument[],
     signal: AbortSignal,
   ): Promise<Record<string, MarketStats>> {
-    const wantsPerp = instruments.some((i) => i.type === 'perp')
+    const perps = instruments.filter((instrument) => instrument.type === 'perp')
+    // Main-DEX perps are unqualified; HIP-3 markets are `dex:ASSET`.
+    const wantsMainPerp = perps.some((instrument) => !instrument.symbol.includes(':'))
     const wantsSpot = instruments.some((i) => i.type === 'spot')
     const result: Record<string, MarketStats> = {}
-    if (wantsPerp) {
+    if (wantsMainPerp) {
       const [meta, contexts] = await this.post<[PerpMeta, PerpCtx[]]>(
         { type: 'metaAndAssetCtxs' },
         signal,
       )
       meta.universe.forEach((market, index) => {
-        if (!contexts[index]) return
+        if (!contexts[index] || market.name.includes(':')) return
         result[marketKey('hyperliquid', 'perp', market.name)] = perpStats(
           contexts[index],
         )
       })
     }
+    // Refresh HIP-3 statistics per namespace, only for namespaces in use.
+    const namespaces = new Map<string, Instrument[]>()
+    for (const instrument of perps) {
+      const colon = instrument.symbol.indexOf(':')
+      if (colon <= 0) continue
+      const dex = instrument.symbol.slice(0, colon)
+      const list = namespaces.get(dex) ?? []
+      list.push(instrument)
+      namespaces.set(dex, list)
+    }
+    await Promise.all(
+      [...namespaces.entries()].map(async ([dex, list]) => {
+        const wanted = new Set(list.map((instrument) => instrument.symbol))
+        try {
+          const [meta, contexts] = await this.postWith<[PerpMeta, PerpCtx[]]>(
+            this.hipHttp,
+            { type: 'metaAndAssetCtxs', dex },
+            signal,
+          )
+          meta.universe.forEach((market, index) => {
+            if (!contexts[index] || !wanted.has(market.name)) return
+            result[marketKey('hyperliquid', 'perp', market.name)] = perpStats(
+              contexts[index],
+            )
+          })
+        } catch {
+          /* keep the previous statistics for this namespace */
+        }
+      }),
+    )
     if (wantsSpot) {
       const [meta, contexts] = await this.post<
         [{ tokens: SpotToken[]; universe: SpotPair[] }, SpotCtx[]]

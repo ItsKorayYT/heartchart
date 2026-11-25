@@ -1,0 +1,23 @@
+{
+  "action": "update",
+  "arg": {
+    "instType": "SPOT",
+    "channel": "trade",
+    "instId": "BTCUSDT"
+  },
+  "data": [
+    {
+      "ts": "1795634882571",
+      "price": "60226.31",
+      "size": "0.0033",
+      "side": "buy",
+      "tradeId": "1509567598510718976"
+    }
+  ],
+  "ts": 1795634882572,
+  "_meta": {
+    "source_url": "wss://ws.bitget.com/v2/ws/public",
+    "captured_at": "2026-11-25T19:28:27.571Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

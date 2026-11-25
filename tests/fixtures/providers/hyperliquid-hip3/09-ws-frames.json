@@ -1,0 +1,188 @@
+{
+  "_meta": {
+    "source": "wss://api.hyperliquid.xyz/ws (Node global WebSocket)",
+    "capturedAt": "2026-11-25T19:18:46.264Z",
+    "note": "real captured sample. Subscribe: {\"method\":\"subscribe\",\"subscription\":{\"type\":...,\"coin\":\"<namespaced coin>\"}}. Ack: {\"channel\":\"subscriptionResponse\",\"data\":{...}}. Heartbeat is app-level ping/pong: send {\"method\":\"ping\"} -> {\"channel\":\"pong\"}."
+  },
+  "subscriptions_sent": [
+    {
+      "method": "subscribe",
+      "subscription": {
+        "type": "candle",
+        "coin": "xyz:NVDA",
+        "interval": "1h"
+      }
+    },
+    {
+      "method": "subscribe",
+      "subscription": {
+        "type": "l2Book",
+        "coin": "xyz:NVDA"
+      }
+    },
+    {
+      "method": "subscribe",
+      "subscription": {
+        "type": "trades",
+        "coin": "xyz:NVDA"
+      }
+    },
+    {
+      "method": "subscribe",
+      "subscription": {
+        "type": "activeAssetCtx",
+        "coin": "xyz:NVDA"
+      }
+    },
+    {
+      "method": "subscribe",
+      "subscription": {
+        "type": "activeAssetCtx",
+        "coin": "BTC"
+      }
+    },
+    {
+      "method": "ping"
+    }
+  ],
+  "subscriptionResponse": {
+    "channel": "subscriptionResponse",
+    "data": {
+      "method": "subscribe",
+      "subscription": {
+        "type": "candle",
+        "interval": "1h",
+        "coin": "xyz:NVDA"
+      }
+    }
+  },
+  "candle": {
+    "channel": "candle",
+    "data": {
+      "t": 1795633200000,
+      "T": 1795636799999,
+      "s": "xyz:NVDA",
+      "i": "1h",
+      "o": "147.88",
+      "c": "147.59",
+      "h": "148.62",
+      "l": "147.43",
+      "v": "24394.178",
+      "n": 1836
+    }
+  },
+  "l2Book_trimmed": {
+    "channel": "l2Book",
+    "data": {
+      "coin": "xyz:NVDA",
+      "time": 1795634083307,
+      "levels": [
+        [
+          {
+            "px": "147.59",
+            "sz": "82.5",
+            "n": 9
+          },
+          {
+            "px": "147.58",
+            "sz": "475.524",
+            "n": 8
+          },
+          {
+            "px": "147.57",
+            "sz": "357.48",
+            "n": 6
+          }
+        ],
+        [
+          {
+            "px": "147.6",
+            "sz": "54.654",
+            "n": 2
+          },
+          {
+            "px": "147.61",
+            "sz": "541.865",
+            "n": 5
+          },
+          {
+            "px": "147.62",
+            "sz": "810.266",
+            "n": 9
+          }
+        ]
+      ]
+    }
+  },
+  "trades_trimmed": {
+    "channel": "trades",
+    "data": [
+      {
+        "coin": "xyz:NVDA",
+        "side": "B",
+        "px": "147.49",
+        "sz": "6.83",
+        "time": 1795634069314,
+        "hash": "0xf379da63763841edf4f30449964fab02069c0049113b60c0974285b6353c1bd8",
+        "tid": 228848791196699,
+        "users": [
+          "0x...",
+          "0x..."
+        ]
+      }
+    ]
+  },
+  "activeAssetCtx_hip3": {
+    "channel": "activeAssetCtx",
+    "data": {
+      "coin": "xyz:NVDA",
+      "ctx": {
+        "funding": "0.0000068064",
+        "openInterest": "2348140.8659999995",
+        "prevDayPx": "152.97",
+        "dayNtlVlm": "467834762.7862200141",
+        "premium": "0.0004677015",
+        "oraclePx": "147.53",
+        "markPx": "147.6",
+        "midPx": "147.595",
+        "impactPxs": [
+          "147.59",
+          "147.608"
+        ],
+        "dayBaseVlm": "3182413.5659999982"
+      }
+    }
+  },
+  "activeAssetCtx_main": {
+    "channel": "activeAssetCtx",
+    "data": {
+      "coin": "BTC",
+      "ctx": {
+        "funding": "0.0000125",
+        "openInterest": "36175.38338",
+        "prevDayPx": "59931.0",
+        "dayNtlVlm": "4080581209.1390318871",
+        "premium": "-0.0001502404",
+        "oraclePx": "59904.0",
+        "markPx": "59897.0",
+        "midPx": "59894.5",
+        "impactPxs": [
+          "59894.0",
+          "59895.0"
+        ],
+        "dayBaseVlm": "69394.2316099998"
+      }
+    }
+  },
+  "pong": {
+    "channel": "pong"
+  },
+  "message_counts_25s": {
+    "subscriptionResponse": 6,
+    "l2Book": 3,
+    "trades": 28,
+    "activeAssetCtx": 50,
+    "pong": 1,
+    "candle": 25
+  }
+}

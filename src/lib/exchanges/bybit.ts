@@ -1,4 +1,4 @@
-import { ExchangeHttp, number, query } from './http'
+﻿import { ExchangeHttp, number, query } from './http'
 import {
   bar,
   bybitInterval,
@@ -158,6 +158,13 @@ export class BybitProvider implements ExchangeProvider {
     pageSize: 1000,
     history: '1,000 candles per request; provider retention applies to older data.',
     orderBook: 'sequenced' as const,
+    fundingHistory: true,
+    interestHistory: true,
+    assetClasses: ['crypto' as const],
+    latency: 'realtime' as const,
+    browserAccess: 'direct' as const,
+    credentials: 'none' as const,
+    delayed: false,
   }
   private http = new ExchangeHttp('Bybit', 40, 15000)
 

@@ -1,0 +1,16 @@
+﻿{
+    "_meta":  {
+                  "provider":  "twelvedata",
+                  "label":  "401 error body: demo key rejected for non-trial symbol TSLA",
+                  "captured_at_utc":  "2026-11-25T19:21:06Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin); no account, no browser",
+                  "request_url":  "https://api.twelvedata.com/quote?symbol=TSLA\u0026apikey=demo",
+                  "http_status":  "401 ",
+                  "auth":  "demo key (documented, no account)",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "access-control-allow-origin: *",
+                  "trimmed":  "not trimmed",
+                  "note":  "Demo key only serves documented trial symbols."
+              },
+    "response":  "{\"code\":401,\"message\":\"The \u0027demo\u0027 API key is only used for initial familiarity. To become a full user, you can request your own API key at https://twelvedata.com/pricing. It is absolutely free, and itâ€™s yours for a lifetime. It only takes 10 seconds to obtain your own API key!\",\"status\":\"error\"}"
+}

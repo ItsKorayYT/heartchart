@@ -1,0 +1,19 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634649683,
+  "data": {
+    "openInterestList": [
+      {
+        "symbol": "BTCUSDT",
+        "size": "36280.506000000177"
+      }
+    ],
+    "ts": "1795634649684"
+  },
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/mix/market/open-interest?symbol=BTCUSDT&productType=usdt-futures",
+    "captured_at": "2026-11-25T19:24:34.387Z",
+    "note": "real captured sample"
+  }
+}

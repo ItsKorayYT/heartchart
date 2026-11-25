@@ -1,0 +1,21 @@
+{
+  "time": 1795634915,
+  "time_ms": 1795634915505,
+  "channel": "futures.trades",
+  "event": "update",
+  "result": [
+    {
+      "id": 896731101,
+      "size": 2,
+      "create_time": 1795634915,
+      "create_time_ms": 1795634915504,
+      "price": "60186.4",
+      "contract": "BTC_USDT"
+    }
+  ],
+  "_meta": {
+    "source_url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+    "captured_at": "2026-11-25T19:29:00.507Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

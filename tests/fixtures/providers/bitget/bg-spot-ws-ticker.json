@@ -1,0 +1,33 @@
+{
+  "action": "snapshot",
+  "arg": {
+    "instType": "SPOT",
+    "channel": "ticker",
+    "instId": "BTCUSDT"
+  },
+  "data": [
+    {
+      "instId": "BTCUSDT",
+      "lastPr": "60210.38",
+      "open24h": "58342.87",
+      "high24h": "60411.88",
+      "low24h": "57304",
+      "change24h": "0.00504",
+      "bidPr": "60217.15",
+      "askPr": "60217.16",
+      "bidSz": "0.00127",
+      "askSz": "5.401635",
+      "baseVolume": "6881.687798",
+      "quoteVolume": "405933782.604384",
+      "openUtc": "59828.59",
+      "changeUtc24h": "0.00665",
+      "ts": "1795634885308"
+    }
+  ],
+  "ts": 1795634885313,
+  "_meta": {
+    "source_url": "wss://ws.bitget.com/v2/ws/public",
+    "captured_at": "2026-11-25T19:28:30.535Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

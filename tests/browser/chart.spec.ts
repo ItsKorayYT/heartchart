@@ -133,7 +133,7 @@ test('touch drawing, sheets, and rapid selection on a phone', async ({
   })
   try {
     const page = await context.newPage()
-    await page.goto('http://127.0.0.1:4173')
+    await page.goto('/')
     await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
     await page
       .locator('.mobile-nav')

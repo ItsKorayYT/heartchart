@@ -1,0 +1,284 @@
+{
+  "_meta": {
+    "source": "wss://www.deribit.com/ws/api/v2",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample; real captured WebSocket frames (trimmed; 100ms aggregated channels, heartbeat exchange included)"
+  },
+  "frames": [
+    {
+      "direction": "out",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "public/set_heartbeat",
+        "params": {
+          "interval": 10
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": "ok",
+        "usIn": 1795634245126451,
+        "usOut": 1795634245126553,
+        "usDiff": 102,
+        "testnet": false
+      }
+    },
+    {
+      "direction": "out",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "public/subscribe",
+        "params": {
+          "channels": [
+            "ticker.BTC-PERPETUAL.100ms",
+            "book.BTC-PERPETUAL.none.10.100ms",
+            "trades.BTC-PERPETUAL.100ms",
+            "chart.trades.BTC-PERPETUAL.1"
+          ]
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": [
+          "trades.BTC-PERPETUAL.100ms",
+          "ticker.BTC-PERPETUAL.100ms",
+          "chart.trades.BTC-PERPETUAL.1",
+          "book.BTC-PERPETUAL.none.10.100ms"
+        ],
+        "usIn": 1795634245127502,
+        "usOut": 1795634245127718,
+        "usDiff": 216,
+        "testnet": false
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "subscription",
+        "params": {
+          "channel": "ticker.BTC-PERPETUAL.100ms",
+          "data": {
+            "timestamp": 1795634245125,
+            "state": "open",
+            "stats": {
+              "high": 60125,
+              "low": 57200,
+              "price_change": 0.2685,
+              "volume": 34349.89113556,
+              "volume_delayed": 0,
+              "volume_realtime": 34349.89113556,
+              "volume_delayed_usd": 0,
+              "volume_realtime_usd": 2019035490,
+              "volume_usd": 2019035490,
+              "volume_delayed_notional": 0,
+              "volume_notional": 2019035490,
+              "volume_realtime_notional": 2019035490
+            },
+            "index_price": 60082.81,
+            "instrument_name": "BTC-PERPETUAL",
+            "last_price": 60107,
+            "settlement_price": 58672.23,
+            "min_price": 59200.5,
+            "max_price": 61004,
+            "open_interest": 826458870,
+            "mark_price": 60102.44,
+            "interest_value": 0.002072409123022125,
+            "best_ask_price": 60107.5,
+            "best_bid_price": 60107,
+            "current_funding": 0.00007672,
+            "estimated_delivery_price": 60082.81,
+            "funding_8h": 0.00000423,
+            "best_ask_amount": 7910,
+            "best_bid_amount": 15680
+          }
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "subscription",
+        "params": {
+          "channel": "chart.trades.BTC-PERPETUAL.1",
+          "data": {
+            "close": 60114.5,
+            "high": 60125,
+            "low": 60054.5,
+            "open": 60109,
+            "tick": 1795634220000,
+            "cost": 652900,
+            "volume": 10.8664164
+          }
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "subscription",
+        "params": {
+          "channel": "book.BTC-PERPETUAL.none.10.100ms",
+          "data": {
+            "timestamp": 1795634245125,
+            "change_id": 184530070699,
+            "instrument_name": "BTC-PERPETUAL",
+            "bids": [
+              [
+                60107,
+                15680
+              ],
+              [
+                60106.5,
+                1000
+              ],
+              [
+                60106,
+                1200
+              ],
+              [
+                60105,
+                2160
+              ],
+              [
+                60103.5,
+                2150
+              ],
+              [
+                60103,
+                10000
+              ],
+              [
+                60101.5,
+                8340
+              ],
+              [
+                60100.5,
+                47430
+              ],
+              [
+                60100,
+                55130
+              ],
+              [
+                60099,
+                121370
+              ]
+            ],
+            "asks": [
+              [
+                60107.5,
+                7910
+              ],
+              [
+                60108.5,
+                1200
+              ],
+              [
+                60109,
+                8960
+              ],
+              [
+                60110,
+                31500
+              ],
+              [
+                60111,
+                10
+              ],
+              [
+                60112,
+                3640
+              ],
+              [
+                60113,
+                12200
+              ],
+              [
+                60114.5,
+                21520
+              ],
+              [
+                60115,
+                41530
+              ],
+              [
+                60116,
+                25500
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "subscription",
+        "params": {
+          "channel": "trades.BTC-PERPETUAL.100ms",
+          "data": [
+            {
+              "timestamp": 1795634245193,
+              "price": 60107.5,
+              "direction": "buy",
+              "index_price": 60082.81,
+              "instrument_name": "BTC-PERPETUAL",
+              "trade_seq": 328392908,
+              "amount": 1000,
+              "mark_price": 60102.44,
+              "tick_direction": 0,
+              "starbase_match_id": 251426065111592960,
+              "trade_id": "476034929",
+              "contracts": 100,
+              "starbase_timestamp": 1795634245193700400
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "heartbeat",
+        "params": {
+          "type": "test_request"
+        }
+      }
+    },
+    {
+      "direction": "out",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "public/test"
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "jsonrpc": "2.0",
+        "result": {
+          "version": "1.2.26"
+        },
+        "usIn": 1795634255680113,
+        "usOut": 1795634255680200,
+        "usDiff": 87,
+        "testnet": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634648790,
+  "data": {
+    "asks": [
+      [
+        "60279.5",
+        "0.0084"
+      ],
+      [
+        "60279.6",
+        "0.0382"
+      ]
+    ],
+    "bids": [
+      [
+        "60279.4",
+        "16.9351"
+      ],
+      [
+        "60279.3",
+        "2.7764"
+      ]
+    ],
+    "ts": "1795634648792"
+  },
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/mix/market/orderbook?symbol=BTCUSDT&productType=usdt-futures&limit=5",
+    "captured_at": "2026-11-25T19:24:33.493Z",
+    "note": "real captured sample"
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "time": [
+      1795634520,
+      1795634580
+    ],
+    "open": [
+      60237.9,
+      60318.9
+    ],
+    "close": [
+      60318.9,
+      60269
+    ],
+    "high": [
+      60363.6,
+      60386
+    ],
+    "low": [
+      60231.9,
+      60269
+    ],
+    "vol": [
+      2906035,
+      697107
+    ],
+    "amount": [
+      17524863.76343,
+      4205954.45961
+    ],
+    "realOpen": [
+      60237.9,
+      60320.1
+    ],
+    "realClose": [
+      60318.9,
+      60269
+    ],
+    "realHigh": [
+      60363.6,
+      60386
+    ],
+    "realLow": [
+      60231.9,
+      60269
+    ]
+  },
+  "_meta": {
+    "source_url": "https://contract.mexc.com/api/v1/contract/kline/BTC_USDT?interval=Min1&limit=3",
+    "captured_at": "2026-11-25T19:24:46.015Z",
+    "note": "real captured sample"
+  }
+}

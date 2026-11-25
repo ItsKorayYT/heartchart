@@ -1,0 +1,36 @@
+{
+  "_meta": {
+    "venue": "kraken-derivatives",
+    "source": "https://futures.kraken.com/derivatives/api/v3/history?symbol=PF_XBTUSD",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": null,
+    "capturedAt": "2026-11-25T19:12:36.910Z",
+    "description": "Most recent 100 trades, newest first. Optional lastTime cursor; history reaches back ~7 days or to the last engine restart. Trimmed to 2 trades.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "result": "success",
+  "serverTime": "2026-11-25T19:12:12.032Z",
+  "history": [
+    {
+      "time": "2026-11-25T18:59:34.586631996Z",
+      "trade_id": 100,
+      "price": 59720,
+      "size": 0.0001,
+      "side": "buy",
+      "type": "fill",
+      "uid": "a52bf000-1449-49c7-ad72-f30d5f34d133",
+      "sequence_id": "112167627"
+    },
+    {
+      "time": "2026-11-25T18:59:34.586631996Z",
+      "trade_id": 99,
+      "price": 59720,
+      "size": 0.0036,
+      "side": "buy",
+      "type": "fill",
+      "uid": "71ad4671-9c6c-4d68-b421-cb684c54b3e4",
+      "sequence_id": "112167626"
+    }
+  ]
+}

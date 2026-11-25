@@ -1,0 +1,29 @@
+{
+  "data": [
+    {
+      "id": "234328864",
+      "create_time": "1795634648",
+      "create_time_ms": "1795634648979.107000",
+      "currency_pair": "BTC_USDT",
+      "side": "sell",
+      "amount": "0.012228",
+      "price": "60301",
+      "sequence_id": "234328864"
+    },
+    {
+      "id": "234328863",
+      "create_time": "1795634648",
+      "create_time_ms": "1795634648837.653000",
+      "currency_pair": "BTC_USDT",
+      "side": "sell",
+      "amount": "0.00005",
+      "price": "60302.9",
+      "sequence_id": "234328863"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.gateio.ws/api/v4/spot/trades?currency_pair=BTC_USDT&limit=3",
+    "captured_at": "2026-11-25T19:24:38.238Z",
+    "note": "real captured sample"
+  }
+}

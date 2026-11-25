@@ -1,0 +1,44 @@
+{
+  "_meta": {
+    "source": "https://www.deribit.com/api/v2/public/get_last_trades_by_instrument?instrument_name=BTC-PERPETUAL&count=5",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 5 trades)"
+  },
+  "jsonrpc": "2.0",
+  "result": {
+    "trades": [
+      {
+        "timestamp": 1795633916385,
+        "price": 59914.5,
+        "direction": "sell",
+        "index_price": 59897.94,
+        "instrument_name": "BTC-PERPETUAL",
+        "trade_seq": 328389103,
+        "amount": 1990,
+        "mark_price": 59915.26,
+        "tick_direction": 2,
+        "starbase_match_id": 251424685990883330,
+        "trade_id": "476030991",
+        "contracts": 199,
+        "starbase_timestamp": 1795633916385727000
+      },
+      {
+        "timestamp": 1795633913771,
+        "price": 59915,
+        "direction": "sell",
+        "index_price": 59898.1,
+        "instrument_name": "BTC-PERPETUAL",
+        "trade_seq": 328389102,
+        "amount": 20,
+        "mark_price": 59915.45,
+        "tick_direction": 3,
+        "starbase_match_id": 251424675026972670,
+        "trade_id": "476030990",
+        "contracts": 2,
+        "starbase_timestamp": 1795633913771328800
+      }
+    ],
+    "has_more": true
+  },
+  "testnet": false
+}

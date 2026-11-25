@@ -1,0 +1,42 @@
+{
+  "_meta": {
+    "venue": "kraken-derivatives",
+    "source": "https://futures.kraken.com/derivatives/api/v3/tickers/PF_XBTUSD",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": null,
+    "capturedAt": "2026-11-25T19:16:23.780Z",
+    "description": "Single-ticker endpoint. fundingRate is the ABSOLUTE rate (quote currency); relativeFundingRate is the fraction to display.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "result": "success",
+  "serverTime": "2026-11-25T19:15:58.912Z",
+  "ticker": {
+    "symbol": "PF_XBTUSD",
+    "last": 59968,
+    "lastTime": "2026-11-25T19:15:58.586874599Z",
+    "tag": "perpetual",
+    "pair": "XBT:USD",
+    "markPrice": 59960.63388542985,
+    "bid": 59962,
+    "bidSize": 0.3001,
+    "ask": 59963,
+    "askSize": 0.1671,
+    "vol24h": 9794.0543,
+    "volumeQuote": 576359650.3952,
+    "openInterest": 2045.8413,
+    "open24h": 59944,
+    "high24h": 60038,
+    "low24h": 57216,
+    "vwap24h": 58847.91249270488,
+    "lastSize": 0.0317,
+    "fundingRate": 0.6595682943701032,
+    "fundingRatePrediction": 1.1800537567875,
+    "relativeFundingRate": 0.000011055891666667,
+    "relativeFundingRatePrediction": 0.00001970775,
+    "suspended": false,
+    "indexPrice": 59953.38,
+    "postOnly": false,
+    "change24h": 0.04
+  }
+}

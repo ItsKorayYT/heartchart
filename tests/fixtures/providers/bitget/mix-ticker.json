@@ -1,0 +1,37 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634648210,
+  "data": [
+    {
+      "symbol": "BTCUSDT",
+      "lastPr": "60249.8",
+      "askPr": "60253.9",
+      "bidPr": "60253.8",
+      "bidSz": "0.8074",
+      "askSz": "2.7554",
+      "high24h": "60396",
+      "low24h": "57261",
+      "ts": "1795634648211",
+      "change24h": "0.00604",
+      "baseVolume": "62365.7247",
+      "quoteVolume": "3667725462.69586",
+      "usdtVolume": "3667725462.69586",
+      "openUtc": "59794",
+      "changeUtc24h": "0.0079",
+      "indexPrice": "60282.1760869565217397",
+      "fundingRate": "0.000073",
+      "holdingAmount": "36280.506000000177",
+      "deliveryStartTime": null,
+      "deliveryTime": null,
+      "deliveryStatus": "",
+      "open24h": "59887.9",
+      "markPrice": "60261.2"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/mix/market/ticker?symbol=BTCUSDT&productType=usdt-futures",
+    "captured_at": "2026-11-25T19:24:32.916Z",
+    "note": "real captured sample"
+  }
+}

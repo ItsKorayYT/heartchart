@@ -1,0 +1,39 @@
+{
+  "_meta": {
+    "venue": "coinbase-advanced-trade",
+    "source": "https://api.coinbase.com/api/v3/brokerage/market/products/BTC-USD/ticker",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": null,
+    "corsVerdict": "No Access-Control-Allow-Origin header was returned; browser cross-origin fetch is blocked.",
+    "capturedAt": "2026-11-25T19:17:19.139Z",
+    "description": "Advanced Trade /ticker returns recent trades + best bid/ask (24h stats live on /products/{id}).",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "trades": [
+    {
+      "trade_id": "1147620764",
+      "product_id": "BTC-USD",
+      "price": "60009.23",
+      "size": "0.0001748",
+      "time": "2026-11-25T19:16:54.110801Z",
+      "side": "BUY",
+      "bid": "",
+      "ask": "",
+      "exchange": "coinbase"
+    },
+    {
+      "trade_id": "1147620763",
+      "product_id": "BTC-USD",
+      "price": "60010.14",
+      "size": "0.0024995",
+      "time": "2026-11-25T19:16:54.009367Z",
+      "side": "BUY",
+      "bid": "",
+      "ask": "",
+      "exchange": "coinbase"
+    }
+  ],
+  "best_bid": "60012.35",
+  "best_ask": "60012.36"
+}

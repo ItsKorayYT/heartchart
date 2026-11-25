@@ -1,0 +1,42 @@
+{
+  "0": {
+    "channel": "subscriptions",
+    "timestamp": "2026-11-25T19:18:11.840982372Z",
+    "sequence_num": 0,
+    "events": [
+      {
+        "subscriptions": {
+          "heartbeats": [
+            "heartbeats"
+          ]
+        }
+      }
+    ]
+  },
+  "1": {
+    "channel": "subscriptions",
+    "timestamp": "2026-11-25T19:18:11.84104817Z",
+    "sequence_num": 2,
+    "events": [
+      {
+        "subscriptions": {
+          "heartbeats": [
+            "heartbeats"
+          ],
+          "ticker": [
+            "BTC-USD"
+          ]
+        }
+      }
+    ]
+  },
+  "_meta": {
+    "venue": "coinbase-advanced-trade",
+    "source": "wss://advanced-trade-ws.coinbase.com",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.590Z",
+    "description": "Envelope: channel + timestamp + sequence_num + events[]. Public market-data channels need no auth.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  }
+}

@@ -1,0 +1,273 @@
+{
+  "_meta": {
+    "source": "POST https://api.hyperliquid.xyz/info  body {\"type\":\"perpDexs\"}",
+    "capturedAt": "2026-11-25T19:14:03.266Z",
+    "note": "real captured sample (trimmed metadata). perpDexs[0] is null = main DEX; entries 1..N are builder-deployed (HIP-3) DEXs. Array order defines perp_dex_index used in asset id formula."
+  },
+  "perpDexs_count": 11,
+  "deployed_dex_count": 10,
+  "deployed_dex_names": [
+    "xyz",
+    "flx",
+    "vntl",
+    "hyna",
+    "km",
+    "abcd",
+    "cash",
+    "para",
+    "mkts",
+    "io"
+  ],
+  "deployers": [
+    {
+      "perpDexIndex": 0,
+      "name": null,
+      "fullName": "Main perp DEX (dex omitted / empty string)",
+      "note": "index 0 is null in perpDexs and represents the main perp DEX"
+    },
+    {
+      "perpDexIndex": 1,
+      "name": "xyz",
+      "fullName": "XYZ",
+      "deployer": "0x88806a71d74ad0a510b350545c9ae490912f0888",
+      "oracleUpdater": null,
+      "feeRecipient": "0x83ffcfb1f2ad843c474b2e28df86c721cb869d3a",
+      "subDeployers": 11,
+      "assetToStreamingOiCapEntries": 141,
+      "assetToFundingMultiplierEntries": 141,
+      "assetToFundingInterestRateEntries": 4,
+      "assetToFundingClampEntries": 0
+    },
+    {
+      "perpDexIndex": 2,
+      "name": "flx",
+      "fullName": "Felix Exchange",
+      "deployer": "0x2fab552502a6d45920d5741a2f3ebf4c35536352",
+      "oracleUpdater": "0x94757f8dcb4bf73b850195660e959d1105cfedd5",
+      "feeRecipient": "0xe2872b5ae7dcbba40cc4510d08c8bbea95b42d43",
+      "subDeployers": 12,
+      "assetToStreamingOiCapEntries": 15,
+      "assetToFundingMultiplierEntries": 15,
+      "assetToFundingInterestRateEntries": 0,
+      "assetToFundingClampEntries": 0
+    },
+    {
+      "perpDexIndex": 3,
+      "name": "vntl",
+      "fullName": "Ventuals",
+      "deployer": "0x8888888192a4a0593c13532ba48449fc24c3beda",
+      "oracleUpdater": null,
+      "feeRecipient": "0x5afe865300895b96d20132a8d9fa8e7829334b52",
+      "subDeployers": 6,
+      "assetToStreamingOiCapEntries": 15,
+      "assetToFundingMultiplierEntries": 15,
+      "assetToFundingInterestRateEntries": 0,
+      "assetToFundingClampEntries": 0
+    },
+    {
+      "perpDexIndex": 4,
+      "name": "hyna",
+      "fullName": "HyENA",
+      "deployer": "0x53e655101ea361537124ef814ad4e654b54d0637",
+      "oracleUpdater": "0xaab93501e78f5105e265a1eafda10ce6530de17e",
+      "feeRecipient": null,
+      "subDeployers": 1,
+      "assetToStreamingOiCapEntries": 24,
+      "assetToFundingMultiplierEntries": 3,
+      "assetToFundingInterestRateEntries": 0,
+      "assetToFundingClampEntries": 0
+    },
+    {
+      "perpDexIndex": 5,
+      "name": "km",
+      "fullName": "Markets by Kinetiq",
+      "deployer": "0x71f0019cc7fa79e4f42587fb7b9a817d8d2429ec",
+      "oracleUpdater": null,
+      "feeRecipient": "0xbcd4071d023bf2aae484d724c130b5af6f0ca0d2",
+      "subDeployers": 9,
+      "assetToStreamingOiCapEntries": 22,
+      "assetToFundingMultiplierEntries": 0,
+      "assetToFundingInterestRateEntries": 22,
+      "assetToFundingClampEntries": 0
+    },
+    {
+      "perpDexIndex": 6,
+      "name": "abcd",
+      "fullName": "ABCDEx",
+      "deployer": "0x372c7f69d0ecc14f73f89bd8a7dfb41bdf29857c",
+      "oracleUpdater": null,
+      "feeRecipient": null,
+      "subDeployers": 0,
+      "assetToStreamingOiCapEntries": 0,
+      "assetToFundingMultiplierEntries": 0,
+      "assetToFundingInterestRateEntries": 0,
+      "assetToFundingClampEntries": 0
+    },
+    {
+      "perpDexIndex": 7,
+      "name": "cash",
+      "fullName": "dreamcash",
+      "deployer": "0xffa8198c62adb1e811629bd54c9b646d726deef7",
+      "oracleUpdater": null,
+      "feeRecipient": "0xaa7f0d3da989dae8fd166345a3ce21509f8c8bb4",
+      "subDeployers": 9,
+      "assetToStreamingOiCapEntries": 15,
+      "assetToFundingMultiplierEntries": 17,
+      "assetToFundingInterestRateEntries": 1,
+      "assetToFundingClampEntries": 0
+    },
+    {
+      "perpDexIndex": 8,
+      "name": "para",
+      "fullName": "Paragon",
+      "deployer": "0x8888888c43cbb7e1c4132542e46831bffd866ed3",
+      "oracleUpdater": "0x8888888c43cbb7e1c4132542e46831bffd866ed3",
+      "feeRecipient": "0x1770f43c71b8b2977771b73ca4c4cbe0c20412ed",
+      "subDeployers": 2,
+      "assetToStreamingOiCapEntries": 34,
+      "assetToFundingMultiplierEntries": 34,
+      "assetToFundingInterestRateEntries": 0,
+      "assetToFundingClampEntries": 3
+    },
+    {
+      "perpDexIndex": 9,
+      "name": "mkts",
+      "fullName": "Markets By Kinetiq",
+      "deployer": "0x71f0019cc7fa79e4f42587fb7b9a817d8d2429ec",
+      "oracleUpdater": null,
+      "feeRecipient": "0xbcd4071d023bf2aae484d724c130b5af6f0ca0d2",
+      "subDeployers": 11,
+      "assetToStreamingOiCapEntries": 5,
+      "assetToFundingMultiplierEntries": 0,
+      "assetToFundingInterestRateEntries": 5,
+      "assetToFundingClampEntries": 1
+    },
+    {
+      "perpDexIndex": 10,
+      "name": "io",
+      "fullName": "EntropyIO",
+      "deployer": "0x320c8988e3d1b5198f335802d7bfd2728a8fcac6",
+      "oracleUpdater": "0x94757f8dcb4bf73b850195660e959d1105cfedd5",
+      "feeRecipient": null,
+      "subDeployers": 11,
+      "assetToStreamingOiCapEntries": 19,
+      "assetToFundingMultiplierEntries": 22,
+      "assetToFundingInterestRateEntries": 0,
+      "assetToFundingClampEntries": 0
+    }
+  ],
+  "raw_meta_keys": [
+    "name",
+    "fullName",
+    "deployer",
+    "oracleUpdater",
+    "feeRecipient",
+    "assetToStreamingOiCap",
+    "subDeployers",
+    "assetToFundingMultiplier",
+    "assetToFundingInterestRate",
+    "assetToFundingClamp"
+  ],
+  "full_object_example": {
+    "name": "xyz",
+    "fullName": "XYZ",
+    "deployer": "0x88806a71d74ad0a510b350545c9ae490912f0888",
+    "oracleUpdater": null,
+    "feeRecipient": "0x83ffcfb1f2ad843c474b2e28df86c721cb869d3a",
+    "assetToStreamingOiCap_first6": [
+      [
+        "xyz:AAOI",
+        "25000000.0"
+      ],
+      [
+        "xyz:AAPL",
+        "200000000.0"
+      ],
+      [
+        "xyz:ACN",
+        "25000000.0"
+      ],
+      [
+        "xyz:ALUMINIUM",
+        "25000000.0"
+      ],
+      [
+        "xyz:AMAT",
+        "25000000.0"
+      ],
+      [
+        "xyz:AMD",
+        "100000000.0"
+      ]
+    ],
+    "subDeployers": [
+      [
+        "registerAsset",
+        [
+          "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+          "0x8c4190018486a2dbac2629d688136e8990170ff2",
+          "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+        ]
+      ],
+      [
+        "setOracle",
+        [
+          "0x1234567890545d1df9ee64b35fdd16966e08acec"
+        ]
+      ],
+      [
+        "setFeeRecipient",
+        [
+          "0x7d16f116d252db609c56d27d6c9605eb03e16657",
+          "0xc0892b4f864807ec26dde6ad8dad6914e079059d"
+        ]
+      ]
+    ],
+    "assetToFundingMultiplier_first6": [
+      [
+        "xyz:AAOI",
+        "0.5"
+      ],
+      [
+        "xyz:AAPL",
+        "0.5"
+      ],
+      [
+        "xyz:ACN",
+        "0.5"
+      ],
+      [
+        "xyz:ALUMINIUM",
+        "0.5"
+      ],
+      [
+        "xyz:AMAT",
+        "0.5"
+      ],
+      [
+        "xyz:AMD",
+        "0.5"
+      ]
+    ],
+    "assetToFundingInterestRate": [
+      [
+        "xyz:EUR",
+        "0.0"
+      ],
+      [
+        "xyz:GBP",
+        "0.0"
+      ],
+      [
+        "xyz:JPY",
+        "0.0"
+      ],
+      [
+        "xyz:KRW",
+        "0.0"
+      ]
+    ],
+    "assetToFundingClamp": []
+  },
+  "asset_id_formula": "asset = 100000 + perp_dex_index * 10000 + index_in_meta  (main=0; e.g. xyz is perp_dex_index 1 -> xyz:NVDA index_in_meta 2 -> asset 110002)"
+}

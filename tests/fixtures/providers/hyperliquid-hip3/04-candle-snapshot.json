@@ -1,0 +1,120 @@
+{
+  "_meta": {
+    "source": "POST https://api.hyperliquid.xyz/info  body {\"type\":\"candleSnapshot\",\"req\":{\"coin\":\"xyz:NVDA\",\"interval\":\"1h\",\"startTime\":..,\"endTime\":..}}",
+    "capturedAt": "2026-11-25T19:14:55.554Z",
+    "note": "real captured sample (trimmed). HIP-3 candles use the SAME endpoint/shape as main, with the NAMESPACED coin. Row objects: {t,T,s,i,o,c,h,l,v,n}. Max 5000 candles per request (same cap as main)."
+  },
+  "request": {
+    "coin": "xyz:NVDA",
+    "interval": "1h",
+    "startTime": 1795590895555,
+    "endTime": 1795634095555
+  },
+  "rows": [
+    {
+      "t": 1795590000000,
+      "T": 1795593599999,
+      "s": "xyz:NVDA",
+      "i": "1h",
+      "o": "151.54",
+      "c": "149.87",
+      "h": "151.65",
+      "l": "148.0",
+      "v": "177442.496",
+      "n": 10690
+    },
+    {
+      "t": 1795593600000,
+      "T": 1795597199999,
+      "s": "xyz:NVDA",
+      "i": "1h",
+      "o": "149.94",
+      "c": "149.77",
+      "h": "150.97",
+      "l": "149.2",
+      "v": "49850.768",
+      "n": 4685
+    },
+    {
+      "t": 1795597200000,
+      "T": 1795600799999,
+      "s": "xyz:NVDA",
+      "i": "1h",
+      "o": "149.77",
+      "c": "147.66",
+      "h": "149.93",
+      "l": "146.37",
+      "v": "142323.871",
+      "n": 11415
+    },
+    {
+      "t": 1795600800000,
+      "T": 1795604399999,
+      "s": "xyz:NVDA",
+      "i": "1h",
+      "o": "147.64",
+      "c": "148.24",
+      "h": "148.31",
+      "l": "147.01",
+      "v": "39315.328",
+      "n": 4463
+    }
+  ],
+  "count_returned": 13,
+  "daily_xyz_NVDA": {
+    "count": 31,
+    "first2": [
+      {
+        "t": 1792972800000,
+        "T": 1793059199999,
+        "s": "xyz:NVDA",
+        "i": "1d",
+        "o": "212.31",
+        "c": "216.64",
+        "h": "217.79",
+        "l": "210.44",
+        "v": "462964.836",
+        "n": 50127
+      },
+      {
+        "t": 1793059200000,
+        "T": 1793145599999,
+        "s": "xyz:NVDA",
+        "i": "1d",
+        "o": "216.63",
+        "c": "218.14",
+        "h": "219.18",
+        "l": "214.59",
+        "v": "259878.669",
+        "n": 28331
+      }
+    ]
+  },
+  "history_depth": {
+    "count": 379,
+    "oldest": "2025-11-12T00:00:00.000Z",
+    "newest": "2026-11-25T00:00:00.000Z"
+  },
+  "main_dex_comparison": {
+    "request": {
+      "coin": "BTC",
+      "interval": "1h",
+      "startTime": 1764098095555,
+      "endTime": 1795634095555
+    },
+    "count": 5000,
+    "note": "main DEX returns at most 5000 as well"
+  },
+  "invalid_request_candle_type": {
+    "request": {
+      "type": "candle",
+      "req": {
+        "coin": "xyz:NVDA",
+        "interval": "1h"
+      }
+    },
+    "status": 422,
+    "error": "Failed to deserialize the JSON body into the target type"
+  },
+  "intervals_note": "intervals follow Hyperliquid conventions: 1m,3m,5m,15m,30m,1h,2h,4h,8h,12h,1d,3d,1w,1M"
+}

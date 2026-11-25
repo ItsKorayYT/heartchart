@@ -1,0 +1,18 @@
+{
+  "_meta": {
+    "source": "https://api.kucoin.com/api/ua/v2/market/open-interest?symbol=XBTUSDTM&interval=1day&pageSize=5&startAt=...&endAt=...",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 5 daily points; openInterest is in contracts)"
+  },
+  "code": "200000",
+  "data": [
+    {
+      "openInterest": "11629181",
+      "ts": 1795564800000
+    },
+    {
+      "openInterest": "10984503",
+      "ts": 1795478400000
+    }
+  ]
+}

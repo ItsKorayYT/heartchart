@@ -1,0 +1,19 @@
+{
+  "_meta": {
+    "venue": "coinbase-spot",
+    "source": "https://api.exchange.coinbase.com/products/BTC-USD/ticker",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": "*",
+    "capturedAt": "2026-11-25T19:10:57.339Z",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "ask": "59926.43",
+  "bid": "59926.42",
+  "volume": "15749.10352541",
+  "trade_id": 1147613636,
+  "price": "59926.42",
+  "size": "0.00671103",
+  "time": "2026-11-25T19:10:31.734788917Z",
+  "rfq_volume": "358.667735"
+}

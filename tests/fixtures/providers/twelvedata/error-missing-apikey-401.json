@@ -1,0 +1,16 @@
+﻿{
+    "_meta":  {
+                  "provider":  "twelvedata",
+                  "label":  "401 error body: time_series without apikey",
+                  "captured_at_utc":  "2026-11-25T19:21:06Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin); no account, no browser",
+                  "request_url":  "https://api.twelvedata.com/time_series?symbol=AAPL\u0026interval=1day\u0026outputsize=5",
+                  "http_status":  "401 ",
+                  "auth":  "NO KEY",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "access-control-allow-origin: *",
+                  "trimmed":  "not trimmed",
+                  "note":  "Exact JSON error returned when apikey is absent."
+              },
+    "response":  "{\"code\":401,\"message\":\"**apikey** parameter is incorrect or not specified. You can get your free API key instantly following this link: https://twelvedata.com/pricing. If you believe that everything is correct, you can contact us at https://twelvedata.com/contact/customer\",\"status\":\"error\"}"
+}

@@ -1,0 +1,43 @@
+{
+  "_meta": {
+    "source": "https://api.crypto.com/exchange/v1/public/get-book?instrument_name=BTC_USDT&depth=10",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 10 levels; levels are [price, quantity, orderCount])"
+  },
+  "id": -1,
+  "method": "public/get-book",
+  "code": 0,
+  "result": {
+    "depth": 10,
+    "data": [
+      {
+        "bids": [
+          [
+            "59989.14",
+            "0.02643",
+            "4"
+          ],
+          [
+            "59987.95",
+            "0.03337",
+            "1"
+          ]
+        ],
+        "asks": [
+          [
+            "59989.15",
+            "0.09340",
+            "4"
+          ],
+          [
+            "59990.33",
+            "0.00005",
+            "1"
+          ]
+        ],
+        "t": 1795633923387
+      }
+    ],
+    "instrument_name": "BTC_USDT"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "_meta": {
+    "source": "https://api.crypto.com/exchange/v1/public/get-candlestick?instrument_name=BTC_USDT&timeframe=1m&count=5",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 5 bars)"
+  },
+  "id": -1,
+  "method": "public/get-candlestick",
+  "code": 0,
+  "result": {
+    "interval": "1m",
+    "data": [
+      {
+        "o": "59967.44",
+        "h": "60013.62",
+        "l": "59950.42",
+        "c": "59998.19",
+        "v": "1.30912",
+        "t": 1795633860000
+      },
+      {
+        "o": "59998.18",
+        "h": "60005.44",
+        "l": "59928.10",
+        "c": "59951.46",
+        "v": "2.37003",
+        "t": 1795633920000
+      }
+    ],
+    "instrument_name": "BTC_USDT"
+  }
+}

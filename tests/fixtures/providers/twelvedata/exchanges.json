@@ -1,0 +1,105 @@
+﻿{
+    "_meta":  {
+                  "provider":  "twelvedata",
+                  "label":  "Exchange catalogue (keyless)",
+                  "captured_at_utc":  "2026-11-25T19:17:40Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin), no account, no browser",
+                  "request_url":  "https://api.twelvedata.com/exchanges",
+                  "http_status":  "200 ",
+                  "auth":  "NO KEY (unauthenticated)",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "access-control-allow-origin: *",
+                  "data_kind":  "json",
+                  "trimmed":  "array trimmed to a sample; original length = 97",
+                  "note":  "Unauthenticated reference endpoint. Full catalogue returned 101 exchanges; sample trimmed."
+              },
+    "response":  {
+                     "data":  [
+                                  {
+                                      "title":  "Bolsas y Mercados Argentinos",
+                                      "name":  "BCBA",
+                                      "code":  "XBUE",
+                                      "country":  "Argentina",
+                                      "timezone":  "America/Argentina/Buenos_Aires"
+                                  },
+                                  {
+                                      "title":  "Cboe Australia",
+                                      "name":  "CXA",
+                                      "code":  "CXAC",
+                                      "country":  "Australia",
+                                      "timezone":  "Australia/Sydney"
+                                  },
+                                  {
+                                      "title":  "Australian Securities Exchange",
+                                      "name":  "ASX",
+                                      "code":  "XASX",
+                                      "country":  "Australia",
+                                      "timezone":  "Australia/Sydney"
+                                  },
+                                  {
+                                      "title":  "Vienna Stock Exchange",
+                                      "name":  "VSE",
+                                      "code":  "XWBO",
+                                      "country":  "Austria",
+                                      "timezone":  "Europe/Vienna"
+                                  },
+                                  {
+                                      "title":  "Euronext Brussels",
+                                      "name":  "Euronext",
+                                      "code":  "XBRU",
+                                      "country":  "Belgium",
+                                      "timezone":  "Europe/Brussels"
+                                  },
+                                  {
+                                      "title":  "Botswana Stock Exchange",
+                                      "name":  "BSE",
+                                      "code":  "XBOT",
+                                      "country":  "Botswana",
+                                      "timezone":  "Africa/Gaborone"
+                                  },
+                                  {
+                                      "title":  "B3 Bovespa",
+                                      "name":  "Bovespa",
+                                      "code":  "BVMF",
+                                      "country":  "Brazil",
+                                      "timezone":  "America/Paramaribo"
+                                  },
+                                  {
+                                      "title":  "Canadian Securities Exchange",
+                                      "name":  "CSE",
+                                      "code":  "XCNQ",
+                                      "country":  "Canada",
+                                      "timezone":  "America/Toronto"
+                                  },
+                                  {
+                                      "title":  "Cboe Canada",
+                                      "name":  "NEO",
+                                      "code":  "NEOE",
+                                      "country":  "Canada",
+                                      "timezone":  "America/Toronto"
+                                  },
+                                  {
+                                      "title":  "Toronto Stock Exchange",
+                                      "name":  "TSX",
+                                      "code":  "XTSE",
+                                      "country":  "Canada",
+                                      "timezone":  "America/Toronto"
+                                  },
+                                  {
+                                      "title":  "TSX Venture Exchange",
+                                      "name":  "TSXV",
+                                      "code":  "XTSX",
+                                      "country":  "Canada",
+                                      "timezone":  "America/Toronto"
+                                  },
+                                  {
+                                      "title":  "Bolsa de Comercio de Santiago",
+                                      "name":  "BVS",
+                                      "code":  "XSGO",
+                                      "country":  "Chile",
+                                      "timezone":  "America/Santiago"
+                                  }
+                              ],
+                     "status":  "ok"
+                 }
+}

@@ -1,0 +1,40 @@
+{
+  "_meta": {
+    "venue": "coinbase-advanced-trade",
+    "source": "https://api.coinbase.com/api/v3/brokerage/market/product_book?product_id=BTC-USD&limit=2",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": null,
+    "corsVerdict": "No Access-Control-Allow-Origin header was returned; browser cross-origin fetch is blocked.",
+    "capturedAt": "2026-11-25T19:17:19.323Z",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "pricebook": {
+    "product_id": "BTC-USD",
+    "bids": [
+      {
+        "price": "60012.35",
+        "size": "0.02499325"
+      },
+      {
+        "price": "60011.64",
+        "size": "0.0024995"
+      }
+    ],
+    "asks": [
+      {
+        "price": "60012.36",
+        "size": "0.10873634"
+      },
+      {
+        "price": "60012.84",
+        "size": "0.0001748"
+      }
+    ],
+    "time": "2026-11-25T19:16:53.944241Z"
+  },
+  "last": "60012.355",
+  "mid_market": "60012.355",
+  "spread_bps": "0.001666323404",
+  "spread_absolute": "0.01"
+}

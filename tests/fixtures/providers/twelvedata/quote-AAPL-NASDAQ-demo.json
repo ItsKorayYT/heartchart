@@ -1,0 +1,45 @@
+﻿{
+    "_meta":  {
+                  "provider":  "twelvedata",
+                  "label":  "quote AAPL, colon symbol AAPL:NASDAQ, apikey=demo",
+                  "captured_at_utc":  "2026-11-25T19:17:40Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin), no account, no browser",
+                  "request_url":  "https://api.twelvedata.com/quote?symbol=AAPL:NASDAQ\u0026apikey=demo",
+                  "http_status":  "200 ",
+                  "auth":  "demo key (documented, no account)",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "access-control-allow-origin: *",
+                  "data_kind":  "json",
+                  "trimmed":  "not trimmed",
+                  "note":  "Demonstrates SYMBOL:EXCHANGE form and that quote is gated behind a real key/demo trial symbols."
+              },
+    "response":  {
+                     "symbol":  "AAPL",
+                     "name":  "Apple Inc.",
+                     "exchange":  "NASDAQ",
+                     "mic_code":  "XNGS",
+                     "currency":  "USD",
+                     "datetime":  "2026-11-25",
+                     "timestamp":  1795617000,
+                     "last_quote_at":  1795634220,
+                     "open":  "353.46",
+                     "high":  "356.45",
+                     "low":  "345.15",
+                     "close":  "355.55",
+                     "volume":  "1778569",
+                     "previous_close":  "354.070007",
+                     "change":  "1.47999",
+                     "percent_change":  "0.41799436",
+                     "average_volume":  "41699297",
+                     "is_market_open":  true,
+                     "fifty_two_week":  {
+                                            "low":  "243.42000",
+                                            "high":  "360.82999",
+                                            "low_change":  "112.13000",
+                                            "high_change":  "-5.27999",
+                                            "low_change_percent":  "46.064417",
+                                            "high_change_percent":  "-1.46329",
+                                            "range":  "243.419998 - 360.829987"
+                                        }
+                 }
+}

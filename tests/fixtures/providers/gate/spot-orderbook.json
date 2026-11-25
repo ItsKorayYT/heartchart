@@ -1,0 +1,30 @@
+{
+  "id": 41882640943,
+  "current": 1795634653170,
+  "update": 1795634653161,
+  "asks": [
+    [
+      "60288.7",
+      "0.018521"
+    ],
+    [
+      "60289.2",
+      "0.003333"
+    ]
+  ],
+  "bids": [
+    [
+      "60288.6",
+      "0.068995"
+    ],
+    [
+      "60286.3",
+      "0.040622"
+    ]
+  ],
+  "_meta": {
+    "source_url": "https://api.gateio.ws/api/v4/spot/order_book?currency_pair=BTC_USDT&limit=5&with_id=true",
+    "captured_at": "2026-11-25T19:24:38.521Z",
+    "note": "real captured sample"
+  }
+}

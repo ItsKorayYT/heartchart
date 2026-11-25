@@ -1,0 +1,297 @@
+{
+  "_meta": {
+    "venue": "kraken-derivatives",
+    "source": "https://futures.kraken.com/derivatives/api/v3/instruments",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": null,
+    "corsVerdict": "Access-Control-Allow-Origin was returned empty; browsers block the request. REST is server-side only.",
+    "capturedAt": "2026-11-25T19:12:15.829Z",
+    "description": "206 instruments, all type flexible_futures on capture day: PF_* = perpetual, FF_* = dated (YYMMDD suffix, lastTradingTime set). Nested arrays (marginLevels etc.) trimmed to 2 entries.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "result": "success",
+  "serverTime": "2026-11-25T19:11:50.761Z",
+  "instruments": [
+    {
+      "symbol": "PF_XBTUSD",
+      "type": "flexible_futures",
+      "tickSize": 1,
+      "contractSize": 1,
+      "tradeable": true,
+      "impactMidSize": 0.08,
+      "maxPositionSize": 1200,
+      "openingDate": "2022-03-22T13:15:36Z",
+      "marginLevels": [
+        {
+          "numNonContractUnits": 0,
+          "initialMargin": 0.01,
+          "maintenanceMargin": 0.005
+        },
+        {
+          "numNonContractUnits": 1000000,
+          "initialMargin": 0.02,
+          "maintenanceMargin": 0.01
+        }
+      ],
+      "fundingRateCoefficient": 8,
+      "maxRelativeFundingRate": 0.005,
+      "isin": "GB00BQ84JX13",
+      "contractValueTradePrecision": 4,
+      "postOnly": false,
+      "suspended": false,
+      "feeScheduleUid": "723888f7-0a8e-4183-8648-f920a22339e3",
+      "mtf": true,
+      "platformsPermitted": [
+        "beaufort_fiduciaries",
+        "dlt"
+      ],
+      "countriesBanned": [],
+      "base": "BTC",
+      "quote": "USD",
+      "pair": "BTC:USD",
+      "retailMarginLevels": [
+        {
+          "numNonContractUnits": 0,
+          "initialMargin": 0.01,
+          "maintenanceMargin": 0.005
+        },
+        {
+          "numNonContractUnits": 1000000,
+          "initialMargin": 0.02,
+          "maintenanceMargin": 0.01
+        }
+      ],
+      "marginSchedules": {
+        "europa": {
+          "retail": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.1,
+              "maintenanceMargin": 0.05
+            },
+            {
+              "numNonContractUnits": 30000000,
+              "initialMargin": 0.2,
+              "maintenanceMargin": 0.1
+            }
+          ],
+          "professional": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.1,
+              "maintenanceMargin": 0.05
+            },
+            {
+              "numNonContractUnits": 30000000,
+              "initialMargin": 0.2,
+              "maintenanceMargin": 0.1
+            }
+          ]
+        },
+        "europa_crypto": {
+          "retail": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.1,
+              "maintenanceMargin": 0.05
+            },
+            {
+              "numNonContractUnits": 30000000,
+              "initialMargin": 0.2,
+              "maintenanceMargin": 0.1
+            }
+          ],
+          "professional": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.1,
+              "maintenanceMargin": 0.05
+            },
+            {
+              "numNonContractUnits": 30000000,
+              "initialMargin": 0.2,
+              "maintenanceMargin": 0.1
+            }
+          ]
+        },
+        "dlt": {
+          "retail": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.5,
+              "maintenanceMargin": 0.25
+            }
+          ],
+          "professional": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.02,
+              "maintenanceMargin": 0.01
+            },
+            {
+              "numNonContractUnits": 2000000,
+              "initialMargin": 0.04,
+              "maintenanceMargin": 0.02
+            }
+          ]
+        },
+        "dlt_onboarding": {
+          "retail": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.5,
+              "maintenanceMargin": 0.25
+            }
+          ],
+          "professional": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.02,
+              "maintenanceMargin": 0.01
+            },
+            {
+              "numNonContractUnits": 2000000,
+              "initialMargin": 0.04,
+              "maintenanceMargin": 0.02
+            }
+          ]
+        }
+      },
+      "category": "Layer 1",
+      "tags": [],
+      "rebateLevels": {},
+      "tradfi": false,
+      "isExpired": false
+    },
+    {
+      "symbol": "FF_XBTUSD_261127",
+      "type": "flexible_futures",
+      "lastTradingTime": "2026-11-27T08:00:00Z",
+      "tickSize": 1,
+      "contractSize": 1,
+      "tradeable": true,
+      "impactMidSize": 0.05,
+      "maxPositionSize": 600,
+      "openingDate": "2026-10-23T08:00:30Z",
+      "marginLevels": [
+        {
+          "numNonContractUnits": 0,
+          "initialMargin": 0.02,
+          "maintenanceMargin": 0.01
+        },
+        {
+          "numNonContractUnits": 2000000,
+          "initialMargin": 0.04,
+          "maintenanceMargin": 0.02
+        }
+      ],
+      "isin": "GB00BTQJWW97",
+      "contractValueTradePrecision": 4,
+      "postOnly": false,
+      "suspended": false,
+      "feeScheduleUid": "723888f7-0a8e-4183-8648-f920a22339e3",
+      "mtf": true,
+      "platformsPermitted": [
+        "beaufort_fiduciaries",
+        "dlt"
+      ],
+      "countriesBanned": [],
+      "base": "BTC",
+      "quote": "USD",
+      "pair": "BTC:USD",
+      "retailMarginLevels": [
+        {
+          "numNonContractUnits": 0,
+          "initialMargin": 0.02,
+          "maintenanceMargin": 0.01
+        },
+        {
+          "numNonContractUnits": 2000000,
+          "initialMargin": 0.04,
+          "maintenanceMargin": 0.02
+        }
+      ],
+      "marginSchedules": {
+        "dlt_onboarding": {
+          "retail": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.5,
+              "maintenanceMargin": 0.25
+            }
+          ],
+          "professional": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.02,
+              "maintenanceMargin": 0.01
+            },
+            {
+              "numNonContractUnits": 2000000,
+              "initialMargin": 0.04,
+              "maintenanceMargin": 0.02
+            }
+          ]
+        },
+        "europa_crypto": {
+          "retail": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.1,
+              "maintenanceMargin": 0.05
+            },
+            {
+              "numNonContractUnits": 30000000,
+              "initialMargin": 0.2,
+              "maintenanceMargin": 0.1
+            }
+          ],
+          "professional": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.1,
+              "maintenanceMargin": 0.05
+            },
+            {
+              "numNonContractUnits": 30000000,
+              "initialMargin": 0.2,
+              "maintenanceMargin": 0.1
+            }
+          ]
+        },
+        "europa": {
+          "retail": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.1,
+              "maintenanceMargin": 0.05
+            },
+            {
+              "numNonContractUnits": 30000000,
+              "initialMargin": 0.2,
+              "maintenanceMargin": 0.1
+            }
+          ],
+          "professional": [
+            {
+              "numNonContractUnits": 0,
+              "initialMargin": 0.1,
+              "maintenanceMargin": 0.05
+            },
+            {
+              "numNonContractUnits": 30000000,
+              "initialMargin": 0.2,
+              "maintenanceMargin": 0.1
+            }
+          ]
+        }
+      },
+      "category": "Layer 1",
+      "tags": [],
+      "rebateLevels": {},
+      "tradfi": false,
+      "isExpired": false
+    }
+  ]
+}

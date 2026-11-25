@@ -1,0 +1,20 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634649084,
+  "data": [
+    {
+      "symbol": "BTCUSDT",
+      "fundingRate": "0.000073",
+      "fundingRateInterval": "8",
+      "nextUpdate": "1795651200000",
+      "minFundingRate": "-0.003",
+      "maxFundingRate": "0.003"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/mix/market/current-fund-rate?symbol=BTCUSDT&productType=usdt-futures",
+    "captured_at": "2026-11-25T19:24:33.787Z",
+    "note": "real captured sample"
+  }
+}

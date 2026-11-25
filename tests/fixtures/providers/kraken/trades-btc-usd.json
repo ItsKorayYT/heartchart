@@ -1,0 +1,36 @@
+{
+  "_meta": {
+    "venue": "kraken-spot",
+    "source": "https://api.kraken.com/0/public/Trades?pair=XBTUSD&count=2",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": "http://127.0.0.1:4174",
+    "capturedAt": "2026-11-25T19:12:49.986Z",
+    "description": "Row = [price, volume, timeSec(float), buy/sell (taker side), market/limit, \"\", trade_id]. last is a nanosecond timestamp string used as the next since cursor.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "error": [],
+  "result": {
+    "XXBTZUSD": [
+      [
+        "59888.40000",
+        "0.00062617",
+        1795633943.966499,
+        "b",
+        "l",
+        "",
+        117979727
+      ],
+      [
+        "59904.80000",
+        "0.00062600",
+        1795633944.5742972,
+        "s",
+        "l",
+        "",
+        117979728
+      ]
+    ],
+    "last": "1795633944574297308"
+  }
+}

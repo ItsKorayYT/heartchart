@@ -1,0 +1,28 @@
+{
+  "_meta": {
+    "source": "https://api.kucoin.com/api/v1/market/candles?type=1hour&symbol=BTC-USDT",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 100 one-hour rows; row order is [startSec, open, close, high, low, volume, turnover])"
+  },
+  "code": "200000",
+  "data": [
+    [
+      "1795280400",
+      "60058.4",
+      "60074.9",
+      "60333.5",
+      "59960.1",
+      "86.97967361",
+      "5232019.808211737"
+    ],
+    [
+      "1795276800",
+      "59935.4",
+      "60058.3",
+      "60240.7",
+      "59777",
+      "118.2722796",
+      "7093551.276243645"
+    ]
+  ]
+}

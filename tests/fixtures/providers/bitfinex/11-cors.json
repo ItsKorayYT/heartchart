@@ -1,0 +1,48 @@
+{
+  "_meta": {
+    "source": "live CORS probes: Node fetch with Origin, curl.exe -D -, and headless Chromium fetch from http://127.0.0.1:4174",
+    "capturedAt": "2026-11-25T19:18:46.228Z",
+    "note": "real captured sample/evidence."
+  },
+  "verdict": "NO_CORS_HEADERS - browser cross-origin reads are blocked",
+  "request_origin_tested": "http://127.0.0.1:4174",
+  "endpoints_tested": [
+    "conf/pub:list:pair:exchange",
+    "ticker/tBTCUSD",
+    "candles/trade:1h:tBTCUSD/hist",
+    "trades/tBTCUSD/hist",
+    "book/tBTCUSD/P0",
+    "status/deriv?keys=...",
+    "status/deriv/tBTCF0:USTF0/hist",
+    "funding/stats/fUSD/hist",
+    "platform/status"
+  ],
+  "observed_headers_with_Origin": {
+    "access-control-allow-origin": null,
+    "access-control-allow-methods": null,
+    "access-control-allow-headers": null,
+    "access-control-allow-credentials": null,
+    "access-control-expose-headers": null,
+    "vary": "Accept-Encoding (only on some endpoints)"
+  },
+  "options_preflight": {
+    "status": 200,
+    "headers": {
+      "allow": "GET, HEAD"
+    },
+    "note": "no Access-Control-Allow-* headers at all"
+  },
+  "browser_chromium_result": {
+    "pageOrigin": "http://127.0.0.1:4174",
+    "fetchError": "TypeError: Failed to fetch",
+    "xhrError": "network error (CORS blocked)",
+    "console": "Access to fetch at 'https://api-pub.bitfinex.com/v2/ticker/tBTCUSD' from origin 'http://127.0.0.1:4174' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present on the requested resource."
+  },
+  "control": {
+    "url": "https://api.hyperliquid.xyz/info",
+    "method": "POST",
+    "fromSameBrowserPage": "HTTP 200 OK",
+    "implication": "browser harness works; Bitfinex failure is server-side CORS, not the probe"
+  },
+  "recommendation": "Browser clients must proxy Bitfinex REST+WS through a same-origin server (or a proxy that adds ACAO). WS is unaffected by CORS but wss:// direct is still cross-origin-legal only via WebSocket (no CORS), so WS can be used directly from browsers."
+}

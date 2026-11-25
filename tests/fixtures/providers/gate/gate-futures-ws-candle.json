@@ -1,0 +1,24 @@
+{
+  "time": 1795634911,
+  "time_ms": 1795634911711,
+  "channel": "futures.candlesticks",
+  "event": "update",
+  "result": [
+    {
+      "t": 1795634880,
+      "c": "60173.1",
+      "h": "60215.4",
+      "l": "60133.7",
+      "o": "60210.5",
+      "a": "2827390.10658",
+      "n": "1m_BTC_USDT",
+      "w": false,
+      "v": 469889
+    }
+  ],
+  "_meta": {
+    "source_url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+    "captured_at": "2026-11-25T19:28:56.756Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

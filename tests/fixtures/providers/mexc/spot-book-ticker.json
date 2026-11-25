@@ -1,0 +1,12 @@
+{
+  "symbol": "BTCUSDT",
+  "bidPrice": "60255.54",
+  "bidQty": "0.01068590",
+  "askPrice": "60255.55",
+  "askQty": "0.01061584",
+  "_meta": {
+    "source_url": "https://api.mexc.com/api/v3/ticker/bookTicker?symbol=BTCUSDT",
+    "captured_at": "2026-11-25T19:24:45.549Z",
+    "note": "real captured sample"
+  }
+}

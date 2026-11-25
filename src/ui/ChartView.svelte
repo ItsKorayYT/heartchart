@@ -120,8 +120,13 @@
   const spacing = $derived(appearance.candleSpacing),
     rightPadding = $derived(appearance.rightSpacing)
   const sourceFrame = $derived(timeframeSource(instrument, interval))
+  /** Some venues/instruments (cash indices, FX, some commodity references) do not report volume. */
+  const volumeAvailable = $derived(
+    instrument.features?.volume !== false && instrument.volumeSemantics !== 'none',
+  )
   const enabledStudies = $derived(studies.filter((study) =>
     (!instrument.synthetic || !['VOL', 'VWAP', 'AVWAP', 'OBV', 'MFI', 'CMF'].includes(study.name)) &&
+    (volumeAvailable || !['VOL', 'VWAP', 'AVWAP', 'OBV', 'MFI', 'CMF'].includes(study.name)) &&
     (appearance.volume || study.name !== 'VOL'),
   ))
   let restoreViewport = untrack(() => viewport)
@@ -662,8 +667,17 @@
               class:down={current && current.close < current.open}
               >{price(item[1], places)}</strong
           ></span
-        >{/each}{#if !instrument.synthetic}<span class="legend-vol"
-          >Vol <strong>{current ? compact(current.volume ?? 0) : '—'}</strong
+        >{/each}{#if !instrument.synthetic}<span
+          class="legend-vol"
+          title={volumeAvailable
+            ? undefined
+            : 'This venue does not report volume for this instrument.'}
+          >Vol <strong
+            >{volumeAvailable
+              ? current
+                ? compact(current.volume ?? 0)
+                : '—'
+              : 'n/a'}</strong
           ></span
         >{/if}
       </div>

@@ -1,0 +1,57 @@
+{
+  "_meta": {
+    "venue": "kraken-derivatives",
+    "source": "wss://uws.kraken.com/v2/public",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.594Z",
+    "description": "Unified WS status frame.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "channel": "status",
+  "data": [
+    {
+      "api_version": "v2",
+      "connection_id": 1795634293153089800,
+      "emergency": [],
+      "futures_exchange": "online",
+      "spot_exchange": "online",
+      "upcoming_maintenance": [
+        {
+          "affected_services": [
+            "spot_trading",
+            "spot_fix"
+          ],
+          "cancel_before_utc": "2026-11-26T07:56:00Z",
+          "event_id": 73,
+          "expected_end_utc": "2026-11-26T08:16:00Z",
+          "expected_start_utc": "2026-11-26T08:01:00Z",
+          "order_submission": "allowed",
+          "phase": "reminder_24h",
+          "recommended_action": "continue",
+          "source_url": "https://stspg.io/xflwm9wl42w4",
+          "time_to_start_s": 45766,
+          "title": "Kraken Website and API Maintenance"
+        },
+        {
+          "affected_services": [
+            "futures_rest",
+            "futures_ws"
+          ],
+          "cancel_before_utc": "2026-11-26T07:55:00Z",
+          "event_id": 74,
+          "expected_end_utc": "2026-11-26T08:15:00Z",
+          "expected_start_utc": "2026-11-26T08:00:00Z",
+          "order_submission": "allowed",
+          "phase": "reminder_24h",
+          "recommended_action": "continue",
+          "source_url": "https://stspg.io/jsq1v44sv5cp",
+          "time_to_start_s": 45706,
+          "title": "Derivatives Platform Maintenance"
+        }
+      ],
+      "version": "1.14.0"
+    }
+  ],
+  "type": "update"
+}
