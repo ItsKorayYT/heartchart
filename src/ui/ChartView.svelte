@@ -30,6 +30,8 @@
   import { candleEnd, type ReplayCursor } from '../lib/replay'
   import { timeframeSource } from '../lib/timeframes'
   import type { PriceAlert } from '../lib/alerts'
+  import VolumeProfile from './VolumeProfile.svelte'
+  import { defaultProfile, type ProfileSettings } from '../lib/volume-profile'
   import {
     Eye,
     EyeOff,
@@ -73,6 +75,8 @@
     alertLevels = [],
     alertColor = '#af9aef',
     onpricealert,
+    profile,
+    onprofile,
   }: {
     paneId?: string
     previousClose?: number
@@ -88,6 +92,8 @@
     alertLevels?: PriceAlert[]
     alertColor?: string
     onpricealert?: (level: number) => void
+    profile?: ProfileSettings
+    onprofile?: (settings: ProfileSettings) => void
     changeStudy: (id: string, action: 'visibility' | 'remove') => void
     onstudy?: (id: string) => void
     market: MarketKey
@@ -114,7 +120,7 @@
     (appearance.volume || study.name !== 'VOL'),
   ))
   let restoreViewport = untrack(() => viewport)
-  let host: HTMLDivElement
+  let host = $state<HTMLDivElement>(undefined!)
   let chart = $state.raw<Chart>(),
     feed: ChartFeed | undefined,
     book: DrawingBook | undefined
@@ -124,6 +130,8 @@
     current = $derived(hover ?? last)
   let drawing = $state(''),
     menu = $state<{ x: number; y: number } | null>(null)
+  let profilePicking = $state(false)
+  let profileStart = $state<number | undefined>()
   let objects = $state.raw<DrawingState>(emptyDraw),
     contextValue = $state<{ value?: number; timestamp?: number }>({}),
     contextError = $state(''),
@@ -504,7 +512,18 @@
   export function nextReplayClose() {
     return feed?.nextReplayClose()
   }
-  function pickReplay(event: MouseEvent) {
+  export function pickProfile() {
+    profilePicking = true
+    profileStart = undefined
+    book?.cancel()
+  }
+  export function cancelProfile() {
+    if (!profilePicking) return false
+    profilePicking = false
+    profileStart = undefined
+    return true
+  }
+  function chooseChartCandle(event: MouseEvent) {
     const plot = chart?.getDom('candle_pane', 'main')?.getBoundingClientRect()
     if (!plot) return
     const x = event.detail ? event.clientX : plot.left + plot.width / 2
@@ -515,7 +534,19 @@
     })
     const index = (Array.isArray(point) ? point[0] : point)?.dataIndex
     const time = chart?.getDataList()[index ?? -1]?.timestamp
-    if (time !== undefined) selectReplay?.(time)
+    if (time === undefined) return
+    if (selectReplay) {
+      cancelProfile()
+      selectReplay(time)
+    } else if (profileStart === undefined) profileStart = time
+    else {
+      onprofile?.({
+        ...(profile ?? defaultProfile),
+        mode: 'fixed',
+        range: [Math.min(profileStart, time), Math.max(profileStart, time)],
+      })
+      cancelProfile()
+    }
   }
   function countdown(t: number, i: Interval, now: number) {
     const end = candleEnd(t, i)
@@ -640,10 +671,17 @@
     bind:this={host}
     style:visibility={status.kind === 'loading' ? 'hidden' : 'visible'}
   ></div>
-  {#if selectReplay && (status.kind === 'ready' || status.kind === 'cached')}
-    <button type="button" class="replay-picker" aria-label="Select replay candle in this pane"
-      title="Select the candle at this position" onclick={pickReplay}></button>
+  {#if chart && profile && profile.mode !== 'off' && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
+    <VolumeProfile {chart} {host} settings={profile} latest={last} {appearance} {places} />
   {/if}
+  {#if (selectReplay || profilePicking) && (status.kind === 'ready' || status.kind === 'cached')}
+    <button type="button" class="replay-picker"
+      aria-label={selectReplay ? 'Select replay candle in this pane' : 'Select volume profile boundary'}
+      title="Select the candle at this position" onclick={chooseChartCandle}></button>
+  {/if}
+  {#if profilePicking && !selectReplay}<div class="profile-pick-hint" role="status">
+    {profileStart === undefined ? 'Select the first candle' : 'Select the last candle'}<button onclick={cancelProfile}>Cancel</button>
+  </div>{/if}
   {#if drawing}<div class="draw-hint">
       <CrossIcon size={13} />{toolNames[drawing]}<button onclick={cancel}
         >Cancel</button
@@ -723,6 +761,13 @@
           if (contextValue.value !== undefined) onpricealert?.(contextValue.value)
           menu = null
         }}>Create price alert here</button>{/if}
+      {#if !instrument.synthetic}<button onclick={() => {
+        if (contextValue.timestamp) {
+          pickProfile()
+          profileStart = contextValue.timestamp
+        } else pickProfile()
+        menu = null
+      }}>Select fixed volume profile</button>{/if}
       {#each [['indicators', 'Manage indicators'], ['objects', 'Drawing objects'], ['clear', 'Clear drawings'], ['settings', 'Chart settings']] as [k, label]}<button
           onclick={() => {
             menu = null
@@ -742,4 +787,6 @@
 <style>
   .replay-picker { position: absolute; inset: 0; z-index: 5; cursor: crosshair; background: transparent; border: 0; border-radius: 0; }
   .replay-picker:hover { background: transparent; }
+  .profile-pick-hint { position: absolute; top: 80px; left: 8px; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 1px solid var(--edge); border-radius: 4px; background: var(--panel); }
+  .profile-pick-hint button { padding: 3px 5px; }
 </style>

@@ -35,3 +35,9 @@ Use **Synthetic instruments** beside market search or in the command palette. Pi
 Synthetic charts are lines of matched candle closes. Missing timestamps produce gaps. Cross-venue charts use aligned source intervals, and an incompatible calendar timeframe may be unavailable. Live changes use the two most recent observations for the same bar timestamp. The resulting value has no exact intrabar OHLC or synthetic trading volume, and exports contain only time and value. Different quotes are used as received without currency conversion.
 
 Percentage spread is `100 × (A/B − 1)`. Relative performance is `100 × ((A/B)/(A₀/B₀) − 1)`. The earliest matching closed hourly observation in the seven days before creation sets that instrument's baseline. The series starts at that baseline.
+
+## Volume profile
+
+Open **Volume profile** from More chart actions or the command palette. Visible range follows the viewport. Fixed range uses two candle selections and stays anchored as you pan. An extra fixed-range shortcut is available in the chart context menu. Profile settings and selected boundaries are saved with the pane.
+
+Each candle's base volume is spread uniformly between its low and high. Zero-range candles assign their volume to one bin. The Point of Control identifies the busiest bin. The value area expands from it toward the larger neighboring bin until it contains the selected share. Continuous historical trades at each price are unavailable for the full chart range across providers, so the profile uses candle estimates and shows no synthetic buy/sell split.

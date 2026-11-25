@@ -79,6 +79,8 @@
     $state.raw<Promise<typeof import('./ui/AppSettings.svelte')>>()
   import CommandPalette from './ui/CommandPalette.svelte'
   import ObjectManager from './ui/ObjectManager.svelte'
+  import ProfileSettings from './ui/ProfileSettings.svelte'
+  import { defaultProfile } from './lib/volume-profile'
   import Workspaces from './ui/Workspaces.svelte'
   import {
     drawingPrefix,
@@ -134,6 +136,7 @@
     | 'alerts'
     | 'screener'
     | 'synthetics'
+    | 'profile'
     | null
   let options = $state<GlobalOptions>(
       parseOptions(read('options', globalDefaults)),
@@ -906,6 +909,10 @@
       if (!replay) void open('synthetics')
       return
     }
+    if (k === 'profile') {
+      if (!instrument?.synthetic) void open('profile')
+      return
+    }
     if (k === 'immersive') immersive = !immersive
     if (k === 'save') {
       if (savedId) workspaceAction('save', savedId)
@@ -984,6 +991,7 @@
         if (!replay) exitReplay()
       }
       else {
+        if (view?.cancelProfile()) return
         view?.cancel()
         mobileWatch = false
         immersive = false
@@ -1370,6 +1378,7 @@
                     onclick={() => run(k)}>★ {commandLabels[k]}</button
                   >{/each}
                 {#if !replay}<button onclick={() => run('synthetics')}>Synthetic instruments</button>{/if}
+                {#if !instrument?.synthetic}<button onclick={() => run('profile')}>Volume profile</button>{/if}
                 {#each [['markets', 'Search markets'], ['palette', 'Command palette'], ['layouts', 'Chart layouts'], ['objects', 'Drawing objects'], ['immersive', immersive ? 'Exit immersive mode' : 'Immersive chart mode'], ['context', 'Chart context menu'], ['save', 'Save workspace'], ['workspaces', 'Load workspace'], ['export', 'Export chart PNG'], ['screenshot', 'Export layout PNG'], ['fullscreen', 'Full screen'], ['csv', 'Export candle CSV'], ['application', 'Application settings']] as [k, label]}<button
                     onclick={() => run(k)}>{label}</button
                   >{/each}
@@ -1516,6 +1525,8 @@
                       {magnet}
                       previousClose={paneStats?.prevDayPrice}
                       {replay}
+                      profile={p.profile}
+                      onprofile={(settings) => (p.profile = settings)}
                       {alertLevels}
                       alertColor={options.accent}
                       onpricealert={replay || inst.synthetic ? undefined : (level) => openAlerts(p.market, level)}
@@ -1748,13 +1759,16 @@
                 alerts: 'Alert manager',
                 screener: 'Market screener',
                 synthetics: 'Synthetic instruments',
+                profile: 'Volume profile',
               }[modal]}
             </h2>
             <button class="icon-btn" aria-label="Close" onclick={close}
               ><X size={18} /></button
             >
           </div>
-          {#if modal === 'synthetics'}{#await syntheticDialog then module}{#if module}<module.default
+          {#if modal === 'profile'}<ProfileSettings value={pane.profile ?? defaultProfile}
+            update={(settings) => (pane.profile = settings)} pick={() => { close(); view?.pickProfile() }} />
+          {:else if modal === 'synthetics'}{#await syntheticDialog then module}{#if module}<module.default
             markets={session?.markets ?? []} definitions={synthetics} hub={session?.hub} current={market}
             create={createSynthetic} {select} remove={removeSynthetic} inUse={workspaceMarkets}
           />{/if}{/await}
