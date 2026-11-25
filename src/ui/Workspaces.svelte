@@ -9,6 +9,7 @@
     Plus,
   } from '@lucide/svelte'
   import { layouts, type SavedDesk } from '../lib/desk'
+  import { parseMarketKey } from '../lib/exchanges/identity'
   let {
     items,
     current,
@@ -60,7 +61,9 @@
           title="Load workspace"
           onclick={() => act('load', w.id)}
           ><b>{w.name}</b><small
-            >{layouts[w.desk.layout]} · {w.desk.panes[0].symbol}</small
+            >{layouts[w.desk.layout]} ·
+            {parseMarketKey(w.desk.panes[0].market)?.symbol ??
+              w.desk.panes[0].market}</small
           ></button
         ><button
           class="icon-btn"

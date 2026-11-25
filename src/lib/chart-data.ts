@@ -1,15 +1,14 @@
 import type { Chart, DataLoader, KLineData, Period } from 'klinecharts'
 import {
-  hyperliquid,
   intervalMs,
   mergeCandles,
-  toCandle,
+  validCandle,
   type Candle,
   type Interval,
-  type WireCandle,
 } from './market'
 import { cached, remember } from './storage'
-import type { ExchangeStream } from './stream'
+import type { ExchangeHub } from './exchanges/hub'
+import type { MarketKey } from './exchanges/types'
 export type HistoryState = {
   kind: 'loading' | 'ready' | 'cached' | 'empty' | 'error'
   detail?: string
@@ -35,20 +34,20 @@ export class ChartFeed {
   private cacheTime = 0
   private liveReceivedAt = 0
   private push?: (bar: KLineData) => void
-  private ticker = ''
+  private market: MarketKey = ''
   private interval: Interval = '1h'
   private size = -1
   private places = -1
   constructor(
     private chart: Chart,
-    private stream: ExchangeStream,
+    private hub: ExchangeHub,
     private status: (s: HistoryState) => void,
     private latest: (b: Candle | undefined) => void,
   ) {
     const loader: DataLoader = {
       getBars: async ({ symbol, period, type, timestamp, callback }) => {
         if (
-          symbol.ticker !== this.ticker ||
+          symbol.ticker !== this.market ||
           period.type !== asPeriod(this.interval).type ||
           period.span !== parseInt(this.interval)
         )
@@ -56,19 +55,21 @@ export class ChartFeed {
         const signal = this.request.signal,
           step = intervalMs[this.interval],
           key = this.key()
-        const end = type === 'forward' && timestamp ? timestamp - 1 : Date.now()
+        const end =
+          type === 'forward' && timestamp ? timestamp - 1 : Date.now()
         const start = Math.max(0, end - step * (type === 'init' ? 360 : 400))
         try {
-          if (!navigator.onLine) throw Error('Offline')
-          const bars = await hyperliquid.candles(
-            this.ticker,
+          if (navigator.onLine === false) throw Error('Offline')
+          const page = await this.hub.candles(
+            this.market,
             this.interval,
             start,
             end,
+            1000,
             signal,
           )
           if (signal.aborted) return
-          const rows = bars.filter((b) => b.timestamp <= end)
+          const rows = page.candles.filter((b) => b.timestamp <= end)
           void remember(key, rows)
           if (type === 'init') {
             this.last = rows.at(-1)
@@ -78,10 +79,7 @@ export class ChartFeed {
           callback(
             rows.map((b) => ({ ...b })),
             {
-              forward:
-                rows.length > 0 &&
-                rows[0].timestamp > Date.now() - step * 4999 &&
-                rows[0].timestamp <= start + step * 2,
+              forward: page.hasMore && rows.length > 0,
             },
           )
         } catch (e) {
@@ -113,11 +111,11 @@ export class ChartFeed {
                 (local?.bars[0].timestamp ?? 0) < rows[0].timestamp,
             },
           )
-          if (type === 'init' && navigator.onLine)
+          if (type === 'init' && navigator.onLine !== false)
             this.retryTimer = setTimeout(
               () =>
                 this.select(
-                  this.ticker,
+                  this.market,
                   this.interval,
                   this.places,
                   this.size,
@@ -138,10 +136,10 @@ export class ChartFeed {
     chart.setDataLoader(loader)
   }
   private key() {
-    return this.ticker + '/' + this.interval
+    return this.market + '/' + this.interval
   }
   select(
-    ticker: string,
+    market: MarketKey,
     interval: Interval,
     places: number,
     size: number,
@@ -149,17 +147,17 @@ export class ChartFeed {
   ) {
     if (
       !force &&
-      ticker === this.ticker &&
+      market === this.market &&
       interval === this.interval &&
       places === this.places &&
       size === this.size
     )
       return
     const symbolChanged =
-      ticker !== this.ticker || places !== this.places || size !== this.size
+      market !== this.market || places !== this.places || size !== this.size
     const periodChanged = interval !== this.interval || !this.chart.getPeriod()
     this.stop()
-    this.ticker = ticker
+    this.market = market
     this.interval = interval
     this.places = places
     this.size = size
@@ -167,17 +165,11 @@ export class ChartFeed {
     this.latest(undefined)
     this.status({ kind: 'loading' })
     this.request = new AbortController()
-    this.unsubscribe = this.stream.subscribe<WireCandle | WireCandle[]>(
-      { type: 'candle', coin: ticker, interval },
-      (wire) => {
-        for (const raw of Array.isArray(wire) ? wire : [wire]) {
-          const bar = toCandle(raw)
-          if (
-            bar &&
-            bar.trades >= (this.pending.get(bar.timestamp)?.trades ?? 0)
-          )
-            this.pending.set(bar.timestamp, bar)
-        }
+    this.unsubscribe = this.hub.subscribeCandles(
+      market,
+      interval,
+      (bar) => {
+        this.pending.set(bar.timestamp, bar)
         if (!this.frame)
           this.frame = requestAnimationFrame(() => {
             this.frame = 0
@@ -187,7 +179,7 @@ export class ChartFeed {
     )
     if (symbolChanged)
       this.chart.setSymbol({
-        ticker,
+        ticker: market,
         pricePrecision: places,
         volumePrecision: size,
       })
@@ -204,7 +196,11 @@ export class ChartFeed {
             bar.trades < this.last.trades))
       )
         continue
-      if (this.last && bar.timestamp > this.last.timestamp)
+      if (
+        this.last &&
+        bar.timestamp > this.last.timestamp &&
+        validCandle(this.last)
+      )
         void remember(this.key(), [this.last])
       this.last = bar
       this.liveReceivedAt = Date.now()

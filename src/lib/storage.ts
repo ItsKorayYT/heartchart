@@ -1,4 +1,5 @@
 import { mergeCandles, type Candle } from './market'
+import { migrateDrawingKey, parseMarketKey } from './exchanges/identity'
 export const prefix = 'heartchart.v1.'
 export function preferences() {
   return Object.fromEntries(
@@ -47,16 +48,56 @@ export interface SavedBars {
   bars: Candle[]
   savedAt: number
 }
+/** Cache keys before multi-exchange used the bare symbol (`BTC/1h`). */
+function legacyCacheKey(key: string): string | undefined {
+  const slash = key.lastIndexOf('/')
+  if (slash < 0) return undefined
+  const market = parseMarketKey(key.slice(0, slash))
+  if (!market || market.exchange !== 'hyperliquid' || market.type !== 'perp')
+    return undefined
+  return market.symbol + key.slice(slash)
+}
 export async function cached(key: string): Promise<SavedBars | undefined> {
   try {
     const d = await database()
-    return await new Promise((resolve, reject) => {
-      const r = d.transaction('history').objectStore('history').get(key)
-      r.onsuccess = () => resolve(r.result)
-      r.onerror = () => reject(r.error)
-    })
+    const readKey = async (name: string) =>
+      await new Promise<SavedBars | undefined>((resolve, reject) => {
+        const r = d.transaction('history').objectStore('history').get(name)
+        r.onsuccess = () => resolve(r.result)
+        r.onerror = () => reject(r.error)
+      })
+    const found = await readKey(key)
+    if (found) return found
+    const legacy = legacyCacheKey(key)
+    if (!legacy) return undefined
+    const old = await readKey(legacy)
+    if (old) {
+      // Adopt the old cache under the new identity without discarding it.
+      await remember(key, old.bars, old.savedAt)
+    }
+    return old
   } catch {
     return undefined
+  }
+}
+
+/** Copies pre-multi-exchange drawing blobs to their market-scoped keys. */
+export function migrateDrawingStorage() {
+  try {
+    const marker = prefix + 'storageMigration'
+    if (Number(localStorage.getItem(marker)) >= 2) return
+    const copies: [string, string][] = []
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith(prefix) || !key.includes('drawings.')) continue
+      const suffix = key.slice(prefix.length)
+      const migrated = migrateDrawingKey(suffix)
+      if (migrated !== suffix) copies.push([key, prefix + migrated])
+    }
+    for (const [from, to] of copies)
+      if (!localStorage.getItem(to)) localStorage.setItem(to, localStorage.getItem(from)!)
+    localStorage.setItem(marker, '2')
+  } catch {
+    /* Private browsing may reject storage writes. */
   }
 }
 export async function remember(

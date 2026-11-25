@@ -1828,3 +1828,203 @@ kbd {
     flex: none;
   }
 }
+
+/* Multi-exchange market identity and filters */
+.venue {
+  display: inline-flex;
+  align-items: center;
+}
+.venue-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  box-shadow: 0 0 0 3px #ffffff0d;
+}
+.chart-title .market-type {
+  font: 8px var(--mono);
+  font-style: normal;
+  letter-spacing: 0.04em;
+  color: #a79fb4;
+  border: 1px solid #3a3542;
+  border-radius: 3px;
+  padding: 1px 4px;
+  margin-left: 4px;
+}
+.exchange-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 0 17px 10px;
+  border-bottom: 1px solid var(--edge);
+  flex: none;
+}
+.exchange-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid #2e2a36;
+  border-radius: 4px;
+  font-size: 11px;
+  color: #a7a0b2;
+  background: #141217;
+}
+.exchange-filters button.active {
+  border-color: #5a4d74;
+  color: #d7ccf0;
+  background: var(--purple-bg);
+}
+.exchange-filters button:disabled {
+  opacity: 0.4;
+}
+.exchange-filters i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.exchange-filters small {
+  font: 9px var(--mono);
+  opacity: 0.6;
+}
+.filter-spacer {
+  flex: 1;
+  min-width: 8px;
+}
+.filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #7f7889;
+  padding: 0 3px;
+}
+.search-note {
+  margin: 0 17px 8px;
+  font-size: 11px;
+  color: #938b9f;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.search-note.error {
+  color: #e67484;
+}
+.result-venue {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  margin-left: 8px;
+  flex: none;
+}
+.exchange-tag,
+.type-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 9px var(--mono);
+  line-height: 1.2;
+  color: #b4adc0;
+  background: #1b1820;
+  border: 1px solid #322d3a;
+  border-radius: 3px;
+  padding: 2px 5px;
+  white-space: nowrap;
+}
+.exchange-tag i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.type-tag {
+  color: #8e879c;
+}
+.result-price small {
+  display: block;
+  margin-top: 3px;
+}
+.result-asset > span:nth-child(2) {
+  min-width: 0;
+}
+.result-asset > span:nth-child(2) b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+.watch-asset span {
+  min-width: 0;
+}
+.watch-asset small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 700px) {
+  .filter-tabs {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .filter-tabs .filter-spacer {
+    flex-basis: 100%;
+    height: 0;
+    min-width: 0;
+  }
+  .filter-label {
+    padding-left: 2px;
+  }
+  .result-venue {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    margin-left: 2px;
+  }
+  .result-venue .type-tag {
+    display: none;
+  }
+  .result-asset > span:nth-child(2) b {
+    max-width: 82px;
+  }
+  .result-price {
+    min-width: 58px;
+  }
+  .exchange-filters {
+    padding-bottom: 8px;
+  }
+}
+
+/* Light theme overrides for multi-exchange surfaces */
+.light-ui .exchange-card {
+  background: #fbfafd;
+  border-color: var(--edge);
+}
+.light-ui .exchange-state {
+  color: var(--muted);
+}
+.light-ui .exchange-state.live {
+  color: #167a5a;
+}
+.light-ui .exchange-filters button,
+.light-ui .exchange-tag,
+.light-ui .type-tag {
+  background: var(--ui-fill);
+  border-color: var(--edge);
+  color: var(--muted);
+}
+.light-ui .exchange-filters button.active {
+  background: var(--purple-bg);
+  border-color: #c9bddc;
+  color: var(--purple);
+}
+.light-ui .exchange-filters small,
+.light-ui .search-note,
+.light-ui .filter-label {
+  color: var(--muted);
+}
+.light-ui .result-venue .exchange-tag i {
+  box-shadow: none;
+}

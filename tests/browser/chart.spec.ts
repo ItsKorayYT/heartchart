@@ -46,7 +46,7 @@ test('drawing overlays, backfill, crosshair and chart interaction profile', asyn
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(localStorage.getItem('heartchart.v1.drawings.BTC') || '[]')
+          JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]')
             .length,
       ),
     )
@@ -62,7 +62,7 @@ test('drawing overlays, backfill, crosshair and chart interaction profile', asyn
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(localStorage.getItem('heartchart.v1.drawings.BTC') || '[]')
+          JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]')
             .length,
       ),
     )
@@ -150,7 +150,7 @@ test('touch drawing, sheets, and rapid selection on a phone', async ({
         page.evaluate(
           () =>
             JSON.parse(
-              localStorage.getItem('heartchart.v1.drawings.BTC') || '[]',
+              localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]',
             ).length,
         ),
       )
@@ -189,7 +189,7 @@ test('touch drawing, sheets, and rapid selection on a phone', async ({
       .poll(() =>
         page.evaluate(() =>
           JSON.parse(
-            localStorage.getItem('heartchart.v1.drawings.BTC') || '[]',
+            localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]',
           ).map((d: { name: string }) => d.name),
         ),
       )

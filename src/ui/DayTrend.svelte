@@ -1,34 +1,44 @@
 <script lang="ts">
-  import { hyperliquid, type Candle } from '../lib/market'
+  import type { Candle, Interval } from '../lib/market'
+  import type { Instrument, MarketKey } from '../lib/exchanges/types'
   let {
-    symbol,
+    market,
+    instrument,
     latest,
     live,
-  }: { symbol: string; latest?: number; live: boolean } = $props()
+    load,
+  }: {
+    market: MarketKey
+    instrument?: Instrument
+    latest?: number
+    live: boolean
+    load: (
+      market: MarketKey,
+      interval: Interval,
+      start: number,
+      end: number,
+      signal: AbortSignal,
+    ) => Promise<Candle[]>
+  } = $props()
   let bars = $state.raw<Candle[]>([])
   $effect(() => {
-    const coin = symbol,
-      connected = live
+    const key = market
+    const connected = live
+    const supported = instrument?.timeframes.includes('1h') ?? false
     const controller = new AbortController()
     bars = []
-    if (!connected) return
-    async function load() {
+    if (!connected || !supported) return
+    async function refresh() {
       const end = Date.now()
       try {
-        const data = await hyperliquid.candles(
-          coin,
-          '1h',
-          end - 25 * 3600000,
-          end,
-          controller.signal,
-        )
+        const data = await load(key, '1h', end - 25 * 3600000, end, controller.signal)
         if (!controller.signal.aborted) bars = data.slice(-25)
       } catch {
         /* An unavailable series leaves the trend hidden. */
       }
     }
-    void load()
-    const timer = setInterval(load, 600000)
+    void refresh()
+    const timer = setInterval(refresh, 600000)
     return () => {
       controller.abort()
       clearInterval(timer)
@@ -56,13 +66,14 @@
       )
       .join(' ')
   })
+  const display = $derived(instrument?.display ?? market)
 </script>
 
 <div class="day-trend">
   {#if path}<svg
       viewBox="0 0 102 34"
       role="img"
-      aria-label={symbol + ' price trend over the last 24 hours'}
+      aria-label={display + ' price trend over the last 24 hours'}
       class:up={(latest ?? bars.at(-1)!.close) >= bars[0].close}
       class:down={(latest ?? bars.at(-1)!.close) < bars[0].close}
       ><title>24-hour price trend · hourly closes</title><path

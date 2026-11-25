@@ -9,6 +9,15 @@ import {
   type Mode,
 } from './studies'
 import { intervals, type Interval } from './market'
+import {
+  migrateMarketKey,
+  migrateDrawingKey,
+  legacyMarketKey,
+  exchangeMeta,
+  marketLabel,
+} from './exchanges/identity'
+import type { ExchangeId, MarketKey } from './exchanges/types'
+import { defaultEnabled } from './exchanges'
 export type Layout = 'single' | 'horizontal' | 'vertical' | 'grid'
 export const layouts: Record<Layout, string> = {
   single: 'Single chart',
@@ -20,7 +29,7 @@ export const paneCount = (layout: Layout) =>
   layout === 'grid' ? 4 : layout === 'single' ? 1 : 2
 export interface Pane {
   id: string
-  symbol: string
+  market: MarketKey
   interval: Interval
   studies: Study[]
   heights?: Record<string, number>
@@ -45,28 +54,112 @@ export interface SavedDesk {
   width: number
 }
 export interface GlobalOptions {
-  symbol: string
+  market: MarketKey
   interval: Interval
   mode: Mode
   theme: 'dark' | 'light'
   startup: string
   batch: number
+  defaultExchange: ExchangeId
+  enabled: Record<ExchangeId, boolean>
 }
+export const defaultExchange: ExchangeId = 'hyperliquid'
 export const globalDefaults: GlobalOptions = {
-  symbol: 'BTC',
+  market: legacyMarketKey('BTC'),
   interval: '1h',
   mode: 'candles',
   theme: 'dark',
   startup: '',
   batch: 350,
+  defaultExchange,
+  enabled: { ...defaultEnabled },
 }
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 export const drawingPrefix = (id: string) =>
   id === 'main' ? 'drawings.' : 'pane.' + id + '.drawings.'
+
+/**
+ * Migrates legacy bare Hyperliquid symbols and fills exchange settings added
+ * after single-exchange releases.
+ */
+export function migrateOptions(value: unknown): GlobalOptions {
+  const input = (value && typeof value === 'object' ? value : {}) as Partial<
+    GlobalOptions & { symbol?: string }
+  >
+  const market =
+    migrateMarketKey(input.market) ??
+    migrateMarketKey(input.symbol) ??
+    globalDefaults.market
+  const enabled = { ...defaultEnabled }
+  if (input.enabled && typeof input.enabled === 'object')
+    for (const id of Object.keys(defaultEnabled) as ExchangeId[])
+      if (typeof input.enabled[id] === 'boolean')
+        enabled[id] = input.enabled[id] as boolean
+  if (!Object.values(enabled).some(Boolean)) enabled.hyperliquid = true
+  const preferred =
+    input.defaultExchange && input.defaultExchange in exchangeMeta
+      ? input.defaultExchange
+      : 'hyperliquid'
+  const defaultExchange = enabled[preferred]
+    ? preferred
+    : ((Object.keys(enabled) as ExchangeId[]).find((id) => enabled[id]) ??
+      'hyperliquid')
+  return {
+    market,
+    interval: intervals.includes(input.interval as Interval)
+      ? (input.interval as Interval)
+      : globalDefaults.interval,
+    mode: ['line', 'area', 'candles'].includes(input.mode as string)
+      ? (input.mode as Mode)
+      : globalDefaults.mode,
+    theme: input.theme === 'light' ? 'light' : 'dark',
+    startup: typeof input.startup === 'string' ? input.startup : '',
+    batch: [150, 350, 1000].includes(Number(input.batch))
+      ? Number(input.batch)
+      : globalDefaults.batch,
+    defaultExchange,
+    enabled,
+  }
+}
+
+export interface Watchlist {
+  id: string
+  name: string
+  symbols: MarketKey[]
+}
+
+export function migrateLists(value: unknown): Watchlist[] {
+  const fallback: Watchlist[] = [
+    {
+      id: 'favorites',
+      name: 'Favorites',
+      symbols: ['BTC', 'ETH', 'SOL', 'HYPE', 'XRP', 'DOGE', 'AVAX', 'LINK'].map(
+        legacyMarketKey,
+      ),
+    },
+  ]
+  if (!Array.isArray(value)) return fallback
+  const lists: Watchlist[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') continue
+    const row = entry as { id?: unknown; name?: unknown; symbols?: unknown }
+    if (typeof row.id !== 'string' || typeof row.name !== 'string') continue
+    const symbols = Array.isArray(row.symbols)
+      ? [...new Set(row.symbols.map((symbol) => migrateMarketKey(symbol)).filter((symbol): symbol is MarketKey => !!symbol))]
+      : []
+    if (!lists.some((list) => list.id === row.id))
+      lists.push({ id: row.id, name: row.name, symbols })
+  }
+  if (!lists.some((list) => list.id === 'favorites'))
+    lists.unshift(fallback[0])
+  return lists
+}
+
+/** Converts a stored drawing key to the current market identity. */
 export function initialDesk(options: GlobalOptions): Desk {
   const pane: Pane = {
     id: 'main',
-    symbol: options.symbol,
+    market: options.market,
     interval: options.interval,
     appearance: { ...defaultAppearance, mode: options.mode },
     studies: clone(defaults),
@@ -96,11 +189,12 @@ export function validateDesk(input: unknown): Desk {
     throw Error('Invalid workspace layout.')
   const ids = new Set<string>()
   for (const p of d.panes) {
+    if (!p || !p.id) throw Error('Invalid chart in workspace.')
+    const legacy = p as Pane & { symbol?: string }
+    const market = migrateMarketKey(legacy.market ?? legacy.symbol)
     if (
-      !p ||
-      !p.id ||
       ids.has(p.id) ||
-      !p.symbol ||
+      !market ||
       !intervals.includes(p.interval) ||
       !Array.isArray(p.studies) ||
       p.studies.some(
@@ -112,6 +206,8 @@ export function validateDesk(input: unknown): Desk {
       )
     )
       throw Error('Invalid chart in workspace.')
+    p.market = market
+    delete legacy.symbol
     ids.add(p.id)
     p.appearance = parseAppearance(p.appearance)
   }
@@ -124,7 +220,7 @@ export function changeLayout(d: Desk, l: Layout, options: GlobalOptions): Desk {
   while (next.panes.length < paneCount(l)) {
     const p = clone(d.panes[d.active])
     p.id = crypto.randomUUID()
-    if (!d.linkMarket) p.symbol = options.symbol
+    if (!d.linkMarket) p.market = options.market
     if (!d.linkTime) p.interval = options.interval
     p.appearance.mode = options.mode
     next.panes.push(p)
@@ -145,9 +241,9 @@ export function snapshot(
     id,
     desk: clone(desk),
     drawings: Object.fromEntries(
-      Object.entries(preferences()).filter(([k]) =>
-        prefixes.some((p) => k.startsWith(p)),
-      ),
+      Object.entries(preferences())
+        .filter(([k]) => prefixes.some((p) => k.startsWith(p)))
+        .map(([k, v]) => [migrateDrawingKey(k), v]),
     ),
     watchId,
     sidebar,
@@ -156,6 +252,12 @@ export function snapshot(
 }
 export function restore(saved: SavedDesk): Desk {
   const desk = validateDesk(clone(saved.desk))
+  const drawings = Object.fromEntries(
+    Object.entries(saved.drawings).map(([key, value]) => [
+      migrateDrawingKey(key),
+      value,
+    ]),
+  )
   // Each saved pane owns a stable working copy. Reloading discards unsaved drawing edits.
   for (const [index, p] of desk.panes.entries()) {
     const old = drawingPrefix(p.id)
@@ -165,13 +267,13 @@ export function restore(saved: SavedDesk): Desk {
       if (
         key.startsWith(prefix + destination) &&
         !Object.hasOwn(
-          saved.drawings,
+          drawings,
           old + key.slice(prefix.length + destination.length),
         )
       )
         localStorage.removeItem(key)
     }
-    for (const [key, v] of Object.entries(saved.drawings))
+    for (const [key, v] of Object.entries(drawings))
       if (key.startsWith(old)) save(destination + key.slice(old.length), v)
   }
   return desk
@@ -223,3 +325,5 @@ export function keyChord(e: KeyboardEvent) {
     .filter(Boolean)
     .join('+')
 }
+
+export { marketLabel }

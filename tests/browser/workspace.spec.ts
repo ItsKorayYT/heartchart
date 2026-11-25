@@ -47,7 +47,7 @@ test('mainnet chart, responsive views, market selection and workspace persistenc
     .click()
   await expect(page.locator('.watch-row').first()).toBeVisible()
   await page.locator('.watch-row').filter({ hasText: 'Ethereum' }).click()
-  await expect(page.locator('.chart-title')).toContainText('ETHUSD')
+  await expect(page.locator('.chart-title')).toContainText('ETH/USD')
   await page.getByRole('button', { name: 'All timeframes' }).click()
   await page
     .locator('.interval-pop')
@@ -90,7 +90,7 @@ test('mainnet chart, responsive views, market selection and workspace persistenc
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(localStorage.getItem('heartchart.v1.drawings.ETH') || '[]')
+          JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:ETH') || '[]')
             .length,
       ),
     )
@@ -100,14 +100,14 @@ test('mainnet chart, responsive views, market selection and workspace persistenc
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(localStorage.getItem('heartchart.v1.drawings.ETH') || '[]')
+          JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:ETH') || '[]')
             .length,
       ),
     )
     .toBe(0)
   await page.getByRole('button', { name: 'Redo drawing' }).click()
   await page.reload()
-  await expect(page.locator('.chart-title')).toContainText('ETHUSD')
+  await expect(page.locator('.chart-title')).toContainText('ETH/USD')
   await expect(page.locator('.chart-title')).toContainText('4h')
   await expect(page.locator('.type-text')).toHaveText('Area')
   await expect(

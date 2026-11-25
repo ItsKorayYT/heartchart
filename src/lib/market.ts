@@ -1,3 +1,5 @@
+import type { Instrument } from './exchanges/types'
+
 export const intervalMs = {
   '1m': 60000,
   '3m': 180000,
@@ -16,6 +18,7 @@ export const intervalMs = {
 } as const
 export type Interval = keyof typeof intervalMs
 export const intervals = Object.keys(intervalMs) as Interval[]
+
 export interface Candle {
   timestamp: number
   open: number
@@ -25,61 +28,9 @@ export interface Candle {
   volume: number
   trades: number
 }
-export interface WireCandle {
-  t: number
-  T: number
-  o: string
-  h: string
-  l: string
-  c: string
-  v: string
-  n: number
-  s: string
-  i: string
-}
-export interface Context {
-  markPx: string
-  midPx: string | null
-  prevDayPx: string
-  dayNtlVlm: string
-  funding: string
-  openInterest: string
-  oraclePx: string
-}
-export interface Market {
-  symbol: string
-  sizeDecimals: number
-  maxLeverage: number
-  context: Context
-}
-export interface Trade {
-  coin: string
-  side: 'B' | 'A'
-  px: string
-  sz: string
-  time: number
-  tid: number
-}
-export interface MarketProvider {
-  markets(signal: AbortSignal): Promise<Market[]>
-  candles(
-    symbol: string,
-    interval: Interval,
-    start: number,
-    end: number,
-    signal: AbortSignal,
-  ): Promise<Candle[]>
-}
-export function toCandle(c: WireCandle): Candle | null {
-  const bar = {
-    timestamp: c.t,
-    open: +c.o,
-    high: +c.h,
-    low: +c.l,
-    close: +c.c,
-    volume: +c.v,
-    trades: c.n,
-  }
+
+/** Validates OHLC invariants and numeric finiteness. */
+export function validCandle(bar: Candle): Candle | null {
   return Object.values(bar).every(Number.isFinite) &&
     bar.timestamp > 0 &&
     bar.low > 0 &&
@@ -89,6 +40,8 @@ export function toCandle(c: WireCandle): Candle | null {
     ? bar
     : null
 }
+
+/** Deduplicates by timestamp, preferring the update with more trades. */
 export function mergeCandles(...groups: Candle[][]) {
   const unique = new Map<number, Candle>()
   for (const bars of groups)
@@ -98,69 +51,7 @@ export function mergeCandles(...groups: Candle[][]) {
     }
   return [...unique.values()].sort((a, b) => a.timestamp - b.timestamp)
 }
-let limitedUntil = 0
-async function info<T>(body: unknown, signal: AbortSignal): Promise<T> {
-  if (Date.now() < limitedUntil)
-    throw Error('Exchange rate limit. Retrying shortly.')
-  const response = await fetch('https://api.hyperliquid.xyz/info', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-  })
-  if (response.status === 429)
-    limitedUntil =
-      Date.now() +
-      Math.max(5, Number(response.headers.get('Retry-After')) || 15) * 1000
-  if (!response.ok)
-    throw Error(
-      response.status === 429
-        ? 'Exchange rate limit. Retrying shortly.'
-        : 'Exchange unavailable',
-    )
-  return response.json() as Promise<T>
-}
-export const hyperliquid: MarketProvider = {
-  async markets(signal) {
-    const [meta, ctx] = await info<
-      [
-        {
-          universe: {
-            name: string
-            szDecimals: number
-            maxLeverage: number
-            isDelisted?: boolean
-          }[]
-        },
-        Context[],
-      ]
-    >({ type: 'metaAndAssetCtxs' }, signal)
-    return meta.universe.flatMap((m, i) =>
-      m.isDelisted || !ctx[i]
-        ? []
-        : [
-            {
-              symbol: m.name,
-              sizeDecimals: m.szDecimals,
-              maxLeverage: m.maxLeverage,
-              context: ctx[i],
-            },
-          ],
-    )
-  },
-  async candles(coin, interval, startTime, endTime, signal) {
-    const rows = await info<WireCandle[]>(
-      { type: 'candleSnapshot', req: { coin, interval, startTime, endTime } },
-      signal,
-    )
-    return mergeCandles(
-      rows
-        .filter((r) => r.s === coin && r.i === interval && r.t <= endTime)
-        .map(toCandle)
-        .filter((b): b is Candle => b !== null),
-    )
-  },
-}
+
 export const names: Record<string, string> = {
   BTC: 'Bitcoin',
   ETH: 'Ethereum',
@@ -185,13 +76,73 @@ export const names: Record<string, string> = {
   TRX: 'TRON',
   TON: 'Toncoin',
   ZEC: 'Zcash',
+  XLM: 'Stellar',
+  ETC: 'Ethereum Classic',
+  FIL: 'Filecoin',
+  APT: 'Aptos',
+  INJ: 'Injective',
+  TIA: 'Celestia',
+  SEI: 'Sei',
+  PEPE: 'Pepe',
+  WIF: 'dogwifhat',
+  SHIB: 'Shiba Inu',
+  BONK: 'Bonk',
+  WLD: 'Worldcoin',
+  ORDI: 'ORDI',
+  JUP: 'Jupiter',
+  RENDER: 'Render',
+  FET: 'Artificial Superintelligence Alliance',
+  ENA: 'Ethena',
+  PENDLE: 'Pendle',
+  JTO: 'Jito',
+  PYTH: 'Pyth Network',
+  STRK: 'Starknet',
+  W: 'Wormhole',
+  ZK: 'ZKsync',
+  EIGEN: 'EigenLayer',
+  TAO: 'Bittensor',
+  KAS: 'Kaspa',
+  HBAR: 'Hedera',
+  ICP: 'Internet Computer',
+  ALGO: 'Algorand',
+  VET: 'VeChain',
+  SAND: 'The Sandbox',
+  MANA: 'Decentraland',
+  AXS: 'Axie Infinity',
+  GALA: 'Gala',
+  USDT: 'Tether',
+  USDC: 'USD Coin',
 }
-export const marketName = (s: string) => names[s] ?? s
+
+export const marketName = (symbol: string) => {
+  const clean = symbol.replace(/[-_/].*$/, '').toUpperCase()
+  return names[clean] ?? clean
+}
+
+/**
+ * Hyperliquid's significant-figure rule. Also used as a fallback when an
+ * exchange does not expose a fixed tick size.
+ */
 export function precision(price: number, size = 0) {
   return price > 0
     ? Math.max(0, Math.min(6 - size, 4 - Math.floor(Math.log10(price))))
     : 2
 }
+
+export function decimalsFromStep(step: number) {
+  if (!Number.isFinite(step) || step <= 0) return 0
+  const text = step.toFixed(12).replace(/0+$/, '')
+  const dot = text.indexOf('.')
+  return dot < 0 ? 0 : Math.min(12, text.length - dot - 1)
+}
+
+/** Resolves the display precision for an instrument at a reference price. */
+export function priceDecimals(instrument: Instrument | undefined, price?: number) {
+  if (!instrument) return price != null && price > 0 ? precision(price) : 2
+  if (instrument.pricePrecision >= 0) return instrument.pricePrecision
+  return price != null && price > 0 ? precision(price, instrument.sizePrecision) : 2
+}
+
 export function price(value: number | string | undefined, decimals?: number) {
   if (value == null || !Number.isFinite(+value)) return '—'
   const n = +value,
@@ -201,10 +152,13 @@ export function price(value: number | string | undefined, decimals?: number) {
     maximumFractionDigits: p,
   })
 }
+
 export const change = (v: number, prev: number) =>
   prev > 0 ? (v / prev - 1) * 100 : NaN
+
 export const percent = (v: number) =>
   Number.isFinite(v) ? (v > 0 ? '+' : '') + v.toFixed(2) + '%' : '—'
+
 export function compact(n: number, digits = 2) {
   return Number.isFinite(n)
     ? n.toLocaleString('en-US', {
@@ -212,4 +166,8 @@ export function compact(n: number, digits = 2) {
         maximumFractionDigits: digits,
       })
     : '—'
+}
+
+export function magnitude(value: number) {
+  return Number.isFinite(value) ? Math.abs(value) : NaN
 }

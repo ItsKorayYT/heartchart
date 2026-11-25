@@ -50,15 +50,14 @@
     intervals,
     change,
     price,
-    precision,
     percent,
     compact,
-    marketName,
+    priceDecimals,
+    intervalMs,
     type Candle,
     type Interval,
   } from './lib/market'
   import {
-    defaultAppearance,
     defaults,
     type Study,
     type Appearance,
@@ -84,6 +83,9 @@
     keyChord,
     defaultKeys,
     commandLabels,
+    migrateOptions,
+    migrateLists,
+    type Watchlist,
     type Desk,
     type Layout,
     type Command,
@@ -91,6 +93,19 @@
     type GlobalOptions,
   } from './lib/desk'
   import { emptyDraw, type DrawingState } from './lib/drawings'
+  import {
+    exchangeIds,
+    type ExchangeId,
+    type FeedState,
+    type MarketKey,
+  } from './lib/exchanges/types'
+  import {
+    exchangeMeta,
+    exchangeLabel,
+    marketLabel,
+    parseMarketKey,
+  } from './lib/exchanges/identity'
+  import { migrateDrawingStorage } from './lib/storage'
   type Modal =
     | 'layouts'
     | 'workspaces'
@@ -104,7 +119,9 @@
     | 'keys'
     | 'clear'
     | null
-  let options = $state<GlobalOptions>(read('options', globalDefaults)),
+  let options = $state<GlobalOptions>(
+      migrateOptions(read('options', globalDefaults)),
+    ),
     named = $state<SavedDesk[]>(read('named', [])),
     savedId = $state(read('savedId', ''))
   const launch = untrack(() => named.find((w) => w.id === options.startup))
@@ -119,32 +136,25 @@
   }
   let desk = $state<Desk>(initial()),
     pane = $derived(desk.panes[desk.active]),
-    symbol = $derived(pane.symbol),
+    market = $derived(pane.market),
     interval = $derived(pane.interval),
     appearance = $derived(pane.appearance),
     studies = $derived(pane.studies)
   let loadRevision = $state(0)
   let session = $state.raw<MarketSession>(),
+    marketLookup = $derived(
+      new Map((session?.markets ?? []).map((row) => [row.key, row])),
+    ),
+    instrument = $derived(marketLookup.get(market)),
+    exchange = $derived(
+      instrument?.exchange ?? parseMarketKey(market)?.exchange,
+    ),
+    stats = $derived(
+      instrument ? session?.statsFor(market) : undefined,
+    ),
     views = $state<Record<string, ChartView>>({}),
     view = $derived(views[pane.id])
-  let lists = $state<{ id: string; name: string; symbols: string[] }[]>(
-      read('lists', [
-        {
-          id: 'favorites',
-          name: 'Favorites',
-          symbols: [
-            'BTC',
-            'ETH',
-            'SOL',
-            'HYPE',
-            'XRP',
-            'DOGE',
-            'AVAX',
-            'LINK',
-          ],
-        },
-      ]),
-    ),
+  let lists = $state<Watchlist[]>(migrateLists(read<unknown>('lists', []))),
     listId = $state(launch?.watchId ?? read('listId', 'favorites'))
   let watch = $derived((lists.find((l) => l.id === listId) ?? lists[0]).symbols)
   let drawingStates = $state<Record<string, DrawingState>>({}),
@@ -204,20 +214,78 @@
     ['line', 'Line', ChartLine],
     ['area', 'Area', ChartArea],
   ] as const
-  const current = $derived(session?.markets.find((m) => m.symbol === symbol)),
-    ctx = $derived(session?.context ?? current?.context)
-  const lastPrice = $derived(ctx ? Number(ctx.markPx) : undefined),
-    pct = $derived(ctx && lastPrice ? change(lastPrice, +ctx.prevDayPx) : NaN)
+  const lastPrice = $derived(
+    stats ? (stats.markPrice ?? stats.midPrice ?? stats.price) : undefined,
+  ),
+    pct = $derived(
+      stats?.changePct !== undefined
+        ? stats.changePct
+        : lastPrice !== undefined && stats?.prevDayPrice
+          ? change(lastPrice, stats.prevDayPrice)
+          : Number.NaN,
+    )
   const places = $derived(
-    precision(
-      lastPrice ?? (symbol === 'BTC' ? 100000 : 10),
-      current?.sizeDecimals,
-    ),
+    appearance.precision >= 0
+      ? appearance.precision
+      : priceDecimals(instrument, lastPrice ?? bar?.close),
+  )
+  const size = $derived(instrument?.sizePrecision ?? 5)
+  const timeframes = $derived(instrument?.timeframes ?? intervals)
+  const quickTimeframes = $derived(quick.filter((i) => timeframes.includes(i)))
+  const showFunding = $derived(
+    instrument?.type === 'perp' && stats?.fundingRate !== undefined,
+  )
+  const showInterest = $derived(
+    instrument?.type === 'perp' &&
+      (stats?.openInterestValue !== undefined ||
+        (stats?.openInterest !== undefined &&
+          lastPrice !== undefined)),
   )
   const connected = $derived(session?.state === 'Connected')
+  let online = $state(navigator.onLine !== false)
   const feedLabel = $derived(
-    connected ? 'Live feed' : (session?.state ?? 'Connecting'),
+    !online
+      ? 'Offline'
+      : connected
+        ? 'Live feed'
+        : session?.state === 'Idle' || !session
+          ? 'Connecting'
+          : session.state,
   )
+  const emptyStates = Object.fromEntries(
+    exchangeIds.map((id) => [id, 'Idle' as FeedState]),
+  ) as Record<ExchangeId, FeedState>
+  const emptyDiscoveries = Object.fromEntries(
+    exchangeIds.map((id) => [
+      id,
+      { loading: false, loaded: false, error: '', updatedAt: 0 },
+    ]),
+  ) as Record<ExchangeId, import('./lib/exchanges/hub').DiscoveryState>
+
+  function nearestInterval(current: Interval, supported: Interval[]): Interval {
+    if (supported.includes(current)) return current
+    const target = intervalMs[current]
+    return supported.reduce(
+      (best, candidate) =>
+        Math.abs(intervalMs[candidate] - target) <
+        Math.abs(intervalMs[best] - target)
+          ? candidate
+          : best,
+      supported[0] ?? current,
+    )
+  }
+  function loadCandles(
+    key: MarketKey,
+    frame: Interval,
+    start: number,
+    end: number,
+    signal: AbortSignal,
+  ) {
+    return session!.hub
+      .candles(key, frame, start, end, 50, signal)
+      .then((page) => page.candles)
+  }
+  const discoveryRequests = new Set<ExchangeId>()
   let marketDialog =
     $state.raw<Promise<typeof import('./ui/MarketSearch.svelte')>>()
   let studyDialog =
@@ -236,19 +304,64 @@
     save('width', sideSize)
   })
   $effect(() => {
-    session?.setBatch(options.batch)
+    const enabled = { ...options.enabled }
+    const batch = options.batch
+    session?.configure({ market, enabled, batch })
   })
   $effect(() => {
-    session?.select(symbol)
+    session?.select(market)
   })
   $effect(() => {
-    document.title = symbol + ' · ' + interval + ' | Heartchart'
+    session?.track([...watch, ...desk.panes.map((p) => p.market)])
+  })
+  $effect(() => {
+    document.title =
+      (instrument?.display ?? marketLabel(market)) +
+      ' · ' +
+      interval +
+      ' | Heartchart'
+  })
+  $effect(() => {
+    if (!session) return
+    void session.markets
+    for (const p of desk.panes) {
+      const instrument = session.instrument(p.market)
+      if (!instrument) {
+        const target = parseMarketKey(p.market)?.exchange
+        if (
+          target &&
+          options.enabled[target] !== false &&
+          !discoveryRequests.has(target)
+        ) {
+          discoveryRequests.add(target)
+          session.ensureDiscovery(target)
+        }
+        continue
+      }
+      if (!instrument.timeframes.includes(p.interval)) {
+        p.interval = nearestInterval(p.interval, instrument.timeframes)
+        selectedRange = ''
+        rangeRequest = null
+      }
+    }
   })
   onMount(() => {
+    migrateDrawingStorage()
     if (launch) savedId = launch.id
-    const s = new MarketSession()
+    const s = new MarketSession({
+      market: pane.market,
+      enabled: options.enabled,
+      batch: options.batch,
+    })
     session = s
     const timer = setInterval(() => (now = Date.now()), 1000)
+    const network = () => {
+      const next = navigator.onLine !== false
+      if (next && !online && session) session.reload()
+      online = next
+    }
+    window.addEventListener('online', network)
+    window.addEventListener('offline', network)
     const fullscreen = () => (full = !!document.fullscreenElement)
     document.addEventListener('fullscreenchange', fullscreen)
     let reg: ServiceWorkerRegistration | undefined
@@ -278,6 +391,8 @@
       clearTimeout(toastTimer)
       s.close()
       clearInterval(timer)
+      window.removeEventListener('online', network)
+      window.removeEventListener('offline', network)
       document.removeEventListener('fullscreenchange', fullscreen)
       reg?.removeEventListener('updatefound', found)
       navigator.serviceWorker?.removeEventListener(
@@ -292,6 +407,7 @@
     pop = null
     if (m === 'markets') marketDialog ??= import('./ui/MarketSearch.svelte')
     if (m === 'indicators') studyDialog ??= import('./ui/StudyMenu.svelte')
+    if (m === 'markets' || m === 'application') session?.ensureDiscovery()
     modal = m
     await tick()
     if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
@@ -302,19 +418,29 @@
     previousFocus?.focus()
     previousFocus = null
   }
-  function select(s: string) {
+  function select(key: MarketKey) {
+    const target = session?.instrument(key)
     for (const p of desk.panes)
-      if (p.id === pane.id || desk.linkMarket) p.symbol = s
+      if (p.id === pane.id || desk.linkMarket) {
+        p.market = key
+        if (target && !target.timeframes.includes(p.interval))
+          p.interval = nearestInterval(p.interval, target.timeframes)
+      }
+    if (!target) {
+      const ex = parseMarketKey(key)?.exchange
+      if (ex) session?.ensureDiscovery(ex)
+    }
     mobileWatch = false
     close()
   }
-  function toggleWatch(s: string) {
+  function toggleWatch(key: MarketKey) {
     const l = lists.find((l) => l.id === listId) ?? lists[0]
-    l.symbols = l.symbols.includes(s)
-      ? l.symbols.filter((x) => x !== s)
-      : [...l.symbols, s]
+    l.symbols = l.symbols.includes(key)
+      ? l.symbols.filter((x) => x !== key)
+      : [...l.symbols, key]
   }
   function pickInterval(i: Interval) {
+    if (!timeframes.includes(i)) return
     for (const p of desk.panes)
       if (p.id === pane.id || desk.linkTime) p.interval = i
     selectedRange = ''
@@ -322,9 +448,54 @@
     pop = null
   }
   function range(r: (typeof ranges)[number]) {
-    pickInterval(r[1])
+    pickInterval(
+      timeframes.includes(r[1])
+        ? r[1]
+        : nearestInterval(r[1], timeframes),
+    )
     selectedRange = r[0]
     rangeRequest = { seq: Date.now(), bars: r[2] }
+  }
+  function setExchange(id: ExchangeId, enabled: boolean) {
+    if (!enabled) {
+      const remaining = exchangeIds.filter(
+        (other) => other !== id && options.enabled[other] !== false,
+      )
+      if (!remaining.length) {
+        tell('Keep at least one exchange enabled')
+        return
+      }
+      if (options.defaultExchange === id)
+        options.defaultExchange = remaining[0]
+      if (parseMarketKey(options.market)?.exchange === id) {
+        const replacement =
+          session?.markets.find((m) => m.exchange === remaining[0])?.key ??
+          session?.markets.find((m) => m.exchange !== id)?.key ??
+          'hyperliquid:perp:BTC'
+        options.market = replacement
+      }
+    }
+    options.enabled = { ...options.enabled, [id]: enabled }
+    if (enabled) session?.ensureDiscovery(id)
+  }
+  function setDefaultExchange(id: ExchangeId) {
+    if (options.enabled[id] === false) return
+    options.defaultExchange = id
+    const candidates = session?.markets ?? []
+    const preferred =
+      candidates.find(
+        (m) => m.exchange === id && m.base === 'BTC' && m.type === 'perp',
+      ) ??
+      candidates.find((m) => m.exchange === id && m.base === 'BTC') ??
+      candidates.find((m) => m.exchange === id)
+    if (preferred) {
+      options.market = preferred.key
+      if (!preferred.timeframes.includes(options.interval))
+        options.interval = nearestInterval(
+          options.interval,
+          preferred.timeframes,
+        )
+    }
   }
   function draw(s: string) {
     view?.visible(true)
@@ -446,7 +617,7 @@
     if (k === 'fit') view?.fit()
     if (k === 'context') view?.showContext()
     if (k === 'cycle') {
-      const list = quick.length ? quick : intervals
+      const list = quickTimeframes.length ? quickTimeframes : timeframes
       pickInterval(list[(list.indexOf(interval) + 1) % list.length])
     }
   }
@@ -597,19 +768,33 @@
     aria-label="Market overview"
   >
     <button class="instrument" onclick={() => open('markets')}
-      ><Coin {symbol} size={39} /><span
+      ><Coin symbol={instrument?.base ?? 'BTC'} size={39} /><span
         ><span class="pair"
-          ><b class="pair-symbol">{symbol}</b><i>/</i>USD <em>PERP</em></span
-        ><small>{marketName(symbol)} perpetual</small></span
+          ><b class="pair-symbol"
+            >{instrument?.display ?? marketLabel(market)}</b
+          ><em
+            >{instrument?.type === 'spot' ? 'SPOT' : 'PERP'}</em
+          ></span
+        ><small
+          >{instrument?.name ?? marketLabel(market)} · {exchangeLabel(
+            exchange,
+          )}</small
+        ></span
       ><ChevronDown size={15} /></button
     >
-    <div class="main-price" hidden={!appearance.mark}>
-      <span class="meta">Mark price</span><strong
-        >{price(lastPrice, places)}</strong
-      >
+    <div class="main-price" hidden={!appearance.mark || !stats}>
+      <span class="meta"
+        >{stats?.markPrice !== undefined ? 'Mark price' : 'Price'}</span
+      ><strong>{price(lastPrice, places)}</strong>
     </div>
-    <DayTrend {symbol} latest={bar?.close} live={connected} />
-    <div class="metric daily" hidden={!appearance.stats}>
+    <DayTrend
+      {market}
+      {instrument}
+      latest={bar?.close}
+      live={connected}
+      load={loadCandles}
+    />
+    <div class="metric daily" hidden={!appearance.stats || !stats}>
       <span class="meta">24h change</span><strong
         class="delta"
         class:up={pct >= 0}
@@ -621,30 +806,48 @@
         )}</strong
       >
     </div>
-    <div class="metric volume-stat" hidden={!appearance.stats}>
+    <div class="metric volume-stat" hidden={!appearance.stats || !stats}>
       <span class="meta">24h volume</span><strong
-        >{ctx ? '$' + compact(+ctx.dayNtlVlm) : '—'}</strong
+        >{stats?.quoteVolume24h !== undefined
+          ? '$' + compact(stats.quoteVolume24h)
+          : '—'}</strong
       >
     </div>
-    <div class="metric oi-stat" hidden={!appearance.interest}>
+    <div
+      class="metric oi-stat"
+      hidden={!appearance.interest || !showInterest}
+    >
       <span class="meta">Open interest</span><strong
-        >{ctx ? '$' + compact(+ctx.openInterest * +ctx.markPx) : '—'}</strong
+        >{stats
+          ? '$' +
+            compact(
+              stats.openInterestValue ??
+                (stats.openInterest !== undefined && lastPrice
+                  ? stats.openInterest * lastPrice
+                  : Number.NaN),
+            )
+          : '—'}</strong
       >
     </div>
-    <div class="metric funding-stat" hidden={!appearance.funding}>
-      <span class="meta">Funding <i>/ 1h</i></span><strong
-        class:up={ctx && +ctx.funding >= 0}
-        class:down={ctx && +ctx.funding < 0}
-        >{ctx ? (+ctx.funding * 100).toFixed(4) + '%' : '—'}</strong
+    <div class="metric funding-stat" hidden={!appearance.funding || !showFunding}>
+      <span class="meta"
+        >Funding{#if stats?.fundingIntervalHours}&nbsp;<i
+            >/ {stats.fundingIntervalHours}h</i
+          >{/if}</span
+      ><strong
+        class:up={stats?.fundingRate !== undefined && stats.fundingRate >= 0}
+        class:down={stats?.fundingRate !== undefined && stats.fundingRate < 0}
+        >{stats?.fundingRate !== undefined
+          ? (stats.fundingRate * 100).toFixed(4) + '%'
+          : '—'}</strong
       >
     </div>
     <span class="venue"
-      ><svg viewBox="0 0 30 22" width="23" height="18"
-        ><path
-          fill="currentColor"
-          d="M1 13c3 0 4-8 7-8 4 0 4 10 8 10 4 0 4-13 9-12 5 1 5 12 1 14-4 3-6-3-10-2-4 2-6 5-9 4-3-1-4-4-6-6z"
-        /></svg
-      >Hyperliquid</span
+      ><i
+        class="venue-dot"
+        style:background={exchange ? exchangeMeta[exchange].color : '#8fe2d3'}
+      ></i
+      >{exchangeLabel(exchange)}</span
     >
   </section>
   <div class="workarea" class:watch-open={mobileWatch}>
@@ -655,23 +858,25 @@
             class="toolbar-symbol"
             onclick={() => open('markets')}
             title={hint('Search markets', 'markets')}
-            ><Search size={14} /><b>{symbol}</b></button
+            ><Search size={14} /><b
+              >{instrument?.display ?? marketLabel(market)}</b
+            ></button
           ><button
-            class:starred={lists[0].symbols.includes(symbol)}
+            class:starred={lists[0].symbols.includes(market)}
             aria-label="Favorite current market"
             title="Favorite current market"
             onclick={() => {
               const l = lists[0]
-              l.symbols = l.symbols.includes(symbol)
-                ? l.symbols.filter((s) => s !== symbol)
-                : [...l.symbols, symbol]
+              l.symbols = l.symbols.includes(market)
+                ? l.symbols.filter((s) => s !== market)
+                : [...l.symbols, market]
             }}><Star size={13} /></button
           >
         </div>
         <div class="vr"></div>
         <div class="interval-group pop-host">
           <div class="quick-strip">
-            {#each quick as i}<button
+            {#each quickTimeframes as i}<button
                 class="quick"
                 class:chosen={interval === i}
                 onclick={() => pickInterval(i)}>{i}</button
@@ -679,19 +884,19 @@
           </div>
           <button
             class="interval-more"
-            class:chosen={!quick.some((q) => q === interval)}
+            class:chosen={!quickTimeframes.some((q) => q === interval)}
             aria-label="All timeframes"
             title="All timeframes"
             onclick={() => (pop = pop === 'interval' ? null : 'interval')}
             ><span class="compact-interval">{interval}</span
-            >{#if !quick.some((q) => q === interval)}<span class="wide-interval"
-                >{interval}</span
+            >{#if !quickTimeframes.some((q) => q === interval)}<span
+                class="wide-interval">{interval}</span
               >{/if}<ChevronDown size={13} /></button
           >
           {#if pop === 'interval'}<div class="pop interval-pop">
               <h3>Timeframe</h3>
               <div>
-                {#each intervals as i}<div class="interval-choice">
+                {#each timeframes as i}<div class="interval-choice">
                     <button
                       class:chosen={i === interval}
                       onclick={() => pickInterval(i)}>{i}</button
@@ -701,7 +906,7 @@
                       onclick={() =>
                         (quick = quick.includes(i)
                           ? quick.filter((q) => q !== i)
-                          : intervals.filter(
+                          : timeframes.filter(
                               (q) => q === i || quick.includes(q),
                             ))}><Star size={11} /></button
                     >
@@ -832,11 +1037,16 @@
         <div class="chart-stack">
           <div class="chart-grid" data-layout={desk.layout}>
             {#if session}{#each desk.panes.slice(0, paneCount(desk.layout)) as p, index (p.id + ':' + loadRevision)}
-                {@const m = session.markets.find((m) => m.symbol === p.symbol)}
+                {@const inst = marketLookup.get(p.market)}
+                {@const target = parseMarketKey(p.market)?.exchange}
+                {@const paneStats = session.statsFor(p.market)}
                 <section
                   class="chart-cell"
                   class:current-cell={index === desk.active}
-                  aria-label={'Chart ' + (index + 1) + ' ' + p.symbol}
+                  aria-label={'Chart ' +
+                    (index + 1) +
+                    ' ' +
+                    (inst?.display ?? marketLabel(p.market))}
                   onpointerdowncapture={() => {
                     if (desk.active !== index) {
                       desk.active = index
@@ -851,56 +1061,75 @@
                       aria-label={'Activate chart ' + (index + 1)}
                       onclick={() => (desk.active = index)}>{index + 1}</button
                     >{/if}
-                  <ChartView
-                    bind:this={views[p.id]}
-                    paneId={p.id}
-                    symbol={p.symbol}
-                    interval={p.interval}
-                    places={p.appearance.precision >= 0
-                      ? p.appearance.precision
-                      : precision(
-                          +(
-                            m?.context.markPx ??
-                            (p.symbol === 'BTC' ? 60000 : 10)
-                          ),
-                          m?.sizeDecimals,
-                        )}
-                    size={m?.sizeDecimals ?? 5}
-                    stream={session.stream}
-                    appearance={p.appearance}
-                    studies={p.studies}
-                    heights={p.heights}
-                    onheights={(heights) =>
-                      (p.heights = { ...p.heights, ...heights })}
-                    refresh={session.revision}
-                    online={connected}
-                    clock={now}
-                    {magnet}
-                    previousClose={m ? +m.context.prevDayPx : undefined}
-                    rangeRequest={index === desk.active ? rangeRequest : null}
-                    onbar={(v) => (bars[p.id] = v)}
-                    onobjects={(v) => (drawingStates[p.id] = v)}
-                    action={(k) => {
-                      desk.active = index
-                      run(k)
-                    }}
-                    onstudy={(id) => {
-                      desk.active = index
-                      studyId = id
-                      void open('indicators')
-                    }}
-                    oncross={(t) => {
-                      if (desk.linkCross && index === desk.active)
-                        for (const other of desk.panes)
-                          if (other.id !== p.id) views[other.id]?.syncCross(t)
-                    }}
-                    onwindow={(a, b) => {
-                      if (desk.linkRange && index === desk.active)
-                        for (const other of desk.panes)
-                          if (other.id !== p.id)
-                            views[other.id]?.syncWindow(a, b)
-                    }}
-                  />
+                  {#if inst}
+                    <ChartView
+                      bind:this={views[p.id]}
+                      paneId={p.id}
+                      market={p.market}
+                      instrument={inst}
+                      exchangeLabel={exchangeMeta[inst.exchange].label}
+                      interval={p.interval}
+                      places={p.appearance.precision >= 0
+                        ? p.appearance.precision
+                        : priceDecimals(
+                            inst,
+                            bars[p.id]?.close ?? paneStats?.price,
+                          )}
+                      size={inst.sizePrecision}
+                      stream={session.hub}
+                      appearance={p.appearance}
+                      studies={p.studies}
+                      heights={p.heights}
+                      onheights={(heights) =>
+                        (p.heights = { ...p.heights, ...heights })}
+                      refresh={session.revisions[inst.exchange] ?? 0}
+                      online={session.states[inst.exchange] === 'Connected'}
+                      clock={now}
+                      {magnet}
+                      previousClose={paneStats?.prevDayPrice}
+                      rangeRequest={index === desk.active
+                        ? rangeRequest
+                        : null}
+                      onbar={(v) => (bars[p.id] = v)}
+                      onobjects={(v) => (drawingStates[p.id] = v)}
+                      action={(k) => {
+                        desk.active = index
+                        run(k)
+                      }}
+                      onstudy={(id) => {
+                        desk.active = index
+                        studyId = id
+                        void open('indicators')
+                      }}
+                      oncross={(t) => {
+                        if (desk.linkCross && index === desk.active)
+                          for (const other of desk.panes)
+                            if (other.id !== p.id)
+                              views[other.id]?.syncCross(t)
+                      }}
+                      onwindow={(a, b) => {
+                        if (desk.linkRange && index === desk.active)
+                          for (const other of desk.panes)
+                            if (other.id !== p.id)
+                              views[other.id]?.syncWindow(a, b)
+                      }}
+                    />
+                  {:else}
+                    <div class="chart-message">
+                      <b
+                        >{target && options.enabled[target] === false
+                          ? exchangeLabel(target) + ' is disabled'
+                          : 'Loading ' +
+                            (target ? exchangeLabel(target) : 'market') +
+                            ' market'}</b
+                      >
+                      <span
+                        >{target && options.enabled[target] === false
+                          ? 'Enable the exchange in Application settings to load this chart.'
+                          : 'Discovering instrument metadata…'}</span
+                      >
+                    </div>
+                  {/if}
                 </section>{/each}{/if}
           </div>
           <div class="chart-foot">
@@ -916,7 +1145,10 @@
                   value={desk.active}
                   onchange={(e) => (desk.active = +e.currentTarget.value)}
                   >{#each desk.panes.slice(0, paneCount(desk.layout)) as p, i}<option
-                      value={i}>{i + 1} · {p.symbol}</option
+                      value={i}
+                      >{i + 1} ·
+                      {marketLookup.get(p.market)?.display ??
+                        marketLabel(p.market)}</option
                     >{/each}</select
                 >{/if}<span>{appearance.zone}</span><i></i><button
                 title="Reset price scale and return to latest candle"
@@ -945,24 +1177,25 @@
           if (e.key === 'ArrowRight') sideSize = Math.max(250, sideSize - 12)
         }}
       ></button>
-      <Sidebar
-        markets={session?.markets ?? []}
-        {symbol}
+      {#if session}<Sidebar
+        markets={session.markets}
+        stats={session.stats}
+        {market}
         {watch}
         {lists}
         {listId}
         setLists={(v) => (lists = v)}
         setList={(id) => (listId = id)}
-        stream={session?.stream}
-        activeContext={ctx}
+        hub={session.hub}
+        activeContext={stats}
         objects={() => open('objects')}
-        mids={session?.mids ?? {}}
-        trades={session?.trades ?? []}
+        trades={session.trades}
         {select}
         search={() => open('markets')}
         live={connected}
         mobile={mobileWatch}
-      />
+        enabled={options.enabled}
+      />{/if}
     </aside>
   </div>
   <footer class="statusbar">
@@ -970,7 +1203,10 @@
       ><i class:connected></i>{connected
         ? 'Exchange connected'
         : feedLabel}</span
-    ><span class="exchange-foot">Hyperliquid Mainnet</span>
+    ><span class="exchange-foot"
+      >{exchangeLabel(exchange)}
+      {instrument?.type === 'spot' ? 'Spot' : 'Perpetual'} · public data</span
+    >
     <div class="status-right">
       {#if appearance.updated && session?.updated}<span
           >Last update {new Date(session.updated).toISOString().slice(11, 19)} UTC</span
@@ -1003,7 +1239,7 @@
       }}><Star />Watchlist</button
     ><button onclick={() => open('markets')}><Search />Markets</button><button
       onclick={() => open('tools')}><PencilRuler />Draw</button
-    ><button onclick={() => open('settings')}><Settings2 />Settings</button>
+    ><button onclick={() => open('application')}><Settings2 />Settings</button>
   </nav>
   {#if toast}<div class="toast" role="status">
       <Check size={14} />{toast}
@@ -1027,9 +1263,13 @@
       >
         {#if modal === 'markets'}{#await marketDialog then mod}{#if mod}<mod.default
                 markets={session?.markets ?? []}
+                stats={session?.stats ?? {}}
                 {watch}
                 {select}
-                {symbol}
+                current={market}
+                enabled={options.enabled}
+                discovery={session?.discoveries ?? emptyDiscoveries}
+                discover={() => session?.ensureDiscovery()}
                 toggle={toggleWatch}
                 {close}
               />{/if}{/await}
@@ -1081,6 +1321,12 @@
               status={feedLabel}
               updated={session?.updated ?? 0}
               initial={appGroup}
+              states={session?.states ?? emptyStates}
+              discovery={session?.discoveries ?? emptyDiscoveries}
+              onExchange={setExchange}
+              onDefaultExchange={setDefaultExchange}
+              onReconnect={(id) => session?.reconnect(id)}
+              onReconnectAll={() => session?.reconnectAll()}
               worker={updateWorker
                 ? () => {
                     updateEnabled = true
@@ -1125,7 +1371,7 @@
                       desk[key as 'linkMarket'] = e.currentTarget.checked
                       if (e.currentTarget.checked) {
                         if (key === 'linkMarket')
-                          for (const p of desk.panes) p.symbol = symbol
+                          for (const p of desk.panes) p.market = market
                         if (key === 'linkTime')
                           for (const p of desk.panes) p.interval = interval
                       }
@@ -1135,7 +1381,8 @@
             </div>
           {:else if modal === 'clear'}<div class="confirm">
               <p>
-                Remove all drawings from the {symbol} chart? You can undo this change.
+                Remove all drawings from the {instrument?.display ??
+                  marketLabel(market)} chart? You can undo this change.
               </p>
               <button
                 class="primary"

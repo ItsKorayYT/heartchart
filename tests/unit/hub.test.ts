@@ -1,0 +1,187 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { ExchangeHub, mergeStats } from '../../src/lib/exchanges/hub'
+import type {
+  Discovery,
+  ExchangeFeed,
+  ExchangeProvider,
+  ExchangeId,
+  Instrument,
+  MarketStats,
+} from '../../src/lib/exchanges/types'
+import { marketKey } from '../../src/lib/exchanges/identity'
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+function instrument(
+  exchange: ExchangeId,
+  type: 'spot' | 'perp',
+  symbol: string,
+  base = 'BTC',
+): Instrument {
+  return {
+    key: marketKey(exchange, type, symbol),
+    exchange,
+    type,
+    symbol,
+    base,
+    quote: 'USDT',
+    display: base + '/USDT',
+    pricePrecision: 2,
+    sizePrecision: 3,
+    tickSize: 0.01,
+    stepSize: 0.001,
+    contractSize: 1,
+    timeframes: ['1m', '1h', '1d'],
+  }
+}
+
+function provider(exchange: ExchangeId, extra: Instrument[] = []) {
+  const instruments = [
+    instrument(exchange, 'spot', 'BTCUSDT'),
+    instrument(exchange, 'perp', 'BTCUSDT'),
+    ...extra,
+  ]
+  const stats: Record<string, MarketStats> = Object.fromEntries(
+    instruments.map((i, index) => [
+      i.key,
+      { price: 100 + index, updatedAt: 1 },
+    ]),
+  )
+  const feed = {
+    state: 'Idle',
+    subscribeCandles: vi.fn(() => () => {}),
+    subscribeTrades: vi.fn(() => () => {}),
+    subscribeBook: vi.fn(() => () => {}),
+    subscribeStats: vi.fn(() => () => {}),
+    reconnect: vi.fn(),
+    close: vi.fn(),
+  }
+  const provider = {
+    id: exchange,
+    label: exchange,
+    docs: '',
+    capabilities: {
+      discovery: true,
+      candles: true,
+      liveCandles: true,
+      stats: true,
+      liveStats: true,
+      trades: true,
+      liveTrades: true,
+      book: true,
+      liveBook: true,
+      funding: true,
+      openInterest: true,
+      pageSize: 100,
+      history: '',
+      orderBook: 'snapshot',
+    },
+    discover: vi.fn(async (): Promise<Discovery> => ({ instruments, stats })),
+    stats: vi.fn(async () => ({
+      [instruments[0].key]: { price: 200, updatedAt: 2 },
+    })),
+    candles: vi.fn(async () => ({ candles: [], hasMore: false, pageSize: 100 })),
+    trades: vi.fn(async () => []),
+    book: vi.fn(async () => ({ bids: [], asks: [], time: 1 })),
+    createFeed: vi.fn(() => feed),
+  } as unknown as ExchangeProvider
+  return { provider, feed, instruments }
+}
+
+it('discovers only enabled exchanges and indexes unique market ids', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
+  const binance = provider('binance')
+  const bybit = provider('bybit')
+  const originalBinance = hub.providers.binance
+  const originalBybit = hub.providers.bybit
+  hub.providers.binance = binance.provider
+  hub.providers.bybit = bybit.provider
+  try {
+    await hub.discoverEnabled()
+    expect(hub.instrumentList).toHaveLength(4)
+    expect(hub.instrument('binance:spot:BTCUSDT')?.type).toBe('spot')
+    expect(hub.instrument('binance:perp:BTCUSDT')?.type).toBe('perp')
+    expect(hub.instrument('okx:perp:BTC-USDT-SWAP')).toBeUndefined()
+    expect(hub.discoveryState('binance').loaded).toBe(true)
+    expect(hub.discoveryState('hyperliquid').loaded).toBe(false)
+    const states: string[] = []
+    hub.onEvent = (event) => states.push(event.type)
+    await hub.refreshStats(['binance:spot:BTCUSDT'], true)
+    expect(hub.statsFor('binance:spot:BTCUSDT')?.price).toBe(200)
+    expect(states).toContain('stats')
+  } finally {
+    hub.providers.binance = originalBinance
+    hub.providers.bybit = originalBybit
+    hub.close()
+  }
+})
+
+it('creates one lazy feed per exchange and stops it when disabled', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
+  const binance = provider('binance')
+  const bybit = provider('bybit')
+  const originalBinance = hub.providers.binance
+  const originalBybit = hub.providers.bybit
+  hub.providers.binance = binance.provider
+  hub.providers.bybit = bybit.provider
+  try {
+    await hub.discoverEnabled()
+    const stopA = hub.subscribeCandles('binance:spot:BTCUSDT', '1h', () => {})
+    const stopB = hub.subscribeCandles('binance:spot:BTCUSDT', '1h', () => {})
+    expect(binance.provider.createFeed).toHaveBeenCalledTimes(1)
+    expect(binance.feed.subscribeCandles).toHaveBeenCalledTimes(2)
+    hub.subscribeTrades('bybit:perp:BTCUSDT', () => {})
+    expect(bybit.provider.createFeed).toHaveBeenCalledTimes(1)
+    hub.configure(['binance'])
+    expect(bybit.feed.close).toHaveBeenCalled()
+    expect(hub.state('bybit')).toBe('Disabled')
+    expect(hub.instrument('bybit:perp:BTCUSDT')).toBeUndefined()
+    stopA()
+    stopB()
+    hub.close()
+  } finally {
+    hub.providers.binance = originalBinance
+    hub.providers.bybit = originalBybit
+  }
+})
+
+it('keeps Hyperliquid enabled when every exchange is disabled', () => {
+  const hub = new ExchangeHub({ enabled: ['binance'] })
+  hub.configure([])
+  expect(hub.enabled.has('hyperliquid')).toBe(true)
+  expect(hub.state('binance')).toBe('Disabled')
+  hub.close()
+})
+
+it('isolates a failing venue from healthy venues', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
+  const broken = provider('binance')
+  const healthy = provider('bybit')
+  broken.provider.discover = vi.fn(async () => {
+    throw Error('blocked by region')
+  })
+  const originalBinance = hub.providers.binance
+  const originalBybit = hub.providers.bybit
+  hub.providers.binance = broken.provider
+  hub.providers.bybit = healthy.provider
+  try {
+    await hub.discoverEnabled()
+    expect(hub.discoveryState('binance').error).toContain('blocked by region')
+    expect(hub.discoveryState('bybit').loaded).toBe(true)
+    expect(hub.instrument('bybit:spot:BTCUSDT')).toBeTruthy()
+  } finally {
+    hub.providers.binance = originalBinance
+    hub.providers.bybit = originalBybit
+    hub.close()
+  }
+})
+
+it('merges partial statistics without discarding known fields', () => {
+  const first = mergeStats(undefined, { price: 100, updatedAt: 1 })
+  const second = mergeStats(first, { markPrice: 101, updatedAt: 2 })
+  expect(second.price).toBe(100)
+  expect(second.markPrice).toBe(101)
+  expect(second.fundingRate).toBeUndefined()
+})

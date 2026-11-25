@@ -19,7 +19,8 @@
     type Appearance,
   } from '../lib/studies'
   import { price, compact, type Interval, type Candle } from '../lib/market'
-  import type { ExchangeStream } from '../lib/stream'
+  import type { ExchangeHub } from '../lib/exchanges/hub'
+  import type { Instrument, MarketKey } from '../lib/exchanges/types'
   import {
     DrawingBook,
     emptyDraw,
@@ -31,7 +32,9 @@
   import { Pencil, Copy, Lock, Unlock, Trash2, Settings2 } from '@lucide/svelte'
   import { exportCharts } from '../lib/export-chart'
   let {
-    symbol,
+    market,
+    instrument,
+    exchangeLabel,
     interval,
     places,
     size,
@@ -63,11 +66,13 @@
     onwindow?: (from: number, to: number) => void
     magnet?: 'normal' | 'weak_magnet' | 'strong_magnet'
     onstudy?: (id: string) => void
-    symbol: string
+    market: MarketKey
+    instrument: Instrument
+    exchangeLabel: string
     interval: Interval
     places: number
     size: number
-    stream: ExchangeStream
+    stream: ExchangeHub
     appearance: Appearance
     studies: Study[]
     refresh: number
@@ -173,7 +178,7 @@
   })
   $effect(() => {
     const c = chart,
-      s = symbol,
+      m = market,
       i = interval,
       p = places,
       v = size,
@@ -181,8 +186,8 @@
     if (!c) return
     untrack(() => {
       hover = undefined
-      book?.selectMarket(drawingPrefix(paneId) + s)
-      feed?.select(s, i, p, v, priorRefresh >= 0 && r !== priorRefresh)
+      book?.selectMarket(drawingPrefix(paneId) + m)
+      feed?.select(m, i, p, v, priorRefresh >= 0 && r !== priorRefresh)
       priorRefresh = r
     })
   })
@@ -282,14 +287,27 @@
     if (!chart || !rect.width || !rect.height) return null
     return {
       url: chart.getConvertPictureUrl(true, 'png', appearance.background),
-      title: symbol + 'USD · ' + interval + ' · Hyperliquid',
+      title:
+        instrument.display +
+        ' · ' +
+        interval +
+        ' · ' +
+        exchangeLabel +
+        (instrument.type === 'perp' ? ' perpetual' : ' spot'),
       rect,
     }
   }
   export async function picture() {
     const p = capture()
     if (p)
-      await exportCharts([p], 'Heartchart-' + symbol + '-' + interval + '.png')
+      await exportCharts(
+        [p],
+        'Heartchart-' +
+          instrument.display.replace(/[^a-z0-9]+/gi, '') +
+          '-' +
+          interval +
+          '.png',
+      )
     menu = null
   }
   export function csv() {
@@ -313,7 +331,8 @@
     )
     const a = document.createElement('a')
     a.href = url
-    a.download = symbol + '-' + interval + '.csv'
+    a.download =
+      instrument.display.replace(/[^a-z0-9]+/gi, '-') + '-' + interval + '.csv'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -386,7 +405,7 @@
     menu = null
   }
   export function retry() {
-    feed?.select(symbol, interval, places, size, true)
+    feed?.select(market, interval, places, size, true)
   }
   function countdown(t: number, i: Interval, now: number) {
     const end =
@@ -454,11 +473,13 @@
   }}
 >
   {#if appearance.watermark}<div class="chart-watermark">
-      {symbol}<small>{interval} · Heartchart</small>
+      {instrument.display}<small>{interval} · Heartchart</small>
     </div>{/if}
   <div class="legend">
     <div class="chart-title">
-      <span>{symbol}USD</span><i>·</i>{interval}<i>·</i>Hyperliquid
+      <span>{instrument.display}</span><i>·</i>{interval}<i>·</i>{exchangeLabel}<em
+        class="market-type">{instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
+      >
       <b class:streaming={online}></b>{#if !online}<small>Feed paused</small
         >{/if}
     </div>
@@ -511,7 +532,7 @@
       {#if status.kind !== 'loading'}<span
           >{online
             ? 'The exchange did not return history.'
-            : 'Check your connection to Hyperliquid.'}</span
+            : 'Check your connection to ' + exchangeLabel + '.'}</span
         ><button onclick={retry}><RotateCcw size={13} /> Retry</button>{/if}
     </div>
   {:else if status.kind === 'cached' || status.kind === 'error' || status.kind === 'empty'}<button

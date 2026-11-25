@@ -16,7 +16,7 @@ test('categorized settings, drawing properties and exports', async ({
   await page.goto('/')
   await page.locator('.watch-row').filter({hasText:'Ethereum'}).click()
   await page.locator('button.quick').filter({hasText:'4h'}).click()
-  await expect(page.locator('.chart-title')).toContainText('ETHUSD')
+  await expect(page.locator('.chart-title')).toContainText('ETH/USD')
   await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
   await page.keyboard.press(',')
   await page.getByRole('switch', { name: 'Candle countdown' }).check()
@@ -58,7 +58,7 @@ test('categorized settings, drawing properties and exports', async ({
   await page.keyboard.press('Escape')
   const dl = page.waitForEvent('download')
   await command(page, 'Export chart PNG')
-  expect((await dl).suggestedFilename()).toBe('Heartchart-ETH-4h.png')
+  expect((await dl).suggestedFilename()).toBe('Heartchart-ETHUSD-4h.png')
   await page.reload()
   await command(page, 'Drawing objects')
   await expect(page.locator('.object-row')).toHaveCount(2)
@@ -80,13 +80,18 @@ test('named watchlists, shortcut reassignment and backup restore', async ({
   await page
     .getByRole('button', { name: 'Manage watchlist', exact: true })
     .click()
+  await page
+    .locator('.exchange-filters button')
+    .filter({ hasText: 'Hyperliquid' })
+    .first()
+    .click()
   for (const symbol of ['ETH', 'SOL']) {
     await page
       .getByRole('textbox', { name: 'Search symbol or market name' })
       .fill(symbol)
     await page
       .getByRole('button', {
-        name: 'Add ' + symbol + ' in watchlist',
+        name: 'Add ' + symbol + '/USD in watchlist',
         exact: true,
       })
       .click()
@@ -203,8 +208,8 @@ test('independent panes, shared candle feed, linked timeframes and named workspa
   expect(btcSubs).toBe(before)
   await page.getByRole('button', { name: 'Activate chart 2' }).click()
   await page.locator('.watch-row').filter({ hasText: 'Ethereum' }).click()
-  await expect(page.locator('.chart-title').nth(1)).toContainText('ETHUSD')
-  await expect(page.locator('.chart-title').first()).toContainText('BTCUSD')
+  await expect(page.locator('.chart-title').nth(1)).toContainText('ETH/USD')
+  await expect(page.locator('.chart-title').first()).toContainText('BTC/USD')
   await page.getByRole('button', { name: 'Activate chart 3' }).click()
   await page.locator('.watch-row').filter({ hasText: 'Solana' }).click()
   await page.getByRole('button', { name: 'Activate chart 4' }).click()
@@ -242,10 +247,10 @@ test('independent panes, shared candle feed, linked timeframes and named workspa
     .filter({ hasText: 'Market overview' })
     .click()
   await expect(page.locator('.chart-cell')).toHaveCount(4)
-  await expect(page.locator('.chart-title').nth(1)).toContainText('ETHUSD')
+  await expect(page.locator('.chart-title').nth(1)).toContainText('ETH/USD')
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.locator('.chart-cell:visible')).toHaveCount(1)
   await page.getByLabel('Active chart', { exact: true }).selectOption('1')
-  await expect(page.locator('.chart-title:visible')).toContainText('ETHUSD')
+  await expect(page.locator('.chart-title:visible')).toContainText('ETH/USD')
   expect(errors).toEqual([])
 })
