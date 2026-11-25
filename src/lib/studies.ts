@@ -1,3 +1,5 @@
+import { technicalStudies, technicalStudy } from './technical-studies'
+
 export const catalogue = [
   {
     name: 'EMA',
@@ -55,6 +57,7 @@ export const catalogue = [
     overlay: true,
     color: '#79b6d4',
   },
+  ...technicalStudies,
 ]
 export interface Study {
   id: string
@@ -209,7 +212,7 @@ export function parseAppearance(input: unknown): Appearance {
   return result
 }
 export const studyCategory = (name: string) =>
-  ({
+  technicalStudy.get(name)?.category ?? ({
     EMA: 'Trend',
     MA: 'Trend',
     VWAP: 'Volume',

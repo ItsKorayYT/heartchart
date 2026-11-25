@@ -1530,6 +1530,10 @@
                       {alertLevels}
                       alertColor={options.accent}
                       onpricealert={replay || inst.synthetic ? undefined : (level) => openAlerts(p.market, level)}
+                      onvwapanchor={inst.synthetic ? undefined : (time) => {
+                        p.studies = [...p.studies, { id: crypto.randomUUID(), name: 'AVWAP',
+                          params: [time], color: '#e7bf78' }]
+                      }}
                       selectReplay={replayPicking ? (time) => startReplay(candleEnd(time, p.interval), p.id) : undefined}
                       rangeRequest={index === desk.active ? rangeRequest : null}
                       onbar={(v) => (bars[p.id] = v)}

@@ -14,6 +14,7 @@
   import { catalogue, shortName, type Study } from '../lib/studies'
   import { read, save } from '../lib/storage'
   import { studyCategory } from '../lib/studies'
+  import { technicalStudy, validTechnicalParams } from '../lib/technical-studies'
   let {
     studies,
     initialId = '',
@@ -76,17 +77,22 @@
         .split(/[,\s]+/)
         .map(Number),
       s = studies.find((s) => s.id === id)!
-    if (
+    const valid = technicalStudy.has(s.name) ? validTechnicalParams(s.name, nums) : !(
       nums.length !== s.params.length ||
-      nums.some((v) => !Number.isInteger(v) || v <= 0) ||
+      nums.some((v, index) => !Number.isFinite(v) || v <= 0 || (!Number.isInteger(v) && !(s.name === 'BOLL' && index === 1))) ||
       (s.name === 'MACD' && nums[0] >= nums[1])
-    ) {
-      error =
-        'Use positive whole periods in the displayed order. MACD fast must be less than slow.'
+    )
+    if (!valid) {
+      error = 'Use positive whole numbers for lengths. Check the order and range of the parameters.'
       return
     }
     error = ''
     update(studies.map((s) => (s.id === id ? { ...s, params: nums } : s)))
+  }
+  function localDate(time: number) {
+    if (!time || !Number.isFinite(time) || Math.abs(time) > 8.64e15) return ''
+    const date = new Date(time)
+    return new Date(time - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
   }
 </script>
 
@@ -199,9 +205,10 @@
           >{#if s.visible === false}<EyeOff size={14} />{:else}<Eye
               size={14}
             />{/if}</button
-        >{#if s.params.length}<input
+        >{#if s.params.length && s.name !== 'AVWAP'}<input
             class="periods"
             aria-label={shortName(s.name) + ' parameters'}
+            title={technicalStudy.get(s.name)?.parameterNames.join(', ')}
             value={s.params.join(', ')}
             onchange={(e) => edit(s.id, e.currentTarget.value)}
           />{/if}<button
@@ -212,6 +219,14 @@
         >
       </div>
       {#if editing === s.id}<div class="study-options">
+          {#if s.name === 'AVWAP'}<label>Anchor date and time (local)
+            <input type="datetime-local" value={localDate(s.params[0])} onchange={(event) => {
+              const time = event.currentTarget.value ? new Date(event.currentTarget.value).getTime() : 0
+              if (validTechnicalParams(s.name, [time])) patch(s.id, { params: [time] })
+            }} />
+          </label>{:else if technicalStudy.get(s.name)?.parameterNames.length}
+            <small>{technicalStudy.get(s.name)?.parameterNames.join(' · ')}</small>
+          {/if}
           {#if ['MA', 'EMA', 'BOLL', 'MACD', 'RSI'].includes(s.name)}<label
               >Source<select
                 value={s.source ?? 'close'}

@@ -41,3 +41,11 @@ Percentage spread is `100 × (A/B − 1)`. Relative performance is `100 × ((A/B
 Open **Volume profile** from More chart actions or the command palette. Visible range follows the viewport. Fixed range uses two candle selections and stays anchored as you pan. An extra fixed-range shortcut is available in the chart context menu. Profile settings and selected boundaries are saved with the pane.
 
 Each candle's base volume is spread uniformly between its low and high. Zero-range candles assign their volume to one bin. The Point of Control identifies the busiest bin. The value area expands from it toward the larger neighboring bin until it contains the selected share. Continuous historical trades at each price are unavailable for the full chart range across providers, so the profile uses candle estimates and shows no synthetic buy/sell split.
+
+## Technical studies
+
+The Indicator library includes Supertrend, Ichimoku Cloud, Stochastic RSI, ADX, CCI, MFI, OBV, Donchian Channels, Keltner Channels, HMA, WMA, DEMA, TEMA, Parabolic SAR, Williams %R, ROC, Chaikin Money Flow, and Anchored VWAP. Each instance keeps its own parameters, style, placement, and visibility. Use templates to reuse a set of studies. Lookback-based studies leave their warmup period blank. Ichimoku displays displaced values within the loaded timeline.
+
+Use **Anchor VWAP here** in the chart context menu, or enter a local date and time in the study settings. The calculation weights each candle's typical price by base volume. An explicit anchor requires history through that date. Leaving the anchor blank uses the first loaded candle.
+
+Calculation references include the published [Supertrend](https://www.tradingview.com/support/solutions/43000634738-supertrend/), [Ichimoku](https://www.tradingview.com/support/solutions/43000589152-ichimoku-cloud/), [ADX](https://www.tradingview.com/support/solutions/43000589099-average-directional-index-adx/) and [Hull Moving Average](https://alanhull.com/the-hull-moving-average/) definitions.

@@ -10,6 +10,7 @@ import {
 import { catalogue, shortName, type Appearance, type Study } from './studies'
 import { registerDrawings } from './drawings'
 import { wilderAtr, sessionVwap } from './calculations'
+import { technicalStudies, validTechnicalParams, type StudyResult } from './technical-studies'
 let registered = false
 export function registerTools() {
   if (registered) return
@@ -26,6 +27,35 @@ export function registerTools() {
     figures: [{ key: 'vwap', title: 'VWAP ', type: 'line' }],
     calc: sessionVwap,
   })
+  for (const study of technicalStudies) {
+    registerIndicator<StudyResult, number>({
+      name: study.name,
+      series: study.overlay ? 'price' : 'normal',
+      calcParams: study.params,
+      figures: study.figures.map(([key, label]) => ({
+        key, title: label + ' ', type: study.name === 'SAR' ? 'circle' : 'line',
+      })),
+      calc: (bars, indicator) => study.calc(bars,
+        validTechnicalParams(study.name, indicator.calcParams) ? indicator.calcParams : study.params),
+      draw: study.name === 'ICHIMOKU' ? ({ ctx, chart, indicator, xAxis, yAxis }) => {
+        const { from, to } = chart.getVisibleRange()
+        for (let index = Math.max(1, from); index < to; index++) {
+          const a = indicator.result[index - 1], b = indicator.result[index]
+          if (a?.spanA === undefined || a.spanB === undefined || b?.spanA === undefined || b.spanB === undefined) continue
+          const x = xAxis.convertToPixel(index - 1), next = xAxis.convertToPixel(index)
+          ctx.fillStyle = b.spanA >= b.spanB ? 'rgba(105, 188, 149, .14)' : 'rgba(226, 114, 137, .14)'
+          ctx.beginPath()
+          ctx.moveTo(x, yAxis.convertToPixel(a.spanA))
+          ctx.lineTo(next, yAxis.convertToPixel(b.spanA))
+          ctx.lineTo(next, yAxis.convertToPixel(b.spanB))
+          ctx.lineTo(x, yAxis.convertToPixel(a.spanB))
+          ctx.closePath()
+          ctx.fill()
+        }
+        return false
+      } : undefined,
+    })
+  }
   registerDrawings()
 }
 export function chartStyles(a: Appearance): DeepPartial<Styles> {
@@ -180,7 +210,10 @@ export function syncStudies(
           { color: s.color, size: s.width ?? 1.2, style: s.stroke ?? 'solid' },
           { color: '#8daacc', size: 1 },
           { color: '#b77d9d', size: 1 },
+          { color: '#82b4a2', size: 1 },
+          { color: '#d9b37e', size: 1 },
         ],
+        circles: [{ upColor: s.color, downColor: s.color, noChangeColor: s.color }],
         bars,
         tooltip: {
           showRule:

@@ -77,6 +77,7 @@
     onpricealert,
     profile,
     onprofile,
+    onvwapanchor,
   }: {
     paneId?: string
     previousClose?: number
@@ -94,6 +95,7 @@
     onpricealert?: (level: number) => void
     profile?: ProfileSettings
     onprofile?: (settings: ProfileSettings) => void
+    onvwapanchor?: (time: number) => void
     changeStudy: (id: string, action: 'visibility' | 'remove') => void
     onstudy?: (id: string) => void
     market: MarketKey
@@ -647,7 +649,7 @@
               title={'Configure ' + shortName(s.name)}
               onclick={() => onstudy?.(s.id)}
               ><i style:background={s.color}></i>{shortName(s.name)}
-              {s.params.join(', ')}{#if hover && s.visible !== false}<strong
+              {s.name === 'AVWAP' ? (s.params[0] ? new Date(s.params[0]).toISOString().slice(0, 10) : 'Loaded range') : s.params.join(', ')}{#if hover && s.visible !== false}<strong
                   class="study-value">{indicatorValue(s.id, hoverIndex)}</strong
                 >{/if}</button
             ><button
@@ -768,6 +770,10 @@
         } else pickProfile()
         menu = null
       }}>Select fixed volume profile</button>{/if}
+      {#if onvwapanchor}<button disabled={!contextValue.timestamp} onclick={() => {
+        if (contextValue.timestamp) onvwapanchor?.(contextValue.timestamp)
+        menu = null
+      }}>Anchor VWAP here</button>{/if}
       {#each [['indicators', 'Manage indicators'], ['objects', 'Drawing objects'], ['clear', 'Clear drawings'], ['settings', 'Chart settings']] as [k, label]}<button
           onclick={() => {
             menu = null
