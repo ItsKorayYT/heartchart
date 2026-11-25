@@ -34,6 +34,7 @@
     PencilRuler,
     RotateCcw,
     Rewind,
+    Bell,
     Search,
     Settings2,
     SlidersHorizontal,
@@ -63,6 +64,10 @@
     type TimeframeUnit,
   } from './lib/market'
   import { readTimeframes, timeframeSource } from './lib/timeframes'
+  import {
+    alertConditions, alertList, alertMetric, alertValue, evaluateAlert, isAlertActive,
+    isAlertEvent, isPriceAlert, type AlertEvent, type AlertMemory, type PriceAlert,
+  } from './lib/alerts'
   import { defaults, type Study, type Appearance } from './lib/studies'
   import { read, save } from './lib/storage'
   import { exportCharts, type Capture } from './lib/export-chart'
@@ -101,6 +106,7 @@
     type ExchangeId,
     type FeedState,
     type MarketKey,
+    type MarketStats,
   } from './lib/exchanges/types'
   import {
     exchangeMeta,
@@ -121,6 +127,7 @@
     | 'tools'
     | 'keys'
     | 'clear'
+    | 'alerts'
     | null
   let options = $state<GlobalOptions>(
       parseOptions(read('options', globalDefaults)),
@@ -184,6 +191,19 @@
     appGroup = $state('Appearance'),
     toast = $state(''),
     toastTimer: ReturnType<typeof setTimeout>
+  let alerts = $state.raw(alertList(read<unknown>('alerts', []), isPriceAlert)),
+    alertHistory = $state.raw(alertList(read<unknown>('alertHistory', []), isAlertEvent)),
+    alertSound = $state(read('alertSound', false)),
+    alertNotifications = $state(read('alertNotifications', false)),
+    notificationPermission = $state<NotificationPermission | 'unsupported'>(
+      typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
+    ),
+    alertLevel = $state<number | undefined>(),
+    alertMarket = $state('')
+  let alertDialog = $state.raw<Promise<typeof import('./ui/AlertManager.svelte')>>()
+  let alertAudio: AudioContext | undefined
+  const alertMemory = new Map<string, AlertMemory>(Object.entries(read<Record<string, AlertMemory> | null>('alertMemory', {}) ?? {})
+    .filter(([, memory]) => memory && Number.isFinite(memory.time) && Number.isFinite(memory.value)))
   let name = $derived(
     named.find((w) => w.id === savedId)?.name ?? 'My workspace',
   )
@@ -262,6 +282,14 @@
         (stats?.openInterest !== undefined && lastPrice !== undefined)),
   )
   const connected = $derived(session?.state === 'Connected')
+  const alertSubscriptions = $derived(
+    JSON.stringify(
+      [...new Set(alerts.filter((rule) => isAlertActive(rule, now))
+        .map((rule) => [rule.market, alertMetric(rule.condition) === 'price' ? 'trades' : 'stats'].join('\n')))].sort(),
+    ),
+  )
+  const activeAlertIds = $derived(JSON.stringify(alerts.filter((rule) => isAlertActive(rule, now)).map((rule) => rule.id)))
+  const activeAlerts = $derived(new Set(JSON.parse(activeAlertIds) as string[]))
   let online = $state(navigator.onLine !== false)
   const feedLabel = $derived(
     replay
@@ -307,6 +335,138 @@
       .candles(key, frame, start, end, 50, signal)
       .then((page) => page.candles)
   }
+  function persistAlertMemory() {
+    save('alertMemory', Object.fromEntries(alertMemory))
+  }
+  function configureAlertSound(value: boolean) {
+    alertSound = value
+    if (value) {
+      try {
+        alertAudio ??= new AudioContext()
+        void alertAudio.resume().catch(() => {})
+      } catch {}
+    }
+  }
+  async function configureAlertNotifications(value: boolean) {
+    if (!value) {
+      alertNotifications = false
+      return
+    }
+    if (typeof Notification === 'undefined') return
+    try {
+      notificationPermission = await Notification.requestPermission()
+      alertNotifications = notificationPermission === 'granted'
+    } catch {
+      alertNotifications = false
+    }
+  }
+  function deliverAlert(entry: AlertEvent) {
+    if (replay) return
+    tell(entry.message ? entry.name + ' · ' + entry.message : entry.name)
+    const audio = alertAudio
+    if (alertSound && audio?.state === 'running') {
+      const tone = audio.createOscillator(), gain = audio.createGain()
+      tone.frequency.value = 780
+      gain.gain.setValueAtTime(0.13, audio.currentTime)
+      gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.35)
+      tone.connect(gain).connect(audio.destination)
+      tone.start()
+      tone.stop(audio.currentTime + 0.35)
+    }
+    if (alertNotifications && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      const options = { body: entry.message || marketLabel(entry.market), tag: entry.id }
+      void (async () => {
+        try {
+          const registration = await navigator.serviceWorker?.getRegistration()
+          if (registration) await registration.showNotification(entry.name, options)
+          else new Notification(entry.name, options)
+        } catch {}
+      })()
+    }
+  }
+  function observeAlerts(key: MarketKey, reading: { price: number; time: number } | MarketStats) {
+    if (!online) return
+    const liveTrade = 'time' in reading
+    const time = liveTrade ? reading.time : reading.updatedAt
+    const clock = Date.now()
+    if (time < clock - 120000 || time > clock + 15000) return
+    for (const rule of alerts) {
+      if (rule.market !== key) continue
+      const metric = alertMetric(rule.condition)
+      if (liveTrade !== (metric === 'price')) continue
+      const value = liveTrade ? reading.price : alertValue(metric, reading)
+      if (value === undefined) continue
+      const result = evaluateAlert(rule, alertMemory.get(rule.id), value, time, clock)
+      if (result.memory) alertMemory.set(rule.id, result.memory)
+      if (!result.triggered) continue
+      const entry: AlertEvent = {
+        id: crypto.randomUUID(), market: rule.market, condition: rule.condition,
+        name: rule.name || marketLabel(rule.market) + ' · ' + alertConditions[rule.condition],
+        message: rule.message, value, time,
+      }
+      alertHistory = [entry, ...alertHistory].slice(0, 500)
+      if (!rule.recurring)
+        alerts = alerts.map((item) => item.id === rule.id ? { ...item, enabled: false } : item)
+      persistAlertMemory()
+      deliverAlert(entry)
+    }
+  }
+  function saveAlert(rule: PriceAlert) {
+    alertMemory.delete(rule.id)
+    const exists = alerts.some((item) => item.id === rule.id)
+    alerts = exists ? alerts.map((item) => item.id === rule.id ? rule : item) : [rule, ...alerts]
+    persistAlertMemory()
+  }
+  function removeAlert(id: string) {
+    alerts = alerts.filter((item) => item.id !== id)
+    alertMemory.delete(id)
+    persistAlertMemory()
+  }
+  function openAlerts(key = market, level?: number) {
+    if (replay) return
+    alertMarket = key
+    alertLevel = level
+    void open('alerts')
+  }
+  $effect(() => {
+    const active = JSON.parse(alertSubscriptions) as string[]
+    const source = session
+    if (!source) return
+    void source.markets
+    const stops: (() => void)[] = []
+    for (const item of active) {
+      const [key, channel] = item.split('\n')
+      const inst = source.instrument(key)
+      if (!inst) {
+        const venue = parseMarketKey(key)?.exchange
+        if (venue && options.enabled[venue]) untrack(() => void source.hub.ensureMarket(key))
+      } else if (channel === 'trades') {
+        stops.push(untrack(() => source.hub.subscribeTrades(key, (trades) => {
+          for (const trade of [...trades].sort((a, b) => a.time - b.time))
+            observeAlerts(key, trade)
+        })))
+      } else {
+        stops.push(untrack(() => source.hub.subscribeStats(key, (stats) => observeAlerts(key, stats))))
+      }
+    }
+    return () => stops.forEach((stop) => stop())
+  })
+  $effect(() => {
+    const stats = session?.stats
+    const keys = JSON.parse(alertSubscriptions) as string[]
+    if (!stats) return
+    for (const item of keys) {
+      const [key, channel] = item.split('\n')
+      if (channel === 'stats' && stats[key])
+        untrack(() => observeAlerts(key, stats[key]))
+    }
+  })
+  $effect(() => {
+    save('alerts', alerts)
+    save('alertHistory', alertHistory)
+    save('alertSound', alertSound)
+    save('alertNotifications', alertNotifications)
+  })
   const discoveryRequests = new Set<ExchangeId>()
   function pickReplay() {
     replayOpen = true
@@ -398,7 +558,8 @@
     session?.select(market)
   })
   $effect(() => {
-    session?.track([...watch, ...desk.panes.map((p) => p.market)])
+    const alertKeys = (JSON.parse(alertSubscriptions) as string[]).map((item) => item.split('\n')[0])
+    session?.track([...watch, ...desk.panes.map((p) => p.market), ...alertKeys])
   })
   $effect(() => {
     document.title =
@@ -441,6 +602,9 @@
     })
     session = s
     const timer = setInterval(() => (now = Date.now()), 1000)
+    window.addEventListener('pagehide', persistAlertMemory)
+    const unlockAudio = () => { if (alertSound) configureAlertSound(true) }
+    window.addEventListener('pointerdown', unlockAudio, { once: true })
     const network = () => {
       const next = navigator.onLine !== false
       if (next && !online && session) session.reload()
@@ -475,6 +639,9 @@
     }
     return () => {
       clearTimeout(toastTimer)
+      window.removeEventListener('pagehide', persistAlertMemory)
+      window.removeEventListener('pointerdown', unlockAudio)
+      void alertAudio?.close().catch(() => {})
       s.close()
       clearInterval(timer)
       window.removeEventListener('online', network)
@@ -495,7 +662,8 @@
       appDialog ??= import('./ui/AppSettings.svelte')
     if (m === 'markets') marketDialog ??= import('./ui/MarketSearch.svelte')
     if (m === 'indicators') studyDialog ??= import('./ui/StudyMenu.svelte')
-    if (m === 'markets' || m === 'application') session?.ensureDiscovery()
+    if (m === 'alerts') alertDialog ??= import('./ui/AlertManager.svelte')
+    if (m === 'markets' || m === 'application' || m === 'alerts') session?.ensureDiscovery()
     modal = m
     await tick()
     if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
@@ -679,6 +847,10 @@
     if (k === 'replay') {
       if (replayOpen) exitReplay()
       else pickReplay()
+      return
+    }
+    if (k === 'alerts') {
+      openAlerts()
       return
     }
     if (k === 'immersive') immersive = !immersive
@@ -1094,6 +1266,8 @@
         <button type="button" class="ctrl replay-toggle" class:chosen={replayOpen}
           aria-label="Bar replay" aria-pressed={replayOpen} title="Historical bar replay"
           onclick={() => run('replay')}><Rewind size={16} /><span>Replay</span></button>
+        {#if !replay}<button type="button" class="ctrl" aria-label="Alert manager" title="Price alerts"
+          onclick={() => openAlerts()}><Bell size={16} /><span>Alerts</span></button>{/if}
         <div class="toolbar-history">
           <button
             class="icon-btn"
@@ -1207,6 +1381,8 @@
                 {@const inst = marketLookup.get(p.market)}
                 {@const target = parseMarketKey(p.market)?.exchange}
                 {@const paneStats = replay ? undefined : session.statsFor(p.market)}
+                {@const alertLevels = replay ? [] : alerts.filter((rule) =>
+                  rule.market === p.market && alertMetric(rule.condition) === 'price' && activeAlerts.has(rule.id))}
                 <section
                   class="chart-cell"
                   class:current-cell={index === desk.active}
@@ -1269,6 +1445,9 @@
                       {magnet}
                       previousClose={paneStats?.prevDayPrice}
                       {replay}
+                      {alertLevels}
+                      alertColor={options.accent}
+                      onpricealert={replay ? undefined : (level) => openAlerts(p.market, level)}
                       selectReplay={replayPicking ? (time) => startReplay(candleEnd(time, p.interval), p.id) : undefined}
                       rangeRequest={index === desk.active ? rangeRequest : null}
                       onbar={(v) => (bars[p.id] = v)}
@@ -1389,6 +1568,7 @@
           hub={session.hub}
           activeContext={stats}
           objects={() => open('objects')}
+          openAlerts={() => openAlerts()}
           trades={session.trades}
           {select}
           search={() => open('markets')}
@@ -1454,7 +1634,7 @@
       ></button>
       <div
         class="dialog"
-        class:wide-dialog={modal === 'settings' || modal === 'application'}
+        class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts'}
         bind:this={dialog}
         tabindex="-1"
         role="dialog"
@@ -1492,13 +1672,21 @@
                 palette: 'Command palette',
                 application: 'Application settings',
                 workspaces: 'Workspaces',
+                alerts: 'Alert manager',
               }[modal]}
             </h2>
             <button class="icon-btn" aria-label="Close" onclick={close}
               ><X size={18} /></button
             >
           </div>
-          {#if modal === 'settings'}<ChartSettings
+          {#if modal === 'alerts'}{#await alertDialog then module}{#if module}<module.default
+            rules={alerts} history={alertHistory} markets={session?.markets ?? []}
+            current={alertMarket} level={alertLevel}
+            sound={alertSound} notifications={alertNotifications} permission={notificationPermission}
+            saveRule={saveAlert} remove={removeAlert} toggle={(rule) => saveAlert({ ...rule, enabled: !rule.enabled, created: Date.now() })}
+            setSound={configureAlertSound} requestNotifications={configureAlertNotifications}
+          />{/if}{/await}
+          {:else if modal === 'settings'}<ChartSettings
               value={appearance}
               update={(v) => {
                 if (

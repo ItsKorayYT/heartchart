@@ -29,6 +29,7 @@
   import { drawingPrefix } from '../lib/desk'
   import { candleEnd, type ReplayCursor } from '../lib/replay'
   import { timeframeSource } from '../lib/timeframes'
+  import type { PriceAlert } from '../lib/alerts'
   import {
     Eye,
     EyeOff,
@@ -69,6 +70,9 @@
     viewport,
     replay,
     selectReplay,
+    alertLevels = [],
+    alertColor = '#af9aef',
+    onpricealert,
   }: {
     paneId?: string
     previousClose?: number
@@ -81,6 +85,9 @@
     viewport?: import('../lib/desk').Pane['viewport']
     replay?: ReplayCursor
     selectReplay?: (time: number) => void
+    alertLevels?: PriceAlert[]
+    alertColor?: string
+    onpricealert?: (level: number) => void
     changeStudy: (id: string, action: 'visibility' | 'remove') => void
     onstudy?: (id: string) => void
     market: MarketKey
@@ -311,6 +318,19 @@
         lock: true,
         points: [{ value: v }],
         styles: { line: { style: 'dashed', size: 1, color: '#b9a16d' } },
+      })
+  })
+  $effect(() => {
+    const c = chart
+    if (!c) return
+    const groupId = 'heartchart-price-alerts'
+    const color = alertColor
+    c.removeOverlay({ groupId })
+    for (const rule of alertLevels)
+      c.createOverlay({
+        id: 'alert-' + rule.id, groupId, name: 'horizontalStraightLine', lock: true,
+        points: [{ value: rule.threshold }],
+        styles: { line: { style: 'dashed', size: 1, color } },
       })
   })
   export function selectObject(id: string) {
@@ -694,6 +714,11 @@
           menu = null
         }}>Add horizontal line here</button
       >
+      {#if onpricealert}<button disabled={contextValue.value === undefined}
+        onclick={() => {
+          if (contextValue.value !== undefined) onpricealert?.(contextValue.value)
+          menu = null
+        }}>Create price alert here</button>{/if}
       {#each [['indicators', 'Manage indicators'], ['objects', 'Drawing objects'], ['clear', 'Clear drawings'], ['settings', 'Chart settings']] as [k, label]}<button
           onclick={() => {
             menu = null

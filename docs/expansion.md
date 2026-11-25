@@ -13,3 +13,11 @@ The chart and indicators receive only completed candles through the cursor. The 
 Open **All timeframes**, enter a positive whole number, and choose minutes, hours, days, or weeks. **Add** saves and opens the timeframe. Star any interval for quick access. Saved intervals and favorites carry across sessions and backups. Existing workspaces keep their selected timeframe.
 
 Heartchart uses native candles when a venue offers the selected interval. Otherwise, it uses the largest compatible native interval and aligns fixed buckets to the UTC epoch, with weekly buckets anchored on Monday. The first open, extrema, final close, and summed volume come from contiguous source candles. Missing source bars leave gaps. A current bucket can appear while it is still forming. Available depth depends on the source interval and venue retention, with up to 5,000 source candles per history request.
+
+## Price alerts
+
+Open the bell in the chart toolbar or watchlist. To prefill a price, open the chart's context menu at the desired level and choose **Create price alert here**. Enabled price thresholds appear as dashed lines. They stay separate from saved drawings.
+
+Price conditions use public trades. Absolute percentage change uses the venue's rolling 24-hour statistic when available. Funding levels are percentages per settlement interval, open interest is in base units, and volume is in the market's quote currency. Recurring alerts rearm when a reading crosses back out of the condition. Readings during a cooldown update the condition without producing a delayed notification.
+
+Heartchart must remain open and connected. Browser sound may require an interaction after reload. Desktop notifications require browser permission. Alert rules and the most recent 500 triggers are stored locally and included in backups. Delivery is muted during historical replay.

@@ -12,6 +12,7 @@
     Settings2,
     ArrowUp,
     ArrowDown,
+    Bell,
   } from '@lucide/svelte'
   import { depthRows } from '../lib/depth'
   function metricValue(row: MarketStats | undefined, key: string) {
@@ -62,6 +63,7 @@
     hub,
     activeContext,
     objects,
+    openAlerts,
     enabled,
   }: {
     lists: { id: string; name: string; symbols: MarketKey[] }[]
@@ -71,6 +73,7 @@
     hub: ExchangeHub
     activeContext?: MarketStats
     objects: () => void
+    openAlerts: () => void
     markets: Instrument[]
     stats: Record<MarketKey, MarketStats>
     market: MarketKey
@@ -373,6 +376,8 @@
         >Watchlist
       </h2>
       <div class="side-head-actions">
+        <button class="icon-btn small" title="Open alert manager" aria-label="Open alert manager"
+          onclick={openAlerts}><Bell size={15} /></button>
         <button
           class="icon-btn small"
           title="Watchlist options"

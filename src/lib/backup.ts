@@ -2,6 +2,7 @@ import { parseOptions, validateDesk, type SavedDesk } from './desk'
 import { isInterval } from './market'
 import { catalogue, parseAppearance, toolNames } from './studies'
 import type { SavedBars } from './storage'
+import { isAlertEvent, isPriceAlert } from './alerts'
 
 type Dictionary = Record<string, unknown>
 const record = (v: unknown): v is Dictionary =>
@@ -128,6 +129,10 @@ export function parseBackup(input: unknown) {
       Array.isArray(prefs.customTimeframes) && prefs.customTimeframes.every(isInterval),
       'custom timeframes',
     )
+  if ('alerts' in prefs)
+    requireField(Array.isArray(prefs.alerts) && prefs.alerts.every(isPriceAlert), 'price alerts')
+  if ('alertHistory' in prefs)
+    requireField(Array.isArray(prefs.alertHistory) && prefs.alertHistory.every(isAlertEvent), 'alert history')
   if ('keys' in prefs)
     requireField(
       record(prefs.keys) && Object.values(prefs.keys).every(text),
