@@ -159,6 +159,40 @@ it('keeps Hyperliquid enabled when every exchange is disabled', () => {
   hub.close()
 })
 
+it('shares one derived feed, updates partial OHLCV and disposes the last subscription', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance'] })
+  const binance = provider('binance')
+  const original = hub.providers.binance
+  hub.providers.binance = binance.provider
+  const release = vi.fn()
+  binance.feed.subscribeCandles.mockReturnValue(release)
+  const now = Math.floor(Date.now() / 120000) * 120000 + 1000
+  vi.spyOn(Date, 'now').mockReturnValue(now)
+  try {
+    await hub.discoverEnabled()
+    const key = binance.instruments[0].key
+    const first = vi.fn()
+    const second = vi.fn()
+    const stopFirst = hub.subscribeCandles(key, '2m', first)
+    const stopSecond = hub.subscribeCandles(key, '2m', second)
+    expect(binance.feed.subscribeCandles).toHaveBeenCalledTimes(1)
+    const [instrument, source, stream] = vi.mocked(binance.feed.subscribeCandles as ExchangeFeed['subscribeCandles']).mock.calls[0]
+    expect(instrument.key).toBe(key)
+    expect(source).toBe('1m')
+    const bar = { timestamp: now - 1000, open: 4, high: 6, low: 3, close: 5, volume: 5, trades: 3 }
+    stream(bar)
+    expect(first).toHaveBeenLastCalledWith(bar)
+    expect(second).toHaveBeenLastCalledWith(bar)
+    stopFirst()
+    expect(release).not.toHaveBeenCalled()
+    stopSecond()
+    expect(release).toHaveBeenCalledTimes(1)
+  } finally {
+    hub.providers.binance = original
+    hub.close()
+  }
+})
+
 it('isolates a failing venue from healthy venues', async () => {
   const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
   const broken = provider('binance')

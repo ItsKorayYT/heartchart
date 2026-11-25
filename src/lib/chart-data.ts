@@ -1,6 +1,6 @@
 import type { Chart, DataLoader, KLineData, Period } from 'klinecharts'
 import {
-  intervalMs,
+  durationMs,
   mergeCandles,
   validCandle,
   type Candle,
@@ -58,7 +58,7 @@ export class ChartFeed {
         )
           return
         const signal = this.request.signal,
-          step = intervalMs[this.interval],
+          step = durationMs(this.interval),
           key = this.key(),
           replay = this.replay
         const end =
@@ -217,7 +217,7 @@ export class ChartFeed {
     const replay = this.replay
     if (!replay) return
     const signal = this.request.signal
-    const current = Math.min(replay.through + intervalMs[this.interval] * 80, Date.now())
+    const current = Math.min(replay.through + durationMs(this.interval) * 80, Date.now())
     const next = () => replayCandles(this.replayAhead, this.interval, current, replay.through)[0]
     let bar = next()
     if (!bar && current > replay.through) {
@@ -226,7 +226,7 @@ export class ChartFeed {
         const page = await this.hub.candles(
           this.market,
           this.interval,
-          Math.max(0, replay.through - intervalMs[this.interval]),
+          Math.max(0, replay.through - durationMs(this.interval)),
           current,
           100,
           signal,
@@ -253,7 +253,7 @@ export class ChartFeed {
     const controller = new AbortController()
     this.replayRequest = controller
     const { signal } = controller
-    const step = intervalMs[this.interval]
+    const step = durationMs(this.interval)
     let rows = replayCandles(this.replayAhead, this.interval, target, after)
     if (!rows.length || candleEnd(rows.at(-1)!.timestamp, this.interval) < target) {
       try {

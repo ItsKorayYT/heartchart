@@ -17,7 +17,7 @@ import type {
 } from './types'
 import { ChannelSocket, combineStates } from '../stream'
 import { snapshotBook } from './book'
-import { intervalMs, marketName, type Candle, type Interval } from '../market'
+import { durationMs, marketName, type Candle, type Interval } from '../market'
 
 const SPOT = 'https://data-api.binance.vision'
 const FUTURES = 'https://fapi.binance.com'
@@ -397,7 +397,7 @@ export class BinanceProvider implements ExchangeProvider {
     return candleWindow({
       start: query.start,
       end: query.end,
-      step: intervalMs[query.interval],
+      step: durationMs(query.interval),
       pageSize,
       fetchPage: async (start, end, limit) => {
         const rows = await (spot ? this.spotHttp : this.futuresHttp).json<

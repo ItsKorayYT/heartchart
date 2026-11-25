@@ -22,7 +22,7 @@ import type {
 } from './types'
 import { ChannelSocket, combineStates } from '../stream'
 import { BybitBook, snapshotBook } from './book'
-import { intervalMs, marketName, type Candle, type Interval } from '../market'
+import { durationMs, marketName, type Candle, type Interval } from '../market'
 
 const REST = 'https://api.bybit.com'
 const SPOT_WS = 'wss://stream.bybit.com/v5/public/spot'
@@ -306,7 +306,7 @@ export class BybitProvider implements ExchangeProvider {
     return candleWindow({
       start: request.start,
       end: request.end,
-      step: intervalMs[request.interval],
+      step: durationMs(request.interval),
       pageSize: 1000,
       fetchPage: async (start, end, limit) => {
         const payload = await this.http.json<

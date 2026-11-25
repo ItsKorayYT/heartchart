@@ -22,7 +22,7 @@ import type {
 } from './types'
 import { ChannelSocket, combineStates } from '../stream'
 import { OkxBook, snapshotBook } from './book'
-import { intervalMs, marketName, type Candle, type Interval } from '../market'
+import { durationMs, marketName, type Candle, type Interval } from '../market'
 
 const REST = 'https://www.okx.com'
 const PUBLIC_WS = 'wss://ws.okx.com:443/ws/v5/public'
@@ -360,7 +360,7 @@ export class OkxProvider implements ExchangeProvider {
     const instrument = queryIn.instrument
     const native = okxInterval[queryIn.interval]
     if (!native) return { candles: [], hasMore: false, pageSize: 300 }
-    const step = intervalMs[queryIn.interval]
+    const step = durationMs(queryIn.interval)
     const swap = instrument.type === 'perp'
     const scale = swap ? instrument.contractSize : 1
     return candleWindow({

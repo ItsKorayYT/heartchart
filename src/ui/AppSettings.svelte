@@ -15,7 +15,8 @@
     RefreshCw,
     ExternalLink,
   } from '@lucide/svelte'
-  import { intervals, intervalMs, type Interval } from '../lib/market'
+  import { intervals, durationMs, type Interval } from '../lib/market'
+  import { timeframeSource } from '../lib/timeframes'
   import {
     keyChord,
     commandLabels,
@@ -43,6 +44,7 @@
     keys,
     updateKeys,
     markets,
+    customTimeframes,
     workspaces,
     openWorkspaces,
     status,
@@ -61,6 +63,7 @@
     keys: Partial<Record<Command, string>>
     updateKeys: (v: Partial<Record<Command, string>>) => void
     markets: Instrument[]
+    customTimeframes: Interval[]
     workspaces: SavedDesk[]
     openWorkspaces: () => void
     status: string
@@ -101,12 +104,12 @@
   }
   function pickMarket(key: string) {
     const instrument = markets.find((market) => market.key === key)
-    if (instrument && !instrument.timeframes.includes(options.interval)) {
-      const target = intervalMs[options.interval]
+    if (instrument && !timeframeSource(instrument, options.interval)) {
+      const target = durationMs(options.interval)
       const nearest = instrument.timeframes.reduce(
         (best, candidate) =>
-          Math.abs(intervalMs[candidate] - target) <
-          Math.abs(intervalMs[best] - target)
+          Math.abs(durationMs(candidate) - target) <
+          Math.abs(durationMs(best) - target)
             ? candidate
             : best,
         instrument.timeframes[0] ?? options.interval,
@@ -261,7 +264,7 @@
               'interval',
               e.currentTarget.value as GlobalOptions['interval'],
             )}
-          >{#each intervals as i}<option>{i}</option>{/each}</select
+          >{#each [...new Set<Interval>([...(markets.find((m) => m.key === options.market)?.timeframes ?? intervals), ...customTimeframes, options.interval])] as i}<option>{i}</option>{/each}</select
         ></label
       ><label class="setting-row"
         >New chart type<select

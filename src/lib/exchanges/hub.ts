@@ -15,7 +15,10 @@ import {
 import { hyperliquidIntervals } from './common'
 import { hyperliquidPerpKey, parseMarketKey } from './identity'
 import { read, save } from '../storage'
-import { intervals, type Interval, type Candle } from '../market'
+import { durationMs, isInterval, mergeCandles, type Interval, type Candle } from '../market'
+import { aggregateCandles, bucketStart, sourceHistoryLimit, timeframeSource } from '../timeframes'
+
+type CandleListener = (bar: Candle) => void
 
 export interface DiscoveryState {
   loading: boolean
@@ -72,6 +75,11 @@ export class ExchangeHub {
   private controllers = new Map<ExchangeId, AbortController>()
   private statControllers = new Map<ExchangeId, AbortController>()
   private lastRefresh = new Map<ExchangeId, number>()
+  private derivedFeeds = new Map<string, {
+    exchange: ExchangeId
+    listeners: Set<CandleListener>
+    stop: () => void
+  }>()
   private historyRequests = new Map<
     string,
     {
@@ -170,7 +178,7 @@ export class ExchangeHub {
             return (
               parsed?.exchange === id &&
               Array.isArray(row.timeframes) &&
-              row.timeframes.every((interval) => intervals.includes(interval))
+              row.timeframes.every(isInterval)
             )
           }),
         )
@@ -230,6 +238,8 @@ export class ExchangeHub {
       if (!next.has(id) && this.enabled.has(id)) {
         this.controllers.get(id)?.abort()
         this.statControllers.get(id)?.abort()
+        for (const feed of this.derivedFeeds.values())
+          if (feed.exchange === id) feed.stop()
         this.feeds.get(id)?.close()
         this.feeds.delete(id)
         this.states.set(id, 'Disabled')
@@ -409,8 +419,76 @@ export class ExchangeHub {
   ) {
     const instrument = this.byKey.get(key)
     if (!instrument) return () => {}
+    const source = timeframeSource(instrument, interval)
+    if (!source) return () => {}
+    if (source !== interval)
+      return this.subscribeDerived(instrument, interval, source, cb)
     const feed = this.feed(instrument.exchange)
     return feed?.subscribeCandles(instrument, interval, cb) ?? (() => {})
+  }
+
+  private subscribeDerived(instrument: Instrument, frame: Interval, source: Interval, cb: CandleListener) {
+    const id = JSON.stringify([instrument.key, frame])
+    let entry = this.derivedFeeds.get(id)
+    if (!entry) {
+      const controller = new AbortController()
+      const listeners = new Set<CandleListener>()
+      let start = bucketStart(Date.now(), frame)
+      let rows: Candle[] = []
+      const publish = () => {
+        const bar = aggregateCandles(rows, frame, source).at(-1)
+        if (bar) for (const listener of listeners) listener(bar)
+      }
+      const unsubscribe = this.subscribeCandles(instrument.key, source, (bar) => {
+        const bucket = bucketStart(bar.timestamp, frame)
+        if (bucket < start || controller.signal.aborted) return
+        if (bucket > start) {
+          start = bucket
+          rows = []
+        }
+        rows = mergeCandles(rows, [bar])
+        publish()
+      })
+      entry = {
+        exchange: instrument.exchange,
+        listeners,
+        stop: () => {
+          controller.abort()
+          unsubscribe()
+          listeners.clear()
+          this.derivedFeeds.delete(id)
+        },
+      }
+      this.derivedFeeds.set(id, entry)
+      const seedStart = start
+      const now = Date.now()
+      if (now - seedStart < durationMs(source) * sourceHistoryLimit)
+        void this.candles(instrument.key, source, seedStart, now, sourceHistoryLimit, controller.signal)
+          .then((page) => {
+            if (controller.signal.aborted || start !== seedStart) return
+            rows = mergeCandles(page.candles, rows)
+            publish()
+          })
+          .catch(() => {})
+    }
+    const active = entry
+    active.listeners.add(cb)
+    return () => {
+      if (active.listeners.delete(cb) && !active.listeners.size) active.stop()
+    }
+  }
+
+  private async derivedHistory(instrument: Instrument, frame: Interval, source: Interval,
+    start: number, end: number, limit: number, signal: AbortSignal): Promise<CandlePage> {
+    const width = durationMs(frame), step = durationMs(source)
+    const sourceStart = Math.max(0, bucketStart(Math.max(start, end - width * limit), frame),
+      end - step * sourceHistoryLimit + 1)
+    const page = await this.candles(instrument.key, source, sourceStart, end, sourceHistoryLimit, signal)
+    const now = Date.now()
+    const candles = aggregateCandles(page.candles, frame, source, Math.min(now, end))
+      .filter((bar) => end >= now - step || bar.timestamp + width <= end)
+      .slice(-limit)
+    return { ...page, candles, pageSize: Math.floor(page.pageSize * step / width) }
   }
 
   async candles(
@@ -423,15 +501,16 @@ export class ExchangeHub {
   ) {
     const instrument = this.byKey.get(key)
     if (!instrument) return { candles: [], hasMore: false, pageSize: 0 }
+    const source = timeframeSource(instrument, interval)
+    if (!source) return { candles: [], hasMore: false, pageSize: 0 }
     signal.throwIfAborted()
     const id = JSON.stringify([key, interval, start, end, limit])
     let request = this.historyRequests.get(id)
     if (!request) {
       const controller = new AbortController()
-      const result = this.providers[instrument.exchange].candles(
-        { instrument, interval, start, end, limit },
-        controller.signal,
-      )
+      const result = source === interval
+        ? this.providers[instrument.exchange].candles({ instrument, interval, start, end, limit }, controller.signal)
+        : this.derivedHistory(instrument, interval, source, start, end, limit, controller.signal)
       request = { controller, consumers: 0, result }
       this.historyRequests.set(id, request)
     }
@@ -491,6 +570,7 @@ export class ExchangeHub {
 
   close() {
     this.closed = true
+    for (const feed of this.derivedFeeds.values()) feed.stop()
     for (const request of this.historyRequests.values())
       request.controller.abort()
     this.historyRequests.clear()

@@ -1,5 +1,5 @@
 import { parseOptions, validateDesk, type SavedDesk } from './desk'
-import { intervals } from './market'
+import { isInterval } from './market'
 import { catalogue, parseAppearance, toolNames } from './studies'
 import type { SavedBars } from './storage'
 
@@ -98,7 +98,7 @@ export function parseBackup(input: unknown) {
     const options = parseOptions(o)
     requireField(
       !!options.market &&
-        intervals.some((i) => i === options.interval) &&
+        isInterval(options.interval) &&
         ['line', 'area', 'candles'].some((m) => m === options.mode) &&
         ['light', 'dark'].some((t) => t === options.theme) &&
         typeof options.startup === 'string' &&
@@ -120,8 +120,13 @@ export function parseBackup(input: unknown) {
     if (key in prefs) requireField(text(prefs[key]), key)
   if ('interval' in prefs)
     requireField(
-      intervals.some((i) => i === prefs.interval),
+      isInterval(prefs.interval),
       'timeframe',
+    )
+  if ('customTimeframes' in prefs)
+    requireField(
+      Array.isArray(prefs.customTimeframes) && prefs.customTimeframes.every(isInterval),
+      'custom timeframes',
     )
   if ('keys' in prefs)
     requireField(

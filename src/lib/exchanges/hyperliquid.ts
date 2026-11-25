@@ -16,7 +16,7 @@ import type {
 } from './types'
 import { ChannelSocket } from '../stream'
 import { snapshotBook } from './book'
-import { intervalMs, marketName, type Candle, type Interval } from '../market'
+import { durationMs, marketName, type Candle, type Interval } from '../market'
 
 const INFO = 'https://api.hyperliquid.xyz/info'
 const WS = 'wss://api.hyperliquid.xyz/ws'
@@ -239,7 +239,7 @@ export class HyperliquidProvider implements ExchangeProvider {
   async candles(query: CandleQuery, signal: AbortSignal): Promise<CandlePage> {
     const instrument = query.instrument
     const coin = instrument.apiSymbol ?? instrument.symbol
-    const stepMs = intervalMs[query.interval]
+    const stepMs = durationMs(query.interval)
     const pageSize = this.capabilities.pageSize
     return candleWindow({
       start: query.start,

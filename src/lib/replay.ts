@@ -1,4 +1,4 @@
-import { intervalMs, type Candle, type Interval } from './market'
+import { durationMs, type Candle, type Interval } from './market'
 
 /** UTC instant through which candles have completed. */
 export interface ReplayCursor {
@@ -8,10 +8,10 @@ export interface ReplayCursor {
 }
 
 export function candleEnd(timestamp: number, interval: Interval) {
-  const date = new Date(timestamp)
-  return interval === '1M'
-    ? Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)
-    : timestamp + intervalMs[interval]
+  if (interval !== '1M') return timestamp + durationMs(interval)
+  const date = new Date(timestamp + 86400000)
+  const year = date.getUTCFullYear(), month = date.getUTCMonth()
+  return timestamp + Date.UTC(year, month + 1, 1) - Date.UTC(year, month, 1)
 }
 
 export function replayCandles(

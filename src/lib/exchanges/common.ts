@@ -1,5 +1,4 @@
 import {
-  intervalMs,
   mergeCandles,
   validCandle,
   intervals,
@@ -10,12 +9,12 @@ import type { CandlePage } from './types'
 
 /** Every canonical timeframe, in menu order. */
 export const allIntervals: Interval[] = [...intervals]
-export const binanceIntervals: Interval[] = [...intervals]
+export const binanceIntervals: Interval[] = [...intervals, '6h']
 export const hyperliquidIntervals: Interval[] = [...intervals]
-export const bybitIntervals: Interval[] = intervals.filter(
+export const bybitIntervals: Interval[] = [...intervals.filter(
   (i) => i !== '8h' && i !== '3d',
-)
-export const okxIntervals: Interval[] = intervals.filter((i) => i !== '8h')
+), '6h']
+export const okxIntervals: Interval[] = [...intervals.filter((i) => i !== '8h'), '6h', '2d']
 
 export const bybitInterval: Partial<Record<Interval, string>> = {
   '1m': '1',
@@ -26,6 +25,7 @@ export const bybitInterval: Partial<Record<Interval, string>> = {
   '1h': '60',
   '2h': '120',
   '4h': '240',
+  '6h': '360',
   '12h': '720',
   '1d': 'D',
   '1w': 'W',
@@ -41,8 +41,10 @@ export const okxInterval: Partial<Record<Interval, string>> = {
   '1h': '1H',
   '2h': '2H',
   '4h': '4H',
+  '6h': '6H',
   '12h': '12H',
   '1d': '1D',
+  '2d': '2D',
   '3d': '3D',
   '1w': '1W',
   '1M': '1M',

@@ -16,8 +16,22 @@ export const intervalMs = {
   '1w': 604800000,
   '1M': 2678400000,
 } as const
-export type Interval = keyof typeof intervalMs
-export const intervals = Object.keys(intervalMs) as Interval[]
+export type NativeInterval = keyof typeof intervalMs
+export type Interval = `${number}${'m' | 'h' | 'd' | 'w'}` | '1M'
+export const intervals = Object.keys(intervalMs) as NativeInterval[]
+const timeframeUnits = { m: 60000, h: 3600000, d: 86400000, w: 604800000 } as const
+export type TimeframeUnit = keyof typeof timeframeUnits
+
+export function isInterval(value: unknown): value is Interval {
+  if (value === '1M') return true
+  if (typeof value !== 'string' || !/^[1-9]\d*[mhdw]$/.test(value)) return false
+  return Number.isSafeInteger(durationMs(value as Interval)) && durationMs(value as Interval) <= 8.64e15
+}
+
+export function durationMs(interval: Interval) {
+  if (interval === '1M') return intervalMs['1M']
+  return parseInt(interval, 10) * timeframeUnits[interval.slice(-1) as TimeframeUnit]
+}
 
 export interface Candle {
   timestamp: number

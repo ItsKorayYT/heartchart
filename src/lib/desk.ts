@@ -8,7 +8,7 @@ import {
   type Study,
   type Mode,
 } from './studies'
-import { intervals, type Interval } from './market'
+import { isInterval, type Interval } from './market'
 import {
   migrateMarketKey,
   migrateDrawingKey,
@@ -137,8 +137,8 @@ export function parseOptions(value: unknown): GlobalOptions {
       .filter((k) => Array.isArray(input.pins) && input.pins.includes(k))
       .slice(0, 3),
     market,
-    interval: intervals.includes(input.interval as Interval)
-      ? (input.interval as Interval)
+    interval: isInterval(input.interval)
+      ? input.interval
       : globalDefaults.interval,
     mode: ['line', 'area', 'candles'].includes(input.mode as string)
       ? (input.mode as Mode)
@@ -230,7 +230,7 @@ export function validateDesk(input: unknown): Desk {
     if (
       ids.has(p.id) ||
       !market ||
-      !intervals.includes(p.interval) ||
+      !isInterval(p.interval) ||
       !Array.isArray(p.studies) ||
       p.studies.some(
         (s) =>

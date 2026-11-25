@@ -56,10 +56,13 @@
     percent,
     compact,
     priceDecimals,
-    intervalMs,
+    durationMs,
+    isInterval,
     type Candle,
     type Interval,
+    type TimeframeUnit,
   } from './lib/market'
+  import { readTimeframes, timeframeSource } from './lib/timeframes'
   import { defaults, type Study, type Appearance } from './lib/studies'
   import { read, save } from './lib/storage'
   import { exportCharts, type Capture } from './lib/export-chart'
@@ -172,7 +175,11 @@
   let keys = $state<Partial<Record<Command, string>>>(
       read('keys', defaultKeys),
     ),
-    quick = $state<Interval[]>(read('quick', ['15m', '1h', '4h', '1d']))
+    quick = $state<Interval[]>(readTimeframes(read('quick', ['15m', '1h', '4h', '1d'])))
+  let customTimeframes = $state(readTimeframes(read<unknown>('customTimeframes', []))),
+    timeframeAmount = $state<number | undefined>(),
+    timeframeUnit = $state<TimeframeUnit>('m'),
+    timeframeMessage = $state('')
   let studyId = $state(''),
     appGroup = $state('Appearance'),
     toast = $state(''),
@@ -240,7 +247,11 @@
       : priceDecimals(instrument, lastPrice ?? bar?.close),
   )
   const size = $derived(instrument?.sizePrecision ?? 5)
-  const timeframes = $derived(instrument?.timeframes ?? intervals)
+  const timeframes = $derived(
+    [...new Set<Interval>([...(instrument?.timeframes ?? intervals), ...customTimeframes, interval])]
+      .filter((frame) => !instrument || timeframeSource(instrument, frame))
+      .sort((a, b) => durationMs(a) - durationMs(b)),
+  )
   const quickTimeframes = $derived(quick.filter((i) => timeframes.includes(i)))
   const showFunding = $derived(
     instrument?.type === 'perp' && stats?.fundingRate !== undefined,
@@ -275,11 +286,11 @@
 
   function nearestInterval(current: Interval, supported: Interval[]): Interval {
     if (supported.includes(current)) return current
-    const target = intervalMs[current]
+    const target = durationMs(current)
     return supported.reduce(
       (best, candidate) =>
-        Math.abs(intervalMs[candidate] - target) <
-        Math.abs(intervalMs[best] - target)
+        Math.abs(durationMs(candidate) - target) <
+        Math.abs(durationMs(best) - target)
           ? candidate
           : best,
       supported[0] ?? current,
@@ -370,6 +381,7 @@
     save('savedId', savedId)
     save('keys', keys)
     save('quick', quick)
+    save('customTimeframes', customTimeframes)
     save('magnet', magnet)
     save('lists', lists)
     save('listId', listId)
@@ -412,7 +424,7 @@
         }
         continue
       }
-      if (!instrument.timeframes.includes(p.interval)) {
+      if (!timeframeSource(instrument, p.interval)) {
         p.interval = nearestInterval(p.interval, instrument.timeframes)
         selectedRange = ''
         rangeRequest = null
@@ -501,7 +513,7 @@
     for (const p of desk.panes)
       if (p.id === pane.id || desk.linkMarket) {
         p.market = key
-        if (target && !target.timeframes.includes(p.interval))
+        if (target && !timeframeSource(target, p.interval))
           p.interval = nearestInterval(p.interval, target.timeframes)
       }
     if (!target) {
@@ -524,6 +536,23 @@
     selectedRange = ''
     rangeRequest = null
     pop = null
+  }
+  function addTimeframe(event: SubmitEvent) {
+    event.preventDefault()
+    const frame = String(timeframeAmount) + timeframeUnit
+    if (!isInterval(frame)) {
+      timeframeMessage = 'Enter a positive whole number.'
+      return
+    }
+    if (instrument && !timeframeSource(instrument, frame)) {
+      timeframeMessage = 'This market has no compatible source candles.'
+      return
+    }
+    if (!customTimeframes.includes(frame) && !instrument?.timeframes.includes(frame))
+      customTimeframes = [...customTimeframes, frame]
+    timeframeAmount = undefined
+    timeframeMessage = ''
+    pickInterval(frame)
   }
   function range(r: (typeof ranges)[number]) {
     pickInterval(
@@ -565,7 +594,7 @@
       candidates.find((m) => m.exchange === id)
     if (preferred) {
       options.market = preferred.key
-      if (!preferred.timeframes.includes(options.interval))
+      if (!timeframeSource(preferred, options.interval))
         options.interval = nearestInterval(
           options.interval,
           preferred.timeframes,
@@ -998,12 +1027,30 @@
                       onclick={() =>
                         (quick = quick.includes(i)
                           ? quick.filter((q) => q !== i)
-                          : timeframes.filter(
-                              (q) => q === i || quick.includes(q),
-                            ))}><Star size={11} /></button
+                          : [...quick, i].sort((a, b) => durationMs(a) - durationMs(b)))}><Star size={11} /></button
                     >
                   </div>{/each}
               </div>
+              <form class="timeframe-editor" onsubmit={addTimeframe}>
+                <label for="timeframe-amount">Custom timeframe</label>
+                <input id="timeframe-amount" type="number" min="1" step="1" required bind:value={timeframeAmount} />
+                <select aria-label="Custom timeframe unit" bind:value={timeframeUnit}>
+                  <option value="m">Minutes</option><option value="h">Hours</option>
+                  <option value="d">Days</option><option value="w">Weeks</option>
+                </select>
+                <button type="submit">Add</button>
+                {#if timeframeMessage}<small role="status">{timeframeMessage}</small>{/if}
+              </form>
+              {#if customTimeframes.length}<details class="timeframe-library">
+                <summary>Saved custom timeframes</summary>
+                {#each customTimeframes as frame}
+                  <span>{frame}<button type="button" aria-label={'Remove custom timeframe ' + frame}
+                    onclick={() => {
+                      customTimeframes = customTimeframes.filter((item) => item !== frame)
+                      quick = quick.filter((item) => item !== frame)
+                    }}><X size={12} /></button></span>
+                {/each}
+              </details>{/if}
             </div>{/if}
         </div>
         <div class="vr"></div>
@@ -1470,6 +1517,7 @@
                   {keys}
                   updateKeys={(v) => (keys = v)}
                   markets={session?.markets ?? []}
+                  {customTimeframes}
                   workspaces={named}
                   openWorkspaces={() => open('workspaces')}
                   status={feedLabel}
@@ -1572,3 +1620,13 @@
     </div>
   {/if}
 </main>
+
+<style>
+  .timeframe-editor { display: grid; grid-template-columns: minmax(45px, 1fr) minmax(65px, 1.2fr) auto; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--edge); }
+  .timeframe-editor label, .timeframe-editor small { grid-column: 1 / -1; }
+  .timeframe-editor input, .timeframe-editor select { min-width: 0; background: var(--panel); color: inherit; border: 1px solid var(--edge); border-radius: 4px; padding-inline: 4px; }
+  .timeframe-library { margin-top: 6px; max-height: 108px; overflow: auto; }
+  .timeframe-library summary { cursor: pointer; }
+  .timeframe-library span { display: inline-flex; align-items: center; gap: 3px; margin-inline-end: 5px; }
+  .timeframe-library button { padding: 2px; }
+</style>

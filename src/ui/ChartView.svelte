@@ -10,7 +10,6 @@
   } from 'klinecharts'
   import { CircleDot, RotateCcw, Crosshair as CrossIcon } from '@lucide/svelte'
   import { ChartFeed, type HistoryState } from '../lib/chart-data'
-  import type { ReplayCursor } from '../lib/replay'
   import { chartStyles, registerTools, syncStudies } from '../lib/chart-tools'
   import {
     toolNames,
@@ -28,7 +27,8 @@
     type DrawingState,
   } from '../lib/drawings'
   import { drawingPrefix } from '../lib/desk'
-  import { intervalMs } from '../lib/market'
+  import { candleEnd, type ReplayCursor } from '../lib/replay'
+  import { timeframeSource } from '../lib/timeframes'
   import {
     Eye,
     EyeOff,
@@ -101,6 +101,7 @@
   } = $props()
   const spacing = $derived(appearance.candleSpacing),
     rightPadding = $derived(appearance.rightSpacing)
+  const sourceFrame = $derived(timeframeSource(instrument, interval))
   let restoreViewport = untrack(() => viewport)
   let host: HTMLDivElement
   let chart = $state.raw<Chart>(),
@@ -494,14 +495,7 @@
     if (time !== undefined) selectReplay?.(time)
   }
   function countdown(t: number, i: Interval, now: number) {
-    const end =
-      i === '1M'
-        ? Date.UTC(
-            new Date(t).getUTCFullYear(),
-            new Date(t).getUTCMonth() + 1,
-            1,
-          )
-        : t + intervalMs[i]
+    const end = candleEnd(t, i)
     const n = Math.max(0, Math.ceil((end - now) / 1000))
     return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
       .map((v) => String(v).padStart(2, '0'))
@@ -567,6 +561,7 @@
       >{exchangeLabel}<em class="market-type"
         >{instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
       >
+      {#if sourceFrame && sourceFrame !== interval}<small title="Missing source bars leave chart gaps">From {sourceFrame}</small>{/if}
       <b class:streaming={online && !replay}></b>{#if replay}<small>Historical replay</small
         >{:else if !online}<small>Feed paused</small
         >{/if}
