@@ -10,6 +10,7 @@ import { cached, remember } from './storage'
 import type { ExchangeHub } from './exchanges/hub'
 import type { MarketKey } from './exchanges/types'
 import { candleEnd, replayCandles, type ReplayCursor } from './replay'
+import { isSyntheticKey } from './exchanges/identity'
 export type HistoryState = {
   kind: 'loading' | 'ready' | 'cached' | 'empty' | 'error'
   detail?: string
@@ -293,7 +294,7 @@ export class ChartFeed {
       if (
         this.last &&
         bar.timestamp > this.last.timestamp &&
-        validCandle(this.last)
+        (isSyntheticKey(this.market) || validCandle(this.last))
       )
         void remember(this.key(), [this.last])
       this.last = bar

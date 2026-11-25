@@ -12,7 +12,7 @@ import {
   type MarketStats,
   type Trade,
 } from './exchanges/types'
-import { parseMarketKey } from './exchanges/identity'
+import { isSyntheticKey, parseMarketKey } from './exchanges/identity'
 
 export interface SessionOptions {
   market: MarketKey
@@ -166,6 +166,11 @@ export class MarketSession {
     this.nextContext = undefined
     this.trades = []
     this.nextTrades = []
+    if (isSyntheticKey(key)) {
+      this.pendingKey = ''
+      void this.hub.ensureMarket(key)
+      return
+    }
     const instrument = this.hub.instrument(key)
     if (!instrument) {
       this.pendingKey = key

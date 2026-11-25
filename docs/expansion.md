@@ -27,3 +27,11 @@ Heartchart must remain open and connected. Browser sound may require an interact
 Open **Screener** from the workspace navigation. Filter across exchanges, market types, quote currencies, and watchlists, or start from a built-in screen. The **Columns** and **Saved screens** menus keep local preferences. Selecting a market opens it in the active chart. Use the watchlist column to add it to the selected list.
 
 The screener uses venue snapshots already retrieved for discovery and refresh. Loading a row's 24-hour chart requests that market's hourly history on demand. The 24-hour range is the high minus the low as a percentage of their midpoint. It is a range-based volatility measure. Spread is measured in basis points of the midpoint. Funding displays the venue's raw rate and sorts or filters by its linearly scaled 8-hour equivalent. Price, volume, and open-interest amounts are grouped by quote currency when all quotes are shown.
+
+## Synthetic instruments
+
+Use **Synthetic instruments** beside market search or in the command palette. Pick two markets and an operation. Saved instruments can be opened in any pane and included in named workspaces. A definition used by a workspace is protected from removal.
+
+Synthetic charts are lines of matched candle closes. Missing timestamps produce gaps. Cross-venue charts use aligned source intervals, and an incompatible calendar timeframe may be unavailable. Live changes use the two most recent observations for the same bar timestamp. The resulting value has no exact intrabar OHLC or synthetic trading volume, and exports contain only time and value. Different quotes are used as received without currency conversion.
+
+Percentage spread is `100 × (A/B − 1)`. Relative performance is `100 × ((A/B)/(A₀/B₀) − 1)`. The earliest matching closed hourly observation in the seven days before creation sets that instrument's baseline. The series starts at that baseline.

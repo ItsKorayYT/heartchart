@@ -36,6 +36,7 @@
     Rewind,
     Bell,
     ScanSearch,
+    Combine,
     Search,
     Settings2,
     SlidersHorizontal,
@@ -65,6 +66,7 @@
     type TimeframeUnit,
   } from './lib/market'
   import { readTimeframes, timeframeSource } from './lib/timeframes'
+  import { isSyntheticDefinition, type SyntheticDefinition } from './lib/synthetics'
   import {
     alertConditions, alertList, alertMetric, alertValue, evaluateAlert, isAlertActive,
     isAlertEvent, isPriceAlert, type AlertEvent, type AlertMemory, type PriceAlert,
@@ -114,6 +116,7 @@
     exchangeLabel,
     marketLabel,
     parseMarketKey,
+    isSyntheticKey,
   } from './lib/exchanges/identity'
   import { migrateDrawingStorage } from './lib/storage'
   type Modal =
@@ -130,6 +133,7 @@
     | 'clear'
     | 'alerts'
     | 'screener'
+    | 'synthetics'
     | null
   let options = $state<GlobalOptions>(
       parseOptions(read('options', globalDefaults)),
@@ -137,6 +141,8 @@
     named = $state<SavedDesk[]>(read('named', [])),
     savedId = $state(read('savedId', ''))
   const launch = untrack(() => named.find((w) => w.id === options.startup))
+  const savedSynthetics = read<unknown>('syntheticInstruments', [])
+  let synthetics = $state.raw(Array.isArray(savedSynthetics) ? savedSynthetics.filter(isSyntheticDefinition) : [])
   function initial() {
     try {
       return launch
@@ -157,9 +163,14 @@
   let recent = $state(read<MarketKey[]>('recentMarkets', []))
   let loadRevision = $state(0)
   let session = $state.raw<MarketSession>(),
-    marketLookup = $derived(
-      new Map((session?.markets ?? []).map((row) => [row.key, row])),
-    ),
+    marketLookup = $derived.by(() => {
+      const map = new Map((session?.markets ?? []).map((row) => [row.key, row]))
+      for (const definition of synthetics) {
+        const row = session?.instrument(definition.key)
+        if (row) map.set(row.key, row)
+      }
+      return map
+    }),
     instrument = $derived(marketLookup.get(market)),
     exchange = $derived(
       instrument?.exchange ?? parseMarketKey(market)?.exchange,
@@ -204,6 +215,11 @@
     alertMarket = $state('')
   let alertDialog = $state.raw<Promise<typeof import('./ui/AlertManager.svelte')>>()
   let screenerDialog = $state.raw<Promise<typeof import('./ui/Screener.svelte')>>()
+  let syntheticDialog = $state.raw<Promise<typeof import('./ui/SyntheticEditor.svelte')>>()
+  const workspaceMarkets = $derived(new Set([
+    ...desk.panes.map((p) => p.market),
+    ...named.flatMap((workspace) => workspace.desk.panes.map((p) => p.market)),
+  ]))
   let alertAudio: AudioContext | undefined
   const alertMemory = new Map<string, AlertMemory>(Object.entries(read<Record<string, AlertMemory> | null>('alertMemory', {}) ?? {})
     .filter(([, memory]) => memory && Number.isFinite(memory.time) && Number.isFinite(memory.value)))
@@ -301,6 +317,8 @@
       ? 'Offline'
       : connected
         ? 'Live feed'
+        : instrument?.synthetic
+          ? 'Synthetic data'
         : session?.state === 'Idle' || !session
           ? 'Connecting'
           : session.state,
@@ -471,6 +489,7 @@
     save('alertNotifications', alertNotifications)
   })
   const discoveryRequests = new Set<ExchangeId>()
+  const discoveryRequestsForSynthetic = new Set<MarketKey>()
   function pickReplay() {
     replayOpen = true
     replayPicking = !replayPicking
@@ -545,6 +564,7 @@
     save('keys', keys)
     save('quick', quick)
     save('customTimeframes', customTimeframes)
+    save('syntheticInstruments', synthetics)
     save('magnet', magnet)
     save('lists', lists)
     save('listId', listId)
@@ -577,6 +597,10 @@
     for (const p of desk.panes) {
       const instrument = session.instrument(p.market)
       if (!instrument) {
+        if (isSyntheticKey(p.market) && !discoveryRequestsForSynthetic.has(p.market)) {
+          discoveryRequestsForSynthetic.add(p.market)
+          void session.hub.ensureMarket(p.market)
+        }
         const target = parseMarketKey(p.market)?.exchange
         if (
           target &&
@@ -603,6 +627,7 @@
       enabled: options.enabled,
       batch: options.batch,
     })
+    s.hub.configureSynthetics(synthetics)
     session = s
     const timer = setInterval(() => (now = Date.now()), 1000)
     window.addEventListener('pagehide', persistAlertMemory)
@@ -667,7 +692,8 @@
     if (m === 'indicators') studyDialog ??= import('./ui/StudyMenu.svelte')
     if (m === 'alerts') alertDialog ??= import('./ui/AlertManager.svelte')
     if (m === 'screener') screenerDialog ??= import('./ui/Screener.svelte')
-    if (m === 'markets' || m === 'application' || m === 'alerts' || m === 'screener') session?.ensureDiscovery()
+    if (m === 'synthetics') syntheticDialog ??= import('./ui/SyntheticEditor.svelte')
+    if (m === 'markets' || m === 'application' || m === 'alerts' || m === 'screener' || m === 'synthetics') session?.ensureDiscovery()
     modal = m
     await tick()
     if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
@@ -691,6 +717,7 @@
     if (!target) {
       const ex = parseMarketKey(key)?.exchange
       if (ex) session?.ensureDiscovery(ex)
+      else if (isSyntheticKey(key)) void session?.hub.ensureMarket(key)
     }
     mobileWatch = false
     close()
@@ -704,6 +731,16 @@
   function addToWatchlist(key: MarketKey, id: string) {
     const list = lists.find((item) => item.id === id)
     if (list && !list.symbols.includes(key)) list.symbols = [...list.symbols, key]
+  }
+  function createSynthetic(definition: SyntheticDefinition) {
+    synthetics = [...synthetics, definition]
+    session?.hub.configureSynthetics(synthetics)
+    select(definition.key)
+  }
+  function removeSynthetic(key: MarketKey) {
+    if (workspaceMarkets.has(key)) return
+    synthetics = synthetics.filter((definition) => definition.key !== key)
+    session?.hub.configureSynthetics(synthetics)
   }
   function pickInterval(i: Interval) {
     if (!timeframes.includes(i)) return
@@ -863,6 +900,10 @@
     }
     if (k === 'screener') {
       if (!replay) void open('screener')
+      return
+    }
+    if (k === 'synthetics') {
+      if (!replay) void open('synthetics')
       return
     }
     if (k === 'immersive') immersive = !immersive
@@ -1078,7 +1119,7 @@
         ><span class="pair"
           ><b class="pair-symbol"
             >{instrument?.display ?? marketLabel(market)}</b
-          ><em>{instrument?.type === 'spot' ? 'SPOT' : 'PERP'}</em></span
+          ><em>{instrument?.synthetic ? 'SYNTHETIC' : instrument?.type === 'spot' ? 'SPOT' : 'PERP'}</em></span
         ><small
           >{instrument?.name ?? marketLabel(market)} · {exchangeLabel(
             exchange,
@@ -1095,13 +1136,13 @@
             : 'Last price'}</span
       ><strong>{price(lastPrice, places)}</strong>
     </div>
-    <DayTrend
+    {#if !instrument?.synthetic}<DayTrend
       {market}
       {instrument}
       latest={bar?.close}
       live={connected}
       load={loadCandles}
-    />
+    />{/if}
     <div class="metric daily" hidden={!appearance.stats || !stats}>
       <span class="meta">24h change</span><strong
         class="delta"
@@ -1179,6 +1220,8 @@
                 : [...l.symbols, market]
             }}><Star size={13} /></button
           >
+          {#if !replay}<button type="button" aria-label="Synthetic instruments" title="Create a ratio or spread chart"
+            onclick={() => open('synthetics')}><Combine size={15} /></button>{/if}
         </div>
         <div class="vr"></div>
         <div class="interval-group pop-host">
@@ -1244,13 +1287,15 @@
           <button
             class="ctrl"
             aria-label="Chart type"
+            disabled={!!instrument?.synthetic}
+            title={instrument?.synthetic ? 'Synthetic instruments use matched close prices' : undefined}
             onclick={() => (pop = pop === 'mode' ? null : 'mode')}
-            >{#if appearance.mode === 'candles'}<ChartCandlestick
+            >{#if instrument?.synthetic}<ChartLine size={16} />{:else if appearance.mode === 'candles'}<ChartCandlestick
                 size={16}
               />{:else if appearance.mode === 'line'}<ChartLine
                 size={16}
               />{:else}<ChartArea size={16} />{/if}<span class="type-text"
-              >{modeItems.find((m) => m[0] === appearance.mode)?.[1]}</span
+              >{instrument?.synthetic ? 'Line' : modeItems.find((m) => m[0] === appearance.mode)?.[1]}</span
             ><ChevronDown size={12} /></button
           >
           {#if pop === 'mode'}<div class="pop mode-pop">
@@ -1280,7 +1325,7 @@
         <button type="button" class="ctrl replay-toggle" class:chosen={replayOpen}
           aria-label="Bar replay" aria-pressed={replayOpen} title="Historical bar replay"
           onclick={() => run('replay')}><Rewind size={16} /><span>Replay</span></button>
-        {#if !replay}<button type="button" class="ctrl" aria-label="Alert manager" title="Price alerts"
+        {#if !replay}<button type="button" class="ctrl alert-toggle" aria-label="Alert manager" title="Price alerts"
           onclick={() => openAlerts()}><Bell size={16} /><span>Alerts</span></button>{/if}
         <div class="toolbar-history">
           <button
@@ -1324,6 +1369,7 @@
                     class="mobile-pin"
                     onclick={() => run(k)}>★ {commandLabels[k]}</button
                   >{/each}
+                {#if !replay}<button onclick={() => run('synthetics')}>Synthetic instruments</button>{/if}
                 {#each [['markets', 'Search markets'], ['palette', 'Command palette'], ['layouts', 'Chart layouts'], ['objects', 'Drawing objects'], ['immersive', immersive ? 'Exit immersive mode' : 'Immersive chart mode'], ['context', 'Chart context menu'], ['save', 'Save workspace'], ['workspaces', 'Load workspace'], ['export', 'Export chart PNG'], ['screenshot', 'Export layout PNG'], ['fullscreen', 'Full screen'], ['csv', 'Export candle CSV'], ['application', 'Application settings']] as [k, label]}<button
                     onclick={() => run(k)}>{label}</button
                   >{/each}
@@ -1437,7 +1483,7 @@
                       paneId={p.id}
                       market={p.market}
                       instrument={inst}
-                      exchangeLabel={exchangeMeta[inst.exchange].label}
+                      exchangeLabel={inst.synthetic ? 'Comparison' : exchangeMeta[inst.exchange].label}
                       interval={p.interval}
                       places={p.appearance.precision >= 0
                         ? p.appearance.precision
@@ -1447,21 +1493,32 @@
                           )}
                       size={inst.sizePrecision}
                       stream={session.hub}
-                      appearance={p.appearance}
+                      appearance={inst.synthetic ? { ...p.appearance, mode: 'line', volume: false, countdown: false,
+                        scale: p.appearance.scale === 'logarithm' ? 'normal' : p.appearance.scale } : p.appearance}
                       studies={p.studies}
                       viewport={p.viewport}
                       heights={p.heights}
                       onheights={(heights) =>
                         (p.heights = { ...p.heights, ...heights })}
-                      refresh={session.revisions[inst.exchange] ?? 0}
-                      online={session.states[inst.exchange] === 'Connected'}
+                      refresh={inst.synthetic
+                        ? [inst.synthetic.a, inst.synthetic.b].reduce((total, key) => {
+                          const venue = parseMarketKey(key)?.exchange
+                          return total + (venue ? session?.revisions[venue] ?? 0 : 0)
+                        }, 0)
+                        : (session.revisions[inst.exchange] ?? 0)}
+                      online={inst.synthetic
+                        ? [inst.synthetic.a, inst.synthetic.b].every((key) => {
+                          const venue = parseMarketKey(key)?.exchange
+                          return venue && session?.states[venue] === 'Connected'
+                        })
+                        : session.states[inst.exchange] === 'Connected'}
                       clock={now}
                       {magnet}
                       previousClose={paneStats?.prevDayPrice}
                       {replay}
                       {alertLevels}
                       alertColor={options.accent}
-                      onpricealert={replay ? undefined : (level) => openAlerts(p.market, level)}
+                      onpricealert={replay || inst.synthetic ? undefined : (level) => openAlerts(p.market, level)}
                       selectReplay={replayPicking ? (time) => startReplay(candleEnd(time, p.interval), p.id) : undefined}
                       rangeRequest={index === desk.active ? rangeRequest : null}
                       onbar={(v) => (bars[p.id] = v)}
@@ -1500,14 +1557,14 @@
                   {:else}
                     <div class="chart-message">
                       <b
-                        >{target && options.enabled[target] === false
+                        >{isSyntheticKey(p.market) ? 'Synthetic series unavailable' : target && options.enabled[target] === false
                           ? exchangeLabel(target) + ' is disabled'
                           : 'Loading ' +
                             (target ? exchangeLabel(target) : 'market') +
                             ' market'}</b
                       >
                       <span
-                        >{target && options.enabled[target] === false
+                        >{isSyntheticKey(p.market) ? 'Both component markets must be available.' : target && options.enabled[target] === false
                           ? 'Enable the exchange in Application settings to load this chart.'
                           : 'Discovering instrument metadata…'}</span
                       >
@@ -1598,8 +1655,8 @@
         ? 'Exchange connected'
         : feedLabel}</span
     ><span class="exchange-foot"
-      >{exchangeLabel(exchange)}
-      {instrument?.type === 'spot' ? 'Spot' : 'Perpetual'} · public data</span
+      >{instrument?.synthetic ? 'Synthetic · close-based comparison' : exchangeLabel(exchange) +
+        (instrument?.type === 'spot' ? ' Spot' : ' Perpetual') + ' · public data'}</span
     >
     <div class="status-right">
       {#if !replay && appearance.updated && session?.updated}<span
@@ -1649,7 +1706,7 @@
       ></button>
       <div
         class="dialog"
-        class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts'}
+        class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts' || modal === 'synthetics'}
         class:screener-dialog={modal === 'screener'}
         bind:this={dialog}
         tabindex="-1"
@@ -1690,13 +1747,18 @@
                 workspaces: 'Workspaces',
                 alerts: 'Alert manager',
                 screener: 'Market screener',
+                synthetics: 'Synthetic instruments',
               }[modal]}
             </h2>
             <button class="icon-btn" aria-label="Close" onclick={close}
               ><X size={18} /></button
             >
           </div>
-          {#if modal === 'screener'}{#await screenerDialog then module}{#if module}<module.default
+          {#if modal === 'synthetics'}{#await syntheticDialog then module}{#if module}<module.default
+            markets={session?.markets ?? []} definitions={synthetics} hub={session?.hub} current={market}
+            create={createSynthetic} {select} remove={removeSynthetic} inUse={workspaceMarkets}
+          />{/if}{/await}
+          {:else if modal === 'screener'}{#await screenerDialog then module}{#if module}<module.default
             markets={session?.markets ?? []} stats={session?.stats ?? {}} {lists}
             activeList={listId} hub={session?.hub} {select} addToList={addToWatchlist}
           />{/if}{/await}
@@ -1841,6 +1903,7 @@
   .screen-navigation { display: inline-flex; gap: 5px; align-items: center; padding: 5px 8px; }
   .screener-dialog { width: min(1150px, 96vw); max-height: min(92dvh, 960px); }
   @media (max-width: 700px) {
+    .screen-navigation, .replay-toggle span, .alert-toggle span { display: none; }
     .screener-dialog { width: 100%; }
     .mobile-nav:has(.mobile-screener) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   }

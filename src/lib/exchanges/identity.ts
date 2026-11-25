@@ -60,8 +60,11 @@ export function parseMarketKey(value: unknown): ParsedMarket | null {
   }
 }
 
+export const isSyntheticKey = (value: unknown): value is `synthetic:${string}` =>
+  typeof value === 'string' && /^synthetic:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+
 export const isMarketKey = (value: unknown): value is MarketKey =>
-  parseMarketKey(value) !== null
+  isSyntheticKey(value) || parseMarketKey(value) !== null
 
 /** Builds the market identity for a Hyperliquid perpetual. */
 export const hyperliquidPerpKey = (symbol: string): MarketKey =>
@@ -75,6 +78,7 @@ export function migrateMarketKey(
   value: unknown,
   fallbackExchange: ExchangeId = 'hyperliquid',
 ): MarketKey | null {
+  if (isSyntheticKey(value)) return value
   const parsed = parseMarketKey(value)
   if (parsed) return marketKey(parsed.exchange, parsed.type, parsed.symbol)
   if (typeof value !== 'string') return null
@@ -108,6 +112,7 @@ export function exchangeLabel(exchange: ExchangeId | undefined): string {
 }
 
 export function marketLabel(key: MarketKey): string {
+  if (isSyntheticKey(key)) return 'Synthetic instrument'
   const parsed = parseMarketKey(key)
   if (!parsed) return key
   return parsed.symbol + ' · ' + exchangeMeta[parsed.exchange].label + ' ' + parsed.type

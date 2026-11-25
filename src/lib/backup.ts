@@ -3,6 +3,7 @@ import { isInterval } from './market'
 import { catalogue, parseAppearance, toolNames } from './studies'
 import type { SavedBars } from './storage'
 import { isAlertEvent, isPriceAlert } from './alerts'
+import { isSyntheticDefinition } from './synthetics'
 
 type Dictionary = Record<string, unknown>
 const record = (v: unknown): v is Dictionary =>
@@ -133,6 +134,8 @@ export function parseBackup(input: unknown) {
     requireField(Array.isArray(prefs.alerts) && prefs.alerts.every(isPriceAlert), 'price alerts')
   if ('alertHistory' in prefs)
     requireField(Array.isArray(prefs.alertHistory) && prefs.alertHistory.every(isAlertEvent), 'alert history')
+  if ('syntheticInstruments' in prefs)
+    requireField(Array.isArray(prefs.syntheticInstruments) && prefs.syntheticInstruments.every(isSyntheticDefinition), 'synthetic instruments')
   if ('keys' in prefs)
     requireField(
       record(prefs.keys) && Object.values(prefs.keys).every(text),

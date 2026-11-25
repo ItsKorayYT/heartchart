@@ -109,6 +109,10 @@
   const spacing = $derived(appearance.candleSpacing),
     rightPadding = $derived(appearance.rightSpacing)
   const sourceFrame = $derived(timeframeSource(instrument, interval))
+  const enabledStudies = $derived(studies.filter((study) =>
+    (!instrument.synthetic || !['VOL', 'VWAP', 'AVWAP', 'OBV', 'MFI', 'CMF'].includes(study.name)) &&
+    (appearance.volume || study.name !== 'VOL'),
+  ))
   let restoreViewport = untrack(() => viewport)
   let host: HTMLDivElement
   let chart = $state.raw<Chart>(),
@@ -245,9 +249,7 @@
     if (chart)
       syncStudies(
         chart,
-        studies.filter(
-          (s) => s.visible !== false && (appearance.volume || s.name !== 'VOL'),
-        ),
+        enabledStudies.filter((s) => s.visible !== false),
         heights,
         appearance.indicatorLabels,
         appearance.panelHeight,
@@ -381,7 +383,7 @@
         interval +
         ' · ' +
         exchangeLabel +
-        (instrument.type === 'perp' ? ' perpetual' : ' spot'),
+        (instrument.synthetic ? ' synthetic' : instrument.type === 'perp' ? ' perpetual' : ' spot'),
       rect,
     }
   }
@@ -400,20 +402,21 @@
   }
   export function csv() {
     if (!chart || status.kind === 'loading') return
+    const synthetic = instrument.synthetic
     const rows = chart
       .getDataList()
       .map((b) =>
-        [
+        (synthetic ? [new Date(b.timestamp).toISOString(), b.close] : [
           new Date(b.timestamp).toISOString(),
           b.open,
           b.high,
           b.low,
           b.close,
           b.volume,
-        ].join(','),
+        ]).join(','),
       )
     const url = URL.createObjectURL(
-      new Blob([['UTC,Open,High,Low,Close,Volume', ...rows].join('\n')], {
+      new Blob([[synthetic ? 'UTC,Value' : 'UTC,Open,High,Low,Close,Volume', ...rows].join('\n')], {
         type: 'text/csv',
       }),
     )
@@ -579,8 +582,9 @@
     <div class="chart-title">
       <span>{instrument.display}</span><i>·</i>{interval}<i>·</i
       >{exchangeLabel}<em class="market-type"
-        >{instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
+        >{instrument.synthetic ? 'SYNTHETIC' : instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
       >
+      {#if instrument.synthetic}<small title="Matched candle closes. Trading volume is unavailable.">Close-based</small>{/if}
       {#if sourceFrame && sourceFrame !== interval}<small title="Missing source bars leave chart gaps">From {sourceFrame}</small>{/if}
       <b class:streaming={online && !replay}></b>{#if replay}<small>Historical replay</small
         >{:else if !online}<small>Feed paused</small
@@ -590,22 +594,22 @@
         >Close in {countdown(last.timestamp, interval, clock)}</small
       >{/if}
     {#if appearance.ohlc}<div class="ohlc">
-        {#each [['O', current?.open], ['H', current?.high], ['L', current?.low], ['C', current?.close]] as item}<span
+        {#each (instrument.synthetic ? [['Value', current?.close]] : [['O', current?.open], ['H', current?.high], ['L', current?.low], ['C', current?.close]]) as item}<span
             >{item[0]}
             <strong
               class:up={current && current.close >= current.open}
               class:down={current && current.close < current.open}
               >{price(item[1], places)}</strong
-            ></span
-          >{/each}<span class="legend-vol"
+          ></span
+        >{/each}{#if !instrument.synthetic}<span class="legend-vol"
           >Vol <strong>{current ? compact(current.volume ?? 0) : '—'}</strong
           ></span
-        >
+        >{/if}
       </div>
-    {/if}{#if appearance.indicatorLabels && studies.length}<div
+    {/if}{#if appearance.indicatorLabels && enabledStudies.length}<div
         class="study-legend"
       >
-        {#each studies.filter((s) => s.name !== 'VOL' || appearance.volume) as s}<span
+        {#each enabledStudies as s}<span
             class="study-chip"
             class:muted-study={s.visible === false}
             ><button

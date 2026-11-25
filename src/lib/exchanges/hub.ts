@@ -13,10 +13,11 @@ import {
   type Trade,
 } from './types'
 import { hyperliquidIntervals } from './common'
-import { hyperliquidPerpKey, parseMarketKey } from './identity'
+import { hyperliquidPerpKey, isSyntheticKey, parseMarketKey } from './identity'
 import { read, save } from '../storage'
-import { durationMs, isInterval, mergeCandles, type Interval, type Candle } from '../market'
+import { durationMs, intervals, isInterval, mergeCandles, type Interval, type Candle } from '../market'
 import { aggregateCandles, bucketStart, sourceHistoryLimit, timeframeSource } from '../timeframes'
+import { joinSynthetic, syntheticCandle, syntheticLabel, type SyntheticDefinition } from '../synthetics'
 
 type CandleListener = (bar: Candle) => void
 
@@ -68,6 +69,7 @@ export class ExchangeHub {
   enabled = new Set<ExchangeId>(exchangeIds)
   private instruments = new Map<ExchangeId, Instrument[]>()
   private byKey = new Map<MarketKey, Instrument>()
+  private synthetics = new Map<MarketKey, SyntheticDefinition>()
   private stats = new Map<MarketKey, MarketStats>()
   private discovery = new Map<ExchangeId, DiscoveryState>()
   private feeds = new Map<ExchangeId, ExchangeFeed>()
@@ -76,7 +78,7 @@ export class ExchangeHub {
   private statControllers = new Map<ExchangeId, AbortController>()
   private lastRefresh = new Map<ExchangeId, number>()
   private derivedFeeds = new Map<string, {
-    exchange: ExchangeId
+    exchanges: ExchangeId[]
     listeners: Set<CandleListener>
     stop: () => void
   }>()
@@ -199,7 +201,24 @@ export class ExchangeHub {
   }
 
   instrument(key: MarketKey): Instrument | undefined {
-    return this.byKey.get(key)
+    const synthetic = this.synthetics.get(key)
+    if (!synthetic) return this.byKey.get(key)
+    const a = this.byKey.get(synthetic.a), b = this.byKey.get(synthetic.b)
+    if (!a || !b) return
+    const utc = a.exchange !== b.exchange
+    const timeframes = [...new Set<Interval>([...intervals, ...a.timeframes, ...b.timeframes])]
+      .filter((frame) => timeframeSource(a, frame, utc) && timeframeSource(b, frame, utc))
+    return {
+      key, exchange: a.exchange, type: a.type, symbol: syntheticLabel(synthetic, a, b),
+      base: a.base, quote: '', display: syntheticLabel(synthetic, a, b), name: 'Synthetic close-based series',
+      pricePrecision: synthetic.operation === 'ratio' ? 8 : 4, sizePrecision: 0,
+      tickSize: 0, stepSize: 0, contractSize: 1, timeframes, synthetic,
+    }
+  }
+
+  configureSynthetics(definitions: SyntheticDefinition[]) {
+    this.synthetics = new Map(definitions.map((value) => [value.key, value]))
+    this.onEvent?.({ type: 'markets' })
   }
 
   statsFor(key: MarketKey): MarketStats | undefined {
@@ -239,7 +258,7 @@ export class ExchangeHub {
         this.controllers.get(id)?.abort()
         this.statControllers.get(id)?.abort()
         for (const feed of this.derivedFeeds.values())
-          if (feed.exchange === id) feed.stop()
+          if (feed.exchanges.includes(id)) feed.stop()
         this.feeds.get(id)?.close()
         this.feeds.delete(id)
         this.states.set(id, 'Disabled')
@@ -326,6 +345,12 @@ export class ExchangeHub {
 
   /** Discovers only the exchange that owns a market reference. */
   async ensureMarket(key: MarketKey) {
+    if (isSyntheticKey(key)) {
+      const definition = this.synthetics.get(key)
+      if (!definition) return
+      await Promise.all([this.ensureMarket(definition.a), this.ensureMarket(definition.b)])
+      return this.instrument(key)
+    }
     if (this.byKey.has(key)) return this.byKey.get(key)
     const exchange = key.split(':')[0] as ExchangeId
     if (!this.enabled.has(exchange)) return undefined
@@ -416,15 +441,65 @@ export class ExchangeHub {
     key: MarketKey,
     interval: Interval,
     cb: (candle: Candle) => void,
+    utc = false,
   ) {
-    const instrument = this.byKey.get(key)
+    const instrument = this.instrument(key)
     if (!instrument) return () => {}
-    const source = timeframeSource(instrument, interval)
+    if (instrument.synthetic)
+      return this.subscribeSynthetic(instrument.synthetic, interval, cb)
+    const source = timeframeSource(instrument, interval, utc)
     if (!source) return () => {}
     if (source !== interval)
       return this.subscribeDerived(instrument, interval, source, cb)
     const feed = this.feed(instrument.exchange)
     return feed?.subscribeCandles(instrument, interval, cb) ?? (() => {})
+  }
+
+  private subscribeSynthetic(definition: SyntheticDefinition, frame: Interval, listener: CandleListener) {
+    const id = JSON.stringify([definition.key, frame])
+    let entry = this.derivedFeeds.get(id)
+    if (!entry) {
+      const a = this.byKey.get(definition.a), b = this.byKey.get(definition.b)
+      if (!a || !b) return () => {}
+      const utc = a.exchange !== b.exchange
+      const listeners = new Set<CandleListener>()
+      const left = new Map<number, Candle>(), right = new Map<number, Candle>()
+      const accept = (target: Map<number, Candle>, row: Candle) => {
+        target.set(row.timestamp, row)
+        if (target.size > 3) target.delete(Math.min(...target.keys()))
+        const first = left.get(row.timestamp), second = right.get(row.timestamp)
+        const bar = first && second && syntheticCandle(definition, frame, first, second)
+        if (bar) for (const callback of listeners) callback(bar)
+      }
+      const stopLeft = this.subscribeCandles(definition.a, frame, (row) => accept(left, row), utc)
+      const stopRight = this.subscribeCandles(definition.b, frame, (row) => accept(right, row), utc)
+      entry = {
+        exchanges: [a.exchange, b.exchange], listeners,
+        stop: () => {
+          stopLeft()
+          stopRight()
+          listeners.clear()
+          this.derivedFeeds.delete(id)
+        },
+      }
+      this.derivedFeeds.set(id, entry)
+    }
+    const active = entry
+    active.listeners.add(listener)
+    return () => {
+      if (active.listeners.delete(listener) && !active.listeners.size) active.stop()
+    }
+  }
+
+  private async syntheticHistory(definition: SyntheticDefinition, frame: Interval,
+    start: number, end: number, limit: number, signal: AbortSignal): Promise<CandlePage> {
+    const utc = parseMarketKey(definition.a)?.exchange !== parseMarketKey(definition.b)?.exchange
+    const [a, b] = await Promise.all([
+      this.candles(definition.a, frame, start, end, limit, signal, utc),
+      this.candles(definition.b, frame, start, end, limit, signal, utc),
+    ])
+    return { candles: joinSynthetic(definition, frame, a.candles, b.candles),
+      hasMore: a.hasMore && b.hasMore, pageSize: Math.min(a.pageSize, b.pageSize) }
   }
 
   private subscribeDerived(instrument: Instrument, frame: Interval, source: Interval, cb: CandleListener) {
@@ -450,7 +525,7 @@ export class ExchangeHub {
         publish()
       })
       entry = {
-        exchange: instrument.exchange,
+        exchanges: [instrument.exchange],
         listeners,
         stop: () => {
           controller.abort()
@@ -498,17 +573,20 @@ export class ExchangeHub {
     end: number,
     limit: number,
     signal: AbortSignal,
-  ) {
-    const instrument = this.byKey.get(key)
+    utc = false,
+  ): Promise<CandlePage> {
+    const instrument = this.instrument(key)
     if (!instrument) return { candles: [], hasMore: false, pageSize: 0 }
-    const source = timeframeSource(instrument, interval)
+    const source = timeframeSource(instrument, interval, utc)
     if (!source) return { candles: [], hasMore: false, pageSize: 0 }
     signal.throwIfAborted()
-    const id = JSON.stringify([key, interval, start, end, limit])
+    const id = JSON.stringify([key, interval, start, end, limit, source])
     let request = this.historyRequests.get(id)
     if (!request) {
       const controller = new AbortController()
-      const result = source === interval
+      const result = instrument.synthetic
+        ? this.syntheticHistory(instrument.synthetic, interval, start, end, limit, controller.signal)
+        : source === interval
         ? this.providers[instrument.exchange].candles({ instrument, interval, start, end, limit }, controller.signal)
         : this.derivedHistory(instrument, interval, source, start, end, limit, controller.signal)
       request = { controller, consumers: 0, result }

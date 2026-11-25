@@ -339,6 +339,7 @@ export const commandLabels = {
   replay: 'Historical bar replay',
   alerts: 'Price alerts',
   screener: 'Market screener',
+  synthetics: 'Synthetic instruments',
 } as const
 export type Command = keyof typeof commandLabels
 export const defaultKeys: Partial<Record<Command, string>> = {

@@ -1,4 +1,5 @@
 import type { Candle, Interval } from '../market'
+import type { SyntheticDefinition } from '../synthetics'
 
 export type ExchangeId = 'hyperliquid' | 'binance' | 'bybit' | 'okx'
 export const exchangeIds: ExchangeId[] = [
@@ -45,6 +46,7 @@ export interface Instrument {
   fundingIntervalHours?: number
   timeframes: Interval[]
   minNotional?: number
+  synthetic?: SyntheticDefinition
 }
 
 export interface MarketStats {
