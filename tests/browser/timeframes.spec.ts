@@ -26,8 +26,35 @@ test('creates, favorites and persists a seven-minute aggregate with aligned CSV 
 })
 
 test('opens the custom timeframe editor on a phone', async ({ page }) => {
+  let unavailable = true
+  await page.route('https://api.hyperliquid.xyz/info', async (route) => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const body = route.request().postDataJSON()
+    if (body.type === 'metaAndAssetCtxs') {
+      if (unavailable) return route.fulfill({ status: 503, headers, body: 'Temporary venue outage' })
+      return route.fulfill({ headers, json: [
+        { universe: [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }] },
+        [{ markPx: '60000', midPx: '60000', prevDayPx: '59800', dayNtlVlm: '100000' }],
+      ] })
+    }
+    if (body.type === 'spotMetaAndAssetCtxs')
+      return route.fulfill({ headers, json: [{ tokens: [], universe: [] }, []] })
+    if (body.type === 'candleSnapshot') {
+      const { startTime, endTime, interval, coin } = body.req
+      const step = interval === '15m' ? 900000 : 3600000
+      const rows = []
+      for (let time = Math.ceil(startTime / step) * step; time <= endTime; time += step)
+        rows.push({ t: time, s: coin, i: interval, o: '60000', h: '60200', l: '59900', c: '60100', v: '12', n: 35 })
+      return route.fulfill({ headers, json: rows })
+    }
+    return route.fulfill({ headers, json: [] })
+  })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
+  await expect(page.getByText('Hyperliquid market unavailable', { exact: true })).toBeVisible()
+  unavailable = false
+  await page.getByRole('button', { name: 'Retry discovery' }).click()
   await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
   await page.getByRole('button', { name: 'All timeframes' }).click()
   await page.getByLabel('Custom timeframe', { exact: true }).fill('45')

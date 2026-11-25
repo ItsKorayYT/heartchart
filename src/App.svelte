@@ -1460,6 +1460,7 @@
             {#if session}{#each desk.panes.slice(0, paneCount(desk.layout)) as p, index (p.id + ':' + loadRevision)}
                 {@const inst = marketLookup.get(p.market)}
                 {@const target = parseMarketKey(p.market)?.exchange}
+                {@const discovery = target ? session.discoveries[target] : undefined}
                 {@const paneStats = replay ? undefined : session.statsFor(p.market)}
                 {@const alertLevels = replay ? [] : alerts.filter((rule) =>
                   rule.market === p.market && alertMetric(rule.condition) === 'price' && activeAlerts.has(rule.id))}
@@ -1588,15 +1589,18 @@
                       <b
                         >{isSyntheticKey(p.market) ? 'Synthetic series unavailable' : target && options.enabled[target] === false
                           ? exchangeLabel(target) + ' is disabled'
-                          : 'Loading ' +
+                          : discovery?.error ? exchangeLabel(target) + ' market unavailable' : 'Loading ' +
                             (target ? exchangeLabel(target) : 'market') +
                             ' market'}</b
                       >
                       <span
                         >{isSyntheticKey(p.market) ? 'Both component markets must be available.' : target && options.enabled[target] === false
                           ? 'Enable the exchange in Application settings to load this chart.'
-                          : 'Discovering instrument metadata…'}</span
+                          : discovery?.error || 'Discovering instrument metadata…'}</span
                       >
+                      {#if target && discovery?.error && options.enabled[target] !== false}
+                        <button onclick={() => void session?.hub.discover(target, true)}>Retry discovery</button>
+                      {/if}
                     </div>
                   {/if}
                 </section>{/each}{/if}
