@@ -336,6 +336,7 @@ export const commandLabels = {
   application: 'Application settings',
   context: 'Chart context menu',
   tools: 'Drawing tools',
+  replay: 'Historical bar replay',
 } as const
 export type Command = keyof typeof commandLabels
 export const defaultKeys: Partial<Record<Command, string>> = {

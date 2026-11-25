@@ -9,6 +9,7 @@ import {
 import { cached, remember } from './storage'
 import type { ExchangeHub } from './exchanges/hub'
 import type { MarketKey } from './exchanges/types'
+import { candleEnd, replayCandles, type ReplayCursor } from './replay'
 export type HistoryState = {
   kind: 'loading' | 'ready' | 'cached' | 'empty' | 'error'
   detail?: string
@@ -38,6 +39,10 @@ export class ChartFeed {
   private interval: Interval = '1h'
   private size = -1
   private places = -1
+  private replay?: ReplayCursor
+  private replayThrough?: number
+  private replayRequest?: AbortController
+  private replayAhead: Candle[] = []
   constructor(
     private chart: Chart,
     private hub: ExchangeHub,
@@ -54,11 +59,12 @@ export class ChartFeed {
           return
         const signal = this.request.signal,
           step = intervalMs[this.interval],
-          key = this.key()
+          key = this.key(),
+          replay = this.replay
         const end =
           type === 'forward' && timestamp
             ? timestamp - 1
-            : Math.floor(Date.now() / 1000) * 1000
+            : (replay?.through ?? Math.floor(Date.now() / 1000) * 1000)
         const start = Math.max(0, end - step * (type === 'init' ? 360 : 400))
         try {
           if (navigator.onLine === false) throw Error('Offline')
@@ -71,12 +77,16 @@ export class ChartFeed {
             signal,
           )
           if (signal.aborted) return
-          const rows = page.candles.filter((b) => b.timestamp <= end)
+          const rows = replay
+            ? replayCandles(page.candles, this.interval, replay.through)
+                .filter((b) => b.timestamp <= end)
+            : page.candles.filter((b) => b.timestamp <= end)
           void remember(key, rows)
           if (type === 'init') {
             this.last = rows.at(-1)
             this.latest(this.last)
             this.status({ kind: rows.length ? 'ready' : 'empty' })
+            this.replayThrough = replay?.through
           }
           callback(
             rows.map((b) => ({ ...b })),
@@ -87,11 +97,14 @@ export class ChartFeed {
         } catch (e) {
           const local = await cached(key)
           if (signal.aborted) return
-          const rows =
-            local?.bars.filter((b) => b.timestamp <= end).slice(-400) ?? []
+          const available = local?.bars.filter((b) => b.timestamp <= end) ?? []
+          const rows = (replay
+            ? replayCandles(available, this.interval, replay.through)
+            : available).slice(-400)
           if (type === 'init') {
             this.last = rows.at(-1)
             this.latest(this.last)
+            this.replayThrough = replay?.through
             this.status(
               rows.length
                 ? {
@@ -113,7 +126,7 @@ export class ChartFeed {
                 (local?.bars[0].timestamp ?? 0) < rows[0].timestamp,
             },
           )
-          if (type === 'init' && navigator.onLine !== false)
+          if (!replay && type === 'init' && navigator.onLine !== false)
             this.retryTimer = setTimeout(
               () =>
                 this.select(
@@ -129,7 +142,8 @@ export class ChartFeed {
       },
       subscribeBar: ({ callback }) => {
         this.push = callback
-        this.flush()
+        if (this.replay) void this.advanceReplay()
+        else this.flush()
       },
       unsubscribeBar: () => {
         this.push = undefined
@@ -146,19 +160,28 @@ export class ChartFeed {
     places: number,
     size: number,
     force = false,
+    replay?: ReplayCursor,
   ) {
+    const sameReplay = replay?.revision === this.replay?.revision
     if (
       !force &&
+      sameReplay &&
       market === this.market &&
       interval === this.interval &&
       places === this.places &&
       size === this.size
-    )
+    ) {
+      if (replay && this.replay?.through !== replay.through) {
+        this.replay = replay
+        void this.advanceReplay()
+      }
       return
+    }
     const symbolChanged =
       market !== this.market || places !== this.places || size !== this.size
     const periodChanged = interval !== this.interval || !this.chart.getPeriod()
     this.stop()
+    this.replay = replay
     this.market = market
     this.interval = interval
     this.places = places
@@ -167,14 +190,18 @@ export class ChartFeed {
     this.latest(undefined)
     this.status({ kind: 'loading' })
     this.request = new AbortController()
-    this.unsubscribe = this.hub.subscribeCandles(market, interval, (bar) => {
-      this.pending.set(bar.timestamp, bar)
-      if (!this.frame)
-        this.frame = requestAnimationFrame(() => {
-          this.frame = 0
-          this.flush()
-        })
-    })
+    if (!replay) {
+      const signal = this.request.signal
+      this.unsubscribe = this.hub.subscribeCandles(market, interval, (bar) => {
+        if (signal.aborted) return
+        this.pending.set(bar.timestamp, bar)
+        if (!this.frame)
+          this.frame = requestAnimationFrame(() => {
+            this.frame = 0
+            this.flush()
+          })
+      })
+    }
     if (symbolChanged)
       this.chart.setSymbol({
         ticker: market,
@@ -183,6 +210,75 @@ export class ChartFeed {
       })
     if (periodChanged) this.chart.setPeriod(asPeriod(interval))
     if (!symbolChanged && !periodChanged) this.chart.resetData()
+  }
+
+  /** Fetches completed bars ahead of the cursor without adding them to the chart. */
+  async nextReplayClose() {
+    const replay = this.replay
+    if (!replay) return
+    const signal = this.request.signal
+    const current = Math.min(replay.through + intervalMs[this.interval] * 80, Date.now())
+    const next = () => replayCandles(this.replayAhead, this.interval, current, replay.through)[0]
+    let bar = next()
+    if (!bar && current > replay.through) {
+      let rows: Candle[]
+      try {
+        const page = await this.hub.candles(
+          this.market,
+          this.interval,
+          Math.max(0, replay.through - intervalMs[this.interval]),
+          current,
+          100,
+          signal,
+        )
+        rows = page.candles
+      } catch (error) {
+        const local = await cached(this.key())
+        if (!local?.bars.length) throw error
+        rows = local.bars
+      }
+      signal.throwIfAborted()
+      this.replayAhead = replayCandles(rows, this.interval, current, replay.through)
+      bar = next()
+    }
+    return bar ? candleEnd(bar.timestamp, this.interval) : undefined
+  }
+
+  private async advanceReplay() {
+    const target = this.replay?.through
+    const after = this.replayThrough
+    if (!this.push || target === undefined || after === undefined || target <= after)
+      return
+    this.replayRequest?.abort()
+    const controller = new AbortController()
+    this.replayRequest = controller
+    const { signal } = controller
+    const step = intervalMs[this.interval]
+    let rows = replayCandles(this.replayAhead, this.interval, target, after)
+    if (!rows.length || candleEnd(rows.at(-1)!.timestamp, this.interval) < target) {
+      try {
+        const page = await this.hub.candles(
+          this.market,
+          this.interval,
+          Math.max(0, after - step),
+          target,
+          1000,
+          signal,
+        )
+        rows = replayCandles(page.candles, this.interval, target, after)
+      } catch {
+        const local = await cached(this.key())
+        rows = replayCandles(local?.bars ?? [], this.interval, target, after)
+      }
+    }
+    if (signal.aborted) return
+    this.replayThrough = target
+    for (const bar of rows) {
+      this.push?.({ ...bar })
+      this.last = bar
+      this.latest(bar)
+    }
+    if (rows.length) this.status({ kind: 'ready' })
   }
   private flush() {
     if (!this.push || !this.pending.size) return
@@ -213,8 +309,12 @@ export class ChartFeed {
   }
   stop() {
     this.request.abort()
+    this.replayRequest?.abort()
+    this.replayThrough = undefined
+    this.replayAhead = []
     clearTimeout(this.retryTimer)
     this.unsubscribe?.()
+    this.unsubscribe = undefined
     this.push = undefined
     if (this.last && this.liveReceivedAt)
       void remember(this.key(), [this.last], this.liveReceivedAt)

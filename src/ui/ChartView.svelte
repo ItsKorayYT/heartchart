@@ -10,6 +10,7 @@
   } from 'klinecharts'
   import { CircleDot, RotateCcw, Crosshair as CrossIcon } from '@lucide/svelte'
   import { ChartFeed, type HistoryState } from '../lib/chart-data'
+  import type { ReplayCursor } from '../lib/replay'
   import { chartStyles, registerTools, syncStudies } from '../lib/chart-tools'
   import {
     toolNames,
@@ -66,6 +67,8 @@
     onstudy,
     changeStudy,
     viewport,
+    replay,
+    selectReplay,
   }: {
     paneId?: string
     previousClose?: number
@@ -76,6 +79,8 @@
     onwindow?: (from: number, to: number) => void
     magnet?: 'normal' | 'weak_magnet' | 'strong_magnet'
     viewport?: import('../lib/desk').Pane['viewport']
+    replay?: ReplayCursor
+    selectReplay?: (time: number) => void
     changeStudy: (id: string, action: 'visibility' | 'remove') => void
     onstudy?: (id: string) => void
     market: MarketKey
@@ -209,12 +214,13 @@
       i = interval,
       p = places,
       v = size,
-      r = refresh
+      cursor = replay,
+      r = cursor ? 0 : refresh
     if (!c) return
     untrack(() => {
       hover = undefined
       book?.selectMarket(drawingPrefix(paneId) + m)
-      feed?.select(m, i, p, v, priorRefresh >= 0 && r !== priorRefresh)
+      feed?.select(m, i, p, v, priorRefresh >= 0 && r !== priorRefresh, cursor)
       priorRefresh = r
     })
   })
@@ -345,7 +351,7 @@
   })
   export function capture() {
     const rect = host.getBoundingClientRect()
-    if (!chart || !rect.width || !rect.height) return null
+    if (!chart || status.kind === 'loading' || !rect.width || !rect.height) return null
     return {
       url: chart.getConvertPictureUrl(true, 'png', appearance.background),
       title:
@@ -372,7 +378,7 @@
     menu = null
   }
   export function csv() {
-    if (!chart) return
+    if (!chart || status.kind === 'loading') return
     const rows = chart
       .getDataList()
       .map((b) =>
@@ -469,7 +475,23 @@
     menu = null
   }
   export function retry() {
-    feed?.select(market, interval, places, size, true)
+    feed?.select(market, interval, places, size, true, replay)
+  }
+  export function nextReplayClose() {
+    return feed?.nextReplayClose()
+  }
+  function pickReplay(event: MouseEvent) {
+    const plot = chart?.getDom('candle_pane', 'main')?.getBoundingClientRect()
+    if (!plot) return
+    const x = event.detail ? event.clientX : plot.left + plot.width / 2
+    const y = event.detail ? event.clientY : plot.top + plot.height / 2
+    if (x < plot.left || x > plot.right || y < plot.top || y > plot.bottom) return
+    const point = chart?.convertFromPixel([{ x: x - plot.left, y: y - plot.top }], {
+      paneId: 'candle_pane',
+    })
+    const index = (Array.isArray(point) ? point[0] : point)?.dataIndex
+    const time = chart?.getDataList()[index ?? -1]?.timestamp
+    if (time !== undefined) selectReplay?.(time)
   }
   function countdown(t: number, i: Interval, now: number) {
     const end =
@@ -545,10 +567,11 @@
       >{exchangeLabel}<em class="market-type"
         >{instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
       >
-      <b class:streaming={online}></b>{#if !online}<small>Feed paused</small
+      <b class:streaming={online && !replay}></b>{#if replay}<small>Historical replay</small
+        >{:else if !online}<small>Feed paused</small
         >{/if}
     </div>
-    {#if appearance.countdown && last}<small class="candle-clock"
+    {#if !replay && appearance.countdown && last}<small class="candle-clock"
         >Close in {countdown(last.timestamp, interval, clock)}</small
       >{/if}
     {#if appearance.ohlc}<div class="ohlc">
@@ -598,6 +621,10 @@
     bind:this={host}
     style:visibility={status.kind === 'loading' ? 'hidden' : 'visible'}
   ></div>
+  {#if selectReplay && (status.kind === 'ready' || status.kind === 'cached')}
+    <button type="button" class="replay-picker" aria-label="Select replay candle in this pane"
+      title="Select the candle at this position" onclick={pickReplay}></button>
+  {/if}
   {#if drawing}<div class="draw-hint">
       <CrossIcon size={13} />{toolNames[drawing]}<button onclick={cancel}
         >Cancel</button
@@ -687,3 +714,8 @@
       >{#if contextError}<small>{contextError}</small>{/if}
     </div>{/if}
 </div>
+
+<style>
+  .replay-picker { position: absolute; inset: 0; z-index: 5; cursor: crosshair; background: transparent; border: 0; border-radius: 0; }
+  .replay-picker:hover { background: transparent; }
+</style>

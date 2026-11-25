@@ -33,6 +33,7 @@
     PanelRightOpen,
     PencilRuler,
     RotateCcw,
+    Rewind,
     Search,
     Settings2,
     SlidersHorizontal,
@@ -44,6 +45,8 @@
   import Coin from './ui/Coin.svelte'
   import Sidebar from './ui/Sidebar.svelte'
   import ChartView from './ui/ChartView.svelte'
+  import ReplayControls from './ui/ReplayControls.svelte'
+  import { candleEnd, type ReplayCursor } from './lib/replay'
   import DrawingTools from './ui/DrawingTools.svelte'
   import { MarketSession } from './lib/workspace.svelte'
   import {
@@ -198,6 +201,15 @@
     updateEnabled = false
   let rangeRequest = $state<{ seq: number; bars: number } | null>(null),
     selectedRange = $state('')
+  let replay = $state.raw<ReplayCursor>(),
+    replaySource = $state(''),
+    replayOpen = $state(false),
+    replayPicking = $state(false),
+    replayPlaying = $state(false),
+    replayBusy = $state(false),
+    replaySpeed = $state(1),
+    replayMessage = $state('')
+  let replayRevision = 0
 
   const ranges = [
     ['1D', '15m', 96],
@@ -241,7 +253,9 @@
   const connected = $derived(session?.state === 'Connected')
   let online = $state(navigator.onLine !== false)
   const feedLabel = $derived(
-    !online
+    replay
+      ? 'Historical replay'
+      : !online
       ? 'Offline'
       : connected
         ? 'Live feed'
@@ -283,6 +297,69 @@
       .then((page) => page.candles)
   }
   const discoveryRequests = new Set<ExchangeId>()
+  function pickReplay() {
+    replayOpen = true
+    replayPicking = !replayPicking
+    replayPlaying = false
+    replayMessage = ''
+    mobileWatch = false
+  }
+  function startReplay(through: number, source = pane.id) {
+    if (!Number.isFinite(through) || through <= 0 || through > Date.now()) {
+      replayMessage = 'Choose a finished candle or a date in the past.'
+      return
+    }
+    replay = { start: through, through, revision: ++replayRevision }
+    replaySource = source
+    replayPicking = false
+    replayPlaying = false
+    replayBusy = false
+    replayMessage = ''
+    mobileWatch = false
+  }
+  function exitReplay() {
+    replay = undefined
+    replayOpen = false
+    replayPicking = false
+    replayPlaying = false
+    replayBusy = false
+    replayMessage = ''
+  }
+  async function stepReplay(automatic = false) {
+    const before = replay
+    if (!before || replayBusy || replayPicking) return
+    const source = views[replaySource]
+    if (!source) {
+      replayPlaying = false
+      replayMessage = 'Pick a candle in a visible pane to continue.'
+      return
+    }
+    replayBusy = true
+    try {
+      const through = await source.nextReplayClose()
+      if (replay !== before || replayPicking || (automatic && !replayPlaying)) return
+      if (through === undefined) {
+        replayPlaying = false
+        replayMessage = 'No later completed candle in the next history window.'
+      } else {
+        replayMessage = ''
+        replay = { ...before, through }
+      }
+    } catch (error) {
+      if (replay !== before) return
+      replayPlaying = false
+      replayMessage = error instanceof Error && error.name !== 'AbortError'
+        ? error.message
+        : 'History changed. Try advancing again.'
+    } finally {
+      if (replay?.revision === before.revision) replayBusy = false
+    }
+  }
+  $effect(() => {
+    if (!replayPlaying || replayBusy || replayPicking || !replay) return
+    const timer = setTimeout(() => void stepReplay(true), 1000 / replaySpeed)
+    return () => clearTimeout(timer)
+  })
   let marketDialog =
     $state.raw<Promise<typeof import('./ui/MarketSearch.svelte')>>()
   let studyDialog =
@@ -570,6 +647,11 @@
   }
   function run(k: Command | string) {
     close()
+    if (k === 'replay') {
+      if (replayOpen) exitReplay()
+      else pickReplay()
+      return
+    }
     if (k === 'immersive') immersive = !immersive
     if (k === 'save') {
       if (savedId) workspaceAction('save', savedId)
@@ -643,6 +725,10 @@
   function key(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       if (modal || pop) close()
+      else if (replayPicking) {
+        replayPicking = false
+        if (!replay) exitReplay()
+      }
       else {
         view?.cancel()
         mobileWatch = false
@@ -742,7 +828,7 @@
       >
     </nav>
     <div class="app-actions">
-      {#if appearance.connection}<span class="feed" class:connected
+      {#if appearance.connection}<span class="feed" class:connected={connected && !replay}
           ><i></i>{feedLabel}</span
         >{/if}<button
         class="global-search"
@@ -767,7 +853,7 @@
       >
     </div>
   </header>
-  <section
+  {#if !replay}<section
     class="summary"
     class:hide-summary={!appearance.marketInfo}
     aria-label="Market overview"
@@ -855,7 +941,7 @@
         style:background={exchange ? exchangeMeta[exchange].color : '#8fe2d3'}
       ></i>{exchangeLabel(exchange)}</span
     >
-  </section>
+  </section>{/if}
   <div class="workarea" class:watch-open={mobileWatch}>
     <div class="chart-work">
       <div class="controls">
@@ -958,6 +1044,9 @@
           onclick={() => open('layouts')}
           ><LayoutGrid size={15} /><span>Layout</span></button
         >
+        <button type="button" class="ctrl replay-toggle" class:chosen={replayOpen}
+          aria-label="Bar replay" aria-pressed={replayOpen} title="Historical bar replay"
+          onclick={() => run('replay')}><Rewind size={16} /><span>Replay</span></button>
         <div class="toolbar-history">
           <button
             class="icon-btn"
@@ -1030,6 +1119,15 @@
           >
         </div>
       </div>
+      {#if replayOpen}<ReplayControls cursor={replay} picking={replayPicking}
+        playing={replayPlaying} busy={replayBusy} bind:speed={replaySpeed}
+        message={replayMessage} pick={pickReplay}
+        jump={(time) => startReplay(time)}
+        toggle={() => (replayPlaying = !replayPlaying)}
+        step={() => void stepReplay()}
+        restart={() => { if (replay) startReplay(replay.start, replaySource) }}
+        exit={exitReplay}
+      />{/if}
       <div class="chart-body">
         <aside class="rail">
           <DrawingTools
@@ -1061,7 +1159,7 @@
             {#if session}{#each desk.panes.slice(0, paneCount(desk.layout)) as p, index (p.id + ':' + loadRevision)}
                 {@const inst = marketLookup.get(p.market)}
                 {@const target = parseMarketKey(p.market)?.exchange}
-                {@const paneStats = session.statsFor(p.market)}
+                {@const paneStats = replay ? undefined : session.statsFor(p.market)}
                 <section
                   class="chart-cell"
                   class:current-cell={index === desk.active}
@@ -1108,7 +1206,7 @@
                         ? p.appearance.precision
                         : priceDecimals(
                             inst,
-                            bars[p.id]?.close ?? paneStats?.price,
+                            replay ? undefined : (bars[p.id]?.close ?? paneStats?.price),
                           )}
                       size={inst.sizePrecision}
                       stream={session.hub}
@@ -1123,6 +1221,8 @@
                       clock={now}
                       {magnet}
                       previousClose={paneStats?.prevDayPrice}
+                      {replay}
+                      selectReplay={replayPicking ? (time) => startReplay(candleEnd(time, p.interval), p.id) : undefined}
                       rangeRequest={index === desk.active ? rangeRequest : null}
                       onbar={(v) => (bars[p.id] = v)}
                       onobjects={(v) => (drawingStates[p.id] = v)}
@@ -1212,7 +1312,7 @@
         </div>
       </div>
     </div>
-    <aside
+    {#if !replay}<aside
       class="sidebar"
       class:collapsed={!sidebar}
       style:--sidebar-width={sideSize + 'px'}
@@ -1249,11 +1349,11 @@
           mobile={mobileWatch}
           enabled={options.enabled}
         />{/if}
-    </aside>
+    </aside>{/if}
   </div>
   <footer class="statusbar">
     <span class="status-left"
-      ><i class:connected></i>{connected
+      ><i class:connected={connected && !replay}></i>{connected && !replay
         ? 'Exchange connected'
         : feedLabel}</span
     ><span class="exchange-foot"
@@ -1261,7 +1361,7 @@
       {instrument?.type === 'spot' ? 'Spot' : 'Perpetual'} · public data</span
     >
     <div class="status-right">
-      {#if appearance.updated && session?.updated}<span
+      {#if !replay && appearance.updated && session?.updated}<span
           >Last update {new Date(session.updated).toISOString().slice(11, 19)} UTC</span
         >{/if}
       {#if updateWorker}<button
@@ -1269,7 +1369,7 @@
             updateEnabled = true
             updateWorker?.postMessage('activate')
           }}>Update available · Reload</button
-        >{/if}<span>{new Date(now).toISOString().slice(11, 19)} UTC</span><i
+        >{/if}<span>{new Date(replay?.through ?? now).toISOString().slice(11, 19)} UTC</span><i
       ></i><button
         aria-label="Show keyboard shortcuts"
         title="Keyboard shortcuts"
@@ -1284,13 +1384,13 @@
         mobileWatch = false
         close()
       }}><ChartCandlestick />Chart</button
-    ><button
+    >{#if !replay}<button
       class:active={mobileWatch}
       onclick={() => {
         mobileWatch = true
         close()
       }}><Star />Watchlist</button
-    ><button onclick={() => open('markets')}><Search />Markets</button><button
+    >{/if}<button onclick={() => open('markets')}><Search />Markets</button><button
       onclick={() => open('tools')}><PencilRuler />Draw</button
     ><button onclick={() => open('application')}><Settings2 />Settings</button>
   </nav>
@@ -1316,7 +1416,7 @@
       >
         {#if modal === 'markets'}{#await marketDialog then mod}{#if mod}<mod.default
                 markets={session?.markets ?? []}
-                stats={session?.stats ?? {}}
+                stats={replay ? {} : (session?.stats ?? {})}
                 {watch}
                 {select}
                 {recent}
