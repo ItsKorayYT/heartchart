@@ -10,9 +10,8 @@ import {
 } from './studies'
 import { intervals, type Interval } from './market'
 import {
-  migrateMarketKey,
-  migrateDrawingKey,
-  legacyMarketKey,
+  isMarketKey,
+  hyperliquidPerpKey,
   exchangeMeta,
   marketLabel,
 } from './exchanges/identity'
@@ -65,7 +64,7 @@ export interface GlobalOptions {
 }
 export const defaultExchange: ExchangeId = 'hyperliquid'
 export const globalDefaults: GlobalOptions = {
-  market: legacyMarketKey('BTC'),
+  market: hyperliquidPerpKey('BTC'),
   interval: '1h',
   mode: 'candles',
   theme: 'dark',
@@ -78,18 +77,12 @@ export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 export const drawingPrefix = (id: string) =>
   id === 'main' ? 'drawings.' : 'pane.' + id + '.drawings.'
 
-/**
- * Migrates legacy bare Hyperliquid symbols and fills exchange settings added
- * after single-exchange releases.
- */
-export function migrateOptions(value: unknown): GlobalOptions {
+export function parseOptions(value: unknown): GlobalOptions {
   const input = (value && typeof value === 'object' ? value : {}) as Partial<
-    GlobalOptions & { symbol?: string }
+    GlobalOptions
   >
   const market =
-    migrateMarketKey(input.market) ??
-    migrateMarketKey(input.symbol) ??
-    globalDefaults.market
+    isMarketKey(input.market) ? input.market : globalDefaults.market
   const enabled = { ...defaultEnabled }
   if (input.enabled && typeof input.enabled === 'object')
     for (const id of Object.keys(defaultEnabled) as ExchangeId[])
@@ -128,13 +121,13 @@ export interface Watchlist {
   symbols: MarketKey[]
 }
 
-export function migrateLists(value: unknown): Watchlist[] {
+export function parseLists(value: unknown): Watchlist[] {
   const fallback: Watchlist[] = [
     {
       id: 'favorites',
       name: 'Favorites',
       symbols: ['BTC', 'ETH', 'SOL', 'HYPE', 'XRP', 'DOGE', 'AVAX', 'LINK'].map(
-        legacyMarketKey,
+        hyperliquidPerpKey,
       ),
     },
   ]
@@ -145,7 +138,7 @@ export function migrateLists(value: unknown): Watchlist[] {
     const row = entry as { id?: unknown; name?: unknown; symbols?: unknown }
     if (typeof row.id !== 'string' || typeof row.name !== 'string') continue
     const symbols = Array.isArray(row.symbols)
-      ? [...new Set(row.symbols.map((symbol) => migrateMarketKey(symbol)).filter((symbol): symbol is MarketKey => !!symbol))]
+      ? [...new Set(row.symbols.filter(isMarketKey))]
       : []
     if (!lists.some((list) => list.id === row.id))
       lists.push({ id: row.id, name: row.name, symbols })
@@ -155,7 +148,6 @@ export function migrateLists(value: unknown): Watchlist[] {
   return lists
 }
 
-/** Converts a stored drawing key to the current market identity. */
 export function initialDesk(options: GlobalOptions): Desk {
   const pane: Pane = {
     id: 'main',
@@ -190,11 +182,9 @@ export function validateDesk(input: unknown): Desk {
   const ids = new Set<string>()
   for (const p of d.panes) {
     if (!p || !p.id) throw Error('Invalid chart in workspace.')
-    const legacy = p as Pane & { symbol?: string }
-    const market = migrateMarketKey(legacy.market ?? legacy.symbol)
     if (
       ids.has(p.id) ||
-      !market ||
+      !isMarketKey(p.market) ||
       !intervals.includes(p.interval) ||
       !Array.isArray(p.studies) ||
       p.studies.some(
@@ -206,8 +196,6 @@ export function validateDesk(input: unknown): Desk {
       )
     )
       throw Error('Invalid chart in workspace.')
-    p.market = market
-    delete legacy.symbol
     ids.add(p.id)
     p.appearance = parseAppearance(p.appearance)
   }
@@ -242,8 +230,7 @@ export function snapshot(
     desk: clone(desk),
     drawings: Object.fromEntries(
       Object.entries(preferences())
-        .filter(([k]) => prefixes.some((p) => k.startsWith(p)))
-        .map(([k, v]) => [migrateDrawingKey(k), v]),
+        .filter(([k]) => prefixes.some((p) => k.startsWith(p))),
     ),
     watchId,
     sidebar,
@@ -252,12 +239,7 @@ export function snapshot(
 }
 export function restore(saved: SavedDesk): Desk {
   const desk = validateDesk(clone(saved.desk))
-  const drawings = Object.fromEntries(
-    Object.entries(saved.drawings).map(([key, value]) => [
-      migrateDrawingKey(key),
-      value,
-    ]),
-  )
+  const drawings = saved.drawings
   // Each saved pane owns a stable working copy. Reloading discards unsaved drawing edits.
   for (const [index, p] of desk.panes.entries()) {
     const old = drawingPrefix(p.id)

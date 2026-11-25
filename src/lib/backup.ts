@@ -1,4 +1,4 @@
-import { migrateOptions, validateDesk, type SavedDesk } from './desk'
+import { parseOptions, validateDesk, type SavedDesk } from './desk'
 import { intervals } from './market'
 import { catalogue, parseAppearance, toolNames } from './studies'
 import type { SavedBars } from './storage'
@@ -55,7 +55,6 @@ export function parseBackup(input: unknown) {
   )
   const prefs = input.preferences
   if ('desk' in prefs) validateDesk(prefs.desk)
-  if ('appearance' in prefs) parseAppearance(prefs.appearance)
   if ('named' in prefs) {
     requireField(Array.isArray(prefs.named), 'saved workspaces')
     for (const value of prefs.named) {
@@ -95,34 +94,21 @@ export function parseBackup(input: unknown) {
   if ('options' in prefs) {
     const o = prefs.options
     requireField(record(o), 'application settings')
-    const migrated = migrateOptions(o)
+    const options = parseOptions(o)
     requireField(
-      !!migrated.market &&
-        intervals.some((i) => i === migrated.interval) &&
-        ['line', 'area', 'candles'].some((m) => m === migrated.mode) &&
-        ['light', 'dark'].some((t) => t === migrated.theme) &&
-        typeof migrated.startup === 'string' &&
-        [150, 350, 1000].some((n) => n === migrated.batch),
+      !!options.market &&
+        intervals.some((i) => i === options.interval) &&
+        ['line', 'area', 'candles'].some((m) => m === options.mode) &&
+        ['light', 'dark'].some((t) => t === options.theme) &&
+        typeof options.startup === 'string' &&
+        [150, 350, 1000].some((n) => n === options.batch),
       'application settings',
     )
   }
-  if ('markets' in prefs)
-    requireField(
-      Array.isArray(prefs.markets) &&
-        prefs.markets.every(
-          (m) => record(m) && text(m.symbol) && record(m.context),
-        ),
-      'cached markets',
-    )
-  for (const key of ['watch', 'quick', 'studyFavorites', 'studyRecent'])
+  for (const key of ['quick', 'studyFavorites', 'studyRecent'])
     if (key in prefs) requireField(strings(prefs[key]), key)
-  for (const key of ['listId', 'savedId', 'symbol'])
+  for (const key of ['listId', 'savedId'])
     if (key in prefs) requireField(text(prefs[key]), key)
-  if ('interval' in prefs)
-    requireField(
-      intervals.some((i) => i === prefs.interval),
-      'timeframe',
-    )
   if ('keys' in prefs)
     requireField(
       record(prefs.keys) && Object.values(prefs.keys).every(text),
@@ -132,7 +118,6 @@ export function parseBackup(input: unknown) {
     requireField(record(prefs.presets), 'presets')
     Object.values(prefs.presets).forEach(parseAppearance)
   }
-  if ('studies' in prefs) studies(prefs.studies)
   if ('studyTemplates' in prefs) {
     requireField(record(prefs.studyTemplates), 'indicator templates')
     Object.values(prefs.studyTemplates).forEach(studies)

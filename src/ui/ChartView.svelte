@@ -12,7 +12,6 @@
   import { ChartFeed, type HistoryState } from '../lib/chart-data'
   import { chartStyles, registerTools, syncStudies } from '../lib/chart-tools'
   import {
-    catalogue,
     toolNames,
     shortName,
     type Study,
@@ -29,7 +28,7 @@
   } from '../lib/drawings'
   import { drawingPrefix } from '../lib/desk'
   import { intervalMs } from '../lib/market'
-  import { Pencil, Copy, Lock, Unlock, Trash2, Settings2 } from '@lucide/svelte'
+  import { Copy, Lock, Unlock, Trash2, Settings2 } from '@lucide/svelte'
   import { exportCharts } from '../lib/export-chart'
   let {
     market,
@@ -95,8 +94,7 @@
   let objects = $state.raw<DrawingState>(emptyDraw),
     contextValue = $state<{ value?: number; timestamp?: number }>({}),
     contextError = $state(''),
-    syncing = false,
-    notice = $state('')
+    syncing = false
   const selected = $derived(
     objects.items.find((i) => i.id === objects.selected),
   )

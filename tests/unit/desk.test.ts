@@ -9,14 +9,13 @@ import {
   validateDesk,
   globalDefaults,
   initialDesk,
-  migrateOptions,
-  migrateLists,
+  parseOptions,
   snapshot,
   restore,
   type Desk,
 } from '../../src/lib/desk'
-import { migrateDrawingStorage, prefix } from '../../src/lib/storage'
-import { legacyMarketKey } from '../../src/lib/exchanges/identity'
+import { prefix } from '../../src/lib/storage'
+import { hyperliquidPerpKey } from '../../src/lib/exchanges/identity'
 
 let store: Map<string, string>
 beforeEach(() => {
@@ -69,7 +68,7 @@ function pane(market: string, id = 'main') {
     appearance: defaultAppearance,
   }
 }
-function desk(panes: ReturnType<typeof pane>[] = [pane(legacyMarketKey('BTC'))]): Desk {
+function desk(panes: ReturnType<typeof pane>[] = [pane(hyperliquidPerpKey('BTC'))]): Desk {
   return {
     active: 0,
     layout: panes.length === 1 ? 'single' : 'horizontal',
@@ -100,25 +99,8 @@ it('validates imported numeric and timezone settings', () => {
   expect(() => parseAppearance({ precision: -5 })).toThrow()
   expect(() => parseAppearance({ zone: 'wrong/zone' })).toThrow()
 })
-it('migrates legacy options and watchlists without losing Hyperliquid data', () => {
-  const options = migrateOptions({ symbol: 'ETH', interval: '4h' })
-  expect(options.market).toBe('hyperliquid:perp:ETH')
-  expect(options.defaultExchange).toBe('hyperliquid')
-  expect(options.enabled.hyperliquid).toBe(true)
-  expect(options.interval).toBe('4h')
-  const lists = migrateLists([
-    { id: 'favorites', name: 'Favorites', symbols: ['BTC', 'ETH', 'BTC'] },
-    { id: 'layer', name: 'Layer ones', symbols: ['SOL', 'okx:perp:SOL-USDT-SWAP'] },
-  ])
-  expect(lists[0].symbols).toEqual([
-    'hyperliquid:perp:BTC',
-    'hyperliquid:perp:ETH',
-  ])
-  expect(lists[1].symbols).toEqual([
-    'hyperliquid:perp:SOL',
-    'okx:perp:SOL-USDT-SWAP',
-  ])
-  const withoutHyperliquid = migrateOptions({
+it('uses an enabled default exchange', () => {
+  const withoutHyperliquid = parseOptions({
     defaultExchange: 'hyperliquid',
     enabled: {
       hyperliquid: false,
@@ -129,17 +111,7 @@ it('migrates legacy options and watchlists without losing Hyperliquid data', () 
   })
   expect(withoutHyperliquid.defaultExchange).toBe('binance')
 })
-it('migrates legacy pane symbols and preserves mixed-exchange layouts', () => {
-  const legacy = desk([
-    { ...pane('BTC'), symbol: 'BTC' },
-    { ...pane('ETH', 'two'), symbol: 'ETH' },
-  ] as never)
-  const validated = validateDesk(legacy)
-  expect(validated.panes.map((p) => p.market)).toEqual([
-    'hyperliquid:perp:BTC',
-    'hyperliquid:perp:ETH',
-  ])
-  expect('symbol' in validated.panes[0]).toBe(false)
+it('preserves mixed-exchange layouts', () => {
   const mixed = validateDesk(
     desk([
       pane('binance:spot:BTCUSDT'),
@@ -154,16 +126,6 @@ it('migrates legacy pane symbols and preserves mixed-exchange layouts', () => {
   expect(grid.panes).toHaveLength(4)
   expect(grid.panes[0].market).toBe('binance:spot:BTCUSDT')
   expect(grid.panes[2].market).toBe(globalDefaults.market)
-})
-it('copies legacy drawing blobs to market-scoped keys', () => {
-  store.set(prefix + 'drawings.BTC', JSON.stringify([{ name: 'trendLine' }]))
-  store.set(prefix + 'drawings.binance:spot:BTCUSDT', JSON.stringify([]))
-  migrateDrawingStorage()
-  expect(
-    JSON.parse(store.get(prefix + 'drawings.hyperliquid:perp:BTC')!),
-  ).toEqual([{ name: 'trendLine' }])
-  expect(store.get(prefix + 'drawings.BTC')).toBeTruthy()
-  expect(store.get(prefix + 'storageMigration')).toBe('2')
 })
 it('saves and restores drawings scoped to mixed markets', () => {
   store.set(

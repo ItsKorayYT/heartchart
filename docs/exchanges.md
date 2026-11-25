@@ -35,12 +35,6 @@ Hyperliquid spot pairs use the readable `BASE/QUOTE` name in the identity. The
 public API addresses non-canonical pairs as `@<spotIndex>`; that native API symbol
 is stored separately on the instrument and used for REST/WebSocket requests.
 
-Legacy releases stored bare Hyperliquid symbols such as `BTC`. They are migrated
-to `hyperliquid:perp:BTC` when local storage, saved workspaces, watchlists,
-drawings or backups load. Old drawing blobs are copied to market-scoped keys and
-the original keys are left intact. IndexedDB candle caches written under
-`BTC/1h` are adopted when the new `hyperliquid:perp:BTC/1h` key is first read.
-
 ## Endpoints used
 
 | Venue | REST | Public WebSocket |
@@ -180,11 +174,8 @@ triggers discovery only.
 Discovered instruments and the latest discovery statistics are cached in local
 storage per venue. On reload, offline reopening, or before background discovery
 finishes, charts can render from that cache and from IndexedDB candle history.
-Legacy Hyperliquid market metadata (`markets` preference) is converted on first
-load so existing offline history keeps working.
 
-Cache keys include the full market identity. The legacy `SYMBOL/interval` cache
-key is used as a read fallback only for Hyperliquid perpetuals.
+Cache keys include the full market identity.
 
 ## CORS and regional access
 
@@ -232,4 +223,4 @@ npm run test:browser
 The browser suite uses real mainnet data. `tests/browser/exchanges.spec.ts`
 verifies Hyperliquid spot/perps, Binance spot/perps, Bybit spot/perps and OKX
 spot/swaps, mixed-exchange four-chart workspaces, drawings scoped by market,
-exchange settings, disabled venues and legacy Hyperliquid migration.
+exchange settings and disabled venues.

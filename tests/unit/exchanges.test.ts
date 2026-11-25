@@ -15,9 +15,7 @@ import { BybitBook, OkxBook, patchLevels } from '../../src/lib/exchanges/book'
 import {
   marketKey,
   parseMarketKey,
-  migrateMarketKey,
-  migrateDrawingKey,
-  legacyMarketKey,
+  hyperliquidPerpKey,
 } from '../../src/lib/exchanges/identity'
 import { intervals, type Candle } from '../../src/lib/market'
 
@@ -35,7 +33,7 @@ describe('identity', () => {
       marketKey('bybit', 'perp', 'BTCUSDT'),
       marketKey('okx', 'spot', 'BTC-USDT'),
       marketKey('okx', 'perp', 'BTC-USDT-SWAP'),
-      legacyMarketKey('BTC'),
+      hyperliquidPerpKey('BTC'),
     ]
     expect(new Set(keys).size).toBe(keys.length)
     expect(parseMarketKey('okx:perp:BTC-USDT-SWAP')).toEqual({
@@ -44,21 +42,6 @@ describe('identity', () => {
       symbol: 'BTC-USDT-SWAP',
     })
     expect(parseMarketKey('not-a-market')).toBeNull()
-  })
-  it('migrates legacy bare Hyperliquid symbols in panes and drawing keys', () => {
-    expect(migrateMarketKey('ETH')).toBe('hyperliquid:perp:ETH')
-    expect(migrateMarketKey('hyperliquid:spot:HYPE/USDC')).toBe(
-      'hyperliquid:spot:HYPE/USDC',
-    )
-    expect(migrateDrawingKey('drawings.ETH')).toBe(
-      'drawings.hyperliquid:perp:ETH',
-    )
-    expect(migrateDrawingKey('pane.abc.drawings.BTC')).toBe(
-      'pane.abc.drawings.hyperliquid:perp:BTC',
-    )
-    expect(migrateDrawingKey('drawings.binance:perp:BTCUSDT')).toBe(
-      'drawings.binance:perp:BTCUSDT',
-    )
   })
 })
 

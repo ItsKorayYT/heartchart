@@ -11,8 +11,7 @@ import {
   type OrderBook,
   type Trade,
 } from './types'
-import { hyperliquidIntervals } from './common'
-import { legacyMarketKey, parseMarketKey } from './identity'
+import { parseMarketKey } from './identity'
 import { read, save } from '../storage'
 import { intervals, type Interval, type Candle } from '../market'
 
@@ -80,75 +79,6 @@ export class ExchangeHub {
 
   /** Restores the last discovery result so charts can load from cache offline. */
   private hydrate() {
-    const legacy = read<
-      {
-        symbol: string
-        sizeDecimals?: number
-        maxLeverage?: number
-        context?: Record<string, string>
-      }[]
-    >('markets', [])
-    if (legacy.length && !this.instruments.get('hyperliquid')?.length) {
-      const instruments: Instrument[] = []
-      const stats: Record<MarketKey, MarketStats> = {}
-      for (const row of legacy) {
-        if (!row?.symbol) continue
-        const base = row.symbol.split(':').at(-1) ?? row.symbol
-        const sizePrecision = Math.max(
-          0,
-          Math.min(12, row.sizeDecimals ?? 5),
-        )
-        const key = legacyMarketKey(row.symbol)
-        instruments.push({
-          key,
-          exchange: 'hyperliquid',
-          type: 'perp',
-          symbol: row.symbol,
-          base,
-          quote: 'USD',
-          display: base + '/USD',
-          name: base + ' perpetual',
-          pricePrecision: -1,
-          sizePrecision,
-          tickSize: 0,
-          stepSize: 10 ** -sizePrecision,
-          contractSize: 1,
-          maxLeverage: row.maxLeverage,
-          fundingIntervalHours: 1,
-          timeframes: [...hyperliquidIntervals],
-        })
-        const ctx = row.context
-        const price = Number(ctx?.markPx)
-        if (Number.isFinite(price))
-          stats[key] = {
-            markPrice: price,
-            price,
-            midPrice: ctx?.midPx ? Number(ctx.midPx) : undefined,
-            prevDayPrice: ctx?.prevDayPx ? Number(ctx.prevDayPx) : undefined,
-            quoteVolume24h: ctx?.dayNtlVlm
-              ? Number(ctx.dayNtlVlm)
-              : undefined,
-            fundingRate: ctx?.funding ? Number(ctx.funding) : undefined,
-            openInterest: ctx?.openInterest
-              ? Number(ctx.openInterest)
-              : undefined,
-            openInterestValue:
-              ctx?.openInterest && Number.isFinite(price)
-                ? Number(ctx.openInterest) * price
-                : undefined,
-            oraclePrice: ctx?.oraclePx ? Number(ctx.oraclePx) : undefined,
-            fundingIntervalHours: 1,
-            updatedAt: Date.now(),
-          }
-      }
-      if (instruments.length) {
-        this.instruments.set('hyperliquid', instruments)
-        for (const [key, value] of Object.entries(stats))
-          this.stats.set(key, value)
-        save('instruments.hyperliquid', instruments)
-        save('stats.hyperliquid', stats)
-      }
-    }
     for (const id of exchangeIds) {
       const cached = read<Instrument[] | undefined>('instruments.' + id, undefined)
       if (cached?.length)

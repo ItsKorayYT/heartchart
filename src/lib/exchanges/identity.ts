@@ -64,24 +64,8 @@ export const isMarketKey = (value: unknown): value is MarketKey =>
   parseMarketKey(value) !== null
 
 /** Hyperliquid perpetual identity used by every release before multi-exchange. */
-export const legacyMarketKey = (symbol: string): MarketKey =>
+export const hyperliquidPerpKey = (symbol: string): MarketKey =>
   marketKey('hyperliquid', 'perp', symbol)
-
-/**
- * Accepts a current identity or a legacy bare Hyperliquid symbol.
- * Returns null for malformed input.
- */
-export function migrateMarketKey(
-  value: unknown,
-  fallbackExchange: ExchangeId = 'hyperliquid',
-): MarketKey | null {
-  const parsed = parseMarketKey(value)
-  if (parsed) return marketKey(parsed.exchange, parsed.type, parsed.symbol)
-  if (typeof value !== 'string') return null
-  const symbol = value.trim()
-  if (!symbol) return null
-  return marketKey(fallbackExchange, 'perp', symbol)
-}
 
 export function marketSymbol(key: MarketKey): string {
   return parseMarketKey(key)?.symbol ?? key
@@ -93,14 +77,6 @@ export function marketExchange(key: MarketKey): ExchangeId | undefined {
 
 export function marketType(key: MarketKey): MarketType | undefined {
   return parseMarketKey(key)?.type
-}
-
-/** Converts a stored drawing key to the current market identity. */
-export function migrateDrawingKey(key: string): string {
-  const match = /^(drawings\.|pane\..+\.drawings\.)(.+)$/.exec(key)
-  if (!match) return key
-  const suffix = match[2]
-  return match[1] + (isMarketKey(suffix) ? suffix : legacyMarketKey(suffix))
 }
 
 export function exchangeLabel(exchange: ExchangeId | undefined): string {

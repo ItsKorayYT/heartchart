@@ -91,15 +91,9 @@ Scrolling backward loads earlier pages within each venue's limits: Hyperliquid
 5,000 candles per interval, Binance 1,000 (spot) or 1,500 (USDT-M) per request,
 Bybit 1,000, and OKX 300 with automatic pagination. Missing candles remain gaps in
 the exchange series. A market with less available history may have a shorter
-chart. IndexedDB holds retrieved candles under the full market identity; legacy
-Hyperliquid candle keys are adopted on first read. Local storage holds the
+chart. IndexedDB holds retrieved candles under the full market identity. Local storage holds the
 workspace, market identities, watchlists, studies, appearance, sidebar state and
 market-specific drawings.
-
-Hyperliquid user data from earlier releases is migrated on load. Bare symbols such
-as `BTC` become `hyperliquid:perp:BTC`; legacy drawing blobs are copied to
-market-scoped keys; saved workspaces, watchlists and backups are upgraded. The
-original keys are retained, so a rollback does not lose local data.
 
 This release supports spot and perpetual markets from Hyperliquid, Binance, Bybit
 and OKX with single, side-by-side, stacked, and four-chart workspaces. Browser data
@@ -120,20 +114,20 @@ historical pagination, offline reopening, Chrome installation and touch input. T
 multi-exchange suite verifies Hyperliquid spot/perpetual, Binance spot/USDT-M,
 Bybit spot/linear and OKX spot/swap markets, filters, live trades and order books,
 mixed-exchange four-chart layouts, per-market drawings, exchange settings,
-disabled venues and legacy data migration. Screenshots and a headless interaction
+and disabled venues. Screenshots and a headless interaction
 timing sample are written under `.qa/`. The layout suite covers 360, 390, 768, 1024,
 1440 and 1920 pixels plus landscape.
 
 ## Implementation
 
-- `src/lib/exchanges/` contains the provider interface, identity and migration
+- `src/lib/exchanges/` contains the provider interface, identity
   helpers, HTTP client, per-venue adapters, order-book reducers and the shared
   exchange hub.
 - `src/lib/stream.ts` implements the reconnecting, reference-counted channel
   socket used by all providers.
 - `src/lib/market.ts` holds candle primitives, formatting and interval helpers.
   `src/lib/chart-data.ts` adapts historical and streaming data to KLineChart;
-  `src/lib/storage.ts` manages candle cache and preference migration.
+  `src/lib/storage.ts` manages candle cache and preferences.
 - `src/lib/workspace.svelte.ts` coordinates discovery, active-market statistics,
   trades and per-pane subscriptions.
 - `src/lib/desk.ts`, `studies.ts`, `calculations.ts` and `drawings.ts` implement
