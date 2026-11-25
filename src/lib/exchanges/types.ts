@@ -51,6 +51,10 @@ export interface MarketStats {
   price?: number
   markPrice?: number
   midPrice?: number
+  bidPrice?: number
+  askPrice?: number
+  high24h?: number
+  low24h?: number
   prevDayPrice?: number
   changePct?: number
   baseVolume24h?: number

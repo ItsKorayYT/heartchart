@@ -35,6 +35,7 @@
     RotateCcw,
     Rewind,
     Bell,
+    ScanSearch,
     Search,
     Settings2,
     SlidersHorizontal,
@@ -128,6 +129,7 @@
     | 'keys'
     | 'clear'
     | 'alerts'
+    | 'screener'
     | null
   let options = $state<GlobalOptions>(
       parseOptions(read('options', globalDefaults)),
@@ -201,6 +203,7 @@
     alertLevel = $state<number | undefined>(),
     alertMarket = $state('')
   let alertDialog = $state.raw<Promise<typeof import('./ui/AlertManager.svelte')>>()
+  let screenerDialog = $state.raw<Promise<typeof import('./ui/Screener.svelte')>>()
   let alertAudio: AudioContext | undefined
   const alertMemory = new Map<string, AlertMemory>(Object.entries(read<Record<string, AlertMemory> | null>('alertMemory', {}) ?? {})
     .filter(([, memory]) => memory && Number.isFinite(memory.time) && Number.isFinite(memory.value)))
@@ -663,7 +666,8 @@
     if (m === 'markets') marketDialog ??= import('./ui/MarketSearch.svelte')
     if (m === 'indicators') studyDialog ??= import('./ui/StudyMenu.svelte')
     if (m === 'alerts') alertDialog ??= import('./ui/AlertManager.svelte')
-    if (m === 'markets' || m === 'application' || m === 'alerts') session?.ensureDiscovery()
+    if (m === 'screener') screenerDialog ??= import('./ui/Screener.svelte')
+    if (m === 'markets' || m === 'application' || m === 'alerts' || m === 'screener') session?.ensureDiscovery()
     modal = m
     await tick()
     if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
@@ -696,6 +700,10 @@
     l.symbols = l.symbols.includes(key)
       ? l.symbols.filter((x) => x !== key)
       : [...l.symbols, key]
+  }
+  function addToWatchlist(key: MarketKey, id: string) {
+    const list = lists.find((item) => item.id === id)
+    if (list && !list.symbols.includes(key)) list.symbols = [...list.symbols, key]
   }
   function pickInterval(i: Interval) {
     if (!timeframes.includes(i)) return
@@ -851,6 +859,10 @@
     }
     if (k === 'alerts') {
       openAlerts()
+      return
+    }
+    if (k === 'screener') {
+      if (!replay) void open('screener')
       return
     }
     if (k === 'immersive') immersive = !immersive
@@ -1027,6 +1039,8 @@
         aria-label="Save workspace"
         onclick={() => run('save')}><Save size={15} />Save</button
       >
+      {#if !replay}<button class="screen-navigation" aria-label="Market screener" title="Market screener"
+        onclick={() => open('screener')}><ScanSearch size={15} />Screener</button>{/if}
     </nav>
     <div class="app-actions">
       {#if appearance.connection}<span class="feed" class:connected={connected && !replay}
@@ -1617,7 +1631,8 @@
         mobileWatch = true
         close()
       }}><Star />Watchlist</button
-    >{/if}<button onclick={() => open('markets')}><Search />Markets</button><button
+    >{/if}<button onclick={() => open('markets')}><Search />Markets</button>
+    {#if !replay}<button class="mobile-screener" onclick={() => open('screener')}><ScanSearch />Screener</button>{/if}<button
       onclick={() => open('tools')}><PencilRuler />Draw</button
     ><button onclick={() => open('application')}><Settings2 />Settings</button>
   </nav>
@@ -1635,6 +1650,7 @@
       <div
         class="dialog"
         class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts'}
+        class:screener-dialog={modal === 'screener'}
         bind:this={dialog}
         tabindex="-1"
         role="dialog"
@@ -1673,13 +1689,18 @@
                 application: 'Application settings',
                 workspaces: 'Workspaces',
                 alerts: 'Alert manager',
+                screener: 'Market screener',
               }[modal]}
             </h2>
             <button class="icon-btn" aria-label="Close" onclick={close}
               ><X size={18} /></button
             >
           </div>
-          {#if modal === 'alerts'}{#await alertDialog then module}{#if module}<module.default
+          {#if modal === 'screener'}{#await screenerDialog then module}{#if module}<module.default
+            markets={session?.markets ?? []} stats={session?.stats ?? {}} {lists}
+            activeList={listId} hub={session?.hub} {select} addToList={addToWatchlist}
+          />{/if}{/await}
+          {:else if modal === 'alerts'}{#await alertDialog then module}{#if module}<module.default
             rules={alerts} history={alertHistory} markets={session?.markets ?? []}
             current={alertMarket} level={alertLevel}
             sound={alertSound} notifications={alertNotifications} permission={notificationPermission}
@@ -1817,4 +1838,10 @@
   .timeframe-library summary { cursor: pointer; }
   .timeframe-library span { display: inline-flex; align-items: center; gap: 3px; margin-inline-end: 5px; }
   .timeframe-library button { padding: 2px; }
+  .screen-navigation { display: inline-flex; gap: 5px; align-items: center; padding: 5px 8px; }
+  .screener-dialog { width: min(1150px, 96vw); max-height: min(92dvh, 960px); }
+  @media (max-width: 700px) {
+    .screener-dialog { width: 100%; }
+    .mobile-nav:has(.mobile-screener) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  }
 </style>

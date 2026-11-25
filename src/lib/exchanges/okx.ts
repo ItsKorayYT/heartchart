@@ -65,6 +65,8 @@ interface Ticker {
   askPx: string
   bidPx: string
   open24h: string
+  high24h?: string
+  low24h?: string
   vol24h: string
   volCcy24h: string
   ts: string
@@ -489,6 +491,10 @@ function tickerStats(row: Ticker, swap: boolean): MarketStats {
     : number(row.volCcy24h)
   return {
     price: last,
+    bidPrice: number(row.bidPx),
+    askPrice: number(row.askPx),
+    high24h: number(row.high24h),
+    low24h: number(row.low24h),
     midPrice:
       number(row.bidPx) !== undefined && number(row.askPx) !== undefined
         ? (number(row.bidPx)! + number(row.askPx)!) / 2

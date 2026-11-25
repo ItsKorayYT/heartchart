@@ -21,3 +21,9 @@ Open the bell in the chart toolbar or watchlist. To prefill a price, open the ch
 Price conditions use public trades. Absolute percentage change uses the venue's rolling 24-hour statistic when available. Funding levels are percentages per settlement interval, open interest is in base units, and volume is in the market's quote currency. Recurring alerts rearm when a reading crosses back out of the condition. Readings during a cooldown update the condition without producing a delayed notification.
 
 Heartchart must remain open and connected. Browser sound may require an interaction after reload. Desktop notifications require browser permission. Alert rules and the most recent 500 triggers are stored locally and included in backups. Delivery is muted during historical replay.
+
+## Market screener
+
+Open **Screener** from the workspace navigation. Filter across exchanges, market types, quote currencies, and watchlists, or start from a built-in screen. The **Columns** and **Saved screens** menus keep local preferences. Selecting a market opens it in the active chart. Use the watchlist column to add it to the selected list.
+
+The screener uses venue snapshots already retrieved for discovery and refresh. Loading a row's 24-hour chart requests that market's hourly history on demand. The 24-hour range is the high minus the low as a percentage of their midpoint. It is a range-based volatility measure. Spread is measured in basis points of the midpoint. Funding displays the venue's raw rate and sorts or filters by its linearly scaled 8-hour equivalent. Price, volume, and open-interest amounts are grouped by quote currency when all quotes are shown.

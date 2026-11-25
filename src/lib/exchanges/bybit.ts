@@ -106,6 +106,10 @@ const decimals = (value: unknown) => {
 
 const tickerStats = (row: Ticker, perp: boolean): MarketStats => ({
   price: number(row.lastPrice),
+  bidPrice: number(row.bid1Price),
+  askPrice: number(row.ask1Price),
+  high24h: number(row.highPrice24h),
+  low24h: number(row.lowPrice24h),
   markPrice: number(row.markPrice),
   indexPrice: number(row.indexPrice),
   midPrice:

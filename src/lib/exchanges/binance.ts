@@ -58,6 +58,10 @@ interface SpotTicker {
   volume: string
   quoteVolume: string
   priceChangePercent: string
+  bidPrice?: string
+  askPrice?: string
+  highPrice?: string
+  lowPrice?: string
 }
 interface FuturesTicker extends SpotTicker {
   lastQty?: string
@@ -499,6 +503,10 @@ function tickerStats(row: SpotTicker): MarketStats | undefined {
   const open = number(row.openPrice)
   return {
     price,
+    bidPrice: number(row.bidPrice),
+    askPrice: number(row.askPrice),
+    high24h: number(row.highPrice),
+    low24h: number(row.lowPrice),
     prevDayPrice: open,
     changePct:
       number(row.priceChangePercent) ??
@@ -556,6 +564,10 @@ interface TickerEvent {
   v: string
   q: string
   P: string
+  b?: string
+  a?: string
+  h?: string
+  l?: string
 }
 interface MarkEvent {
   e: 'markPriceUpdate'
@@ -740,6 +752,10 @@ class BinanceFeed implements ExchangeFeed {
             volume: ticker.v,
             quoteVolume: ticker.q,
             priceChangePercent: ticker.P,
+            bidPrice: ticker.b,
+            askPrice: ticker.a,
+            highPrice: ticker.h,
+            lowPrice: ticker.l,
           })
           if (stats) cb(stats)
           return
