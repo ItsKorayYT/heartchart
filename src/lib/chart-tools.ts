@@ -1,0 +1,229 @@
+import {
+  registerIndicator,
+  registerOverlay,
+  type Chart,
+  type OverlayCreate,
+  type OverlayFigure,
+  type DeepPartial,
+  type Styles,
+} from 'klinecharts'
+import { catalogue, shortName, type Appearance, type Study } from './studies'
+import { registerDrawings } from './drawings'
+import { wilderAtr, sessionVwap } from './calculations'
+let registered = false
+export function registerTools() {
+  if (registered) return
+  registered = true
+  registerIndicator({
+    name: 'ATR',
+    calcParams: [14],
+    figures: [{ key: 'atr', title: 'ATR ', type: 'line' }],
+    calc: (data, ind) => wilderAtr(data, Number(ind.calcParams[0])),
+  })
+  registerIndicator({
+    name: 'VWAP',
+    series: 'price',
+    figures: [{ key: 'vwap', title: 'VWAP ', type: 'line' }],
+    calc: sessionVwap,
+  })
+  registerDrawings()
+}
+export function chartStyles(a: Appearance): DeepPartial<Styles> {
+  const text = {
+    color: a.axisColor,
+    size: a.fontSize,
+    family: 'IBM Plex Mono, monospace',
+    weight: 400,
+    marginStart: 8,
+    marginEnd: 7,
+  }
+  const axis = {
+    axisLine: { show: false },
+    tickLine: { show: false },
+    tickText: text,
+  }
+  return {
+    grid: {
+      show: a.grid,
+      horizontal: {
+        show: a.horizontalGrid,
+        color: a.gridColor,
+        style: 'solid',
+        size: 1,
+      },
+      vertical: {
+        show: a.verticalGrid,
+        color: a.gridColor,
+        style: 'solid',
+        size: 1,
+      },
+    },
+    candle: {
+      type: a.mode === 'candles' ? 'candle_solid' : 'area',
+      bar: {
+        upColor: a.up,
+        upBorderColor: a.upBorder,
+        upWickColor: a.upWick,
+        downColor: a.down,
+        downBorderColor: a.downBorder,
+        downWickColor: a.downWick,
+      },
+      area: {
+        lineColor: '#ada0ff',
+        lineSize: 2,
+        backgroundColor:
+          a.mode === 'area' ? 'rgba(166,149,255,.14)' : 'transparent',
+        point: { show: false },
+      },
+      priceMark: {
+        high: { show: false },
+        low: { show: false },
+        last: {
+          upColor: a.up,
+          downColor: a.down,
+          noChangeColor: a.up,
+          text: {
+            show: a.priceLabel,
+            color: a.labelColor,
+            size: a.fontSize,
+            family: text.family,
+            paddingLeft: 5,
+            paddingRight: 5,
+            borderRadius: 2,
+          },
+          line: { show: a.priceLine, style: 'dashed', dashedValue: [4, 4] },
+        },
+      },
+      tooltip: { showRule: 'none' },
+    },
+    indicator: {
+      tooltip: {
+        showRule: a.indicatorLabels ? 'always' : 'none',
+        offsetTop: 7,
+        offsetLeft: 14,
+        title: { color: '#b0adb9', size: a.fontSize, family: text.family },
+        legend: { color: '#92909d', size: 10, family: text.family },
+      },
+      lastValueMark: { show: false },
+    },
+    xAxis: { ...axis, show: a.timeAxis, size: a.timeAxis ? 29 : 0 },
+    yAxis: { ...axis, size: 72 },
+    separator: { color: '#292830', size: 1 },
+    crosshair: {
+      show: a.crosshair,
+      horizontal: {
+        line: { color: a.crossColor, style: a.crossStyle },
+        text: { backgroundColor: '#514b61' },
+      },
+      vertical: {
+        line: { color: a.crossColor, style: a.crossStyle },
+        text: { backgroundColor: '#514b61' },
+      },
+    },
+    overlay: {
+      line: { color: '#ac9dff', size: 1.5 },
+      point: { color: '#b7aaff', borderColor: '#29233c' },
+    },
+  }
+}
+const nativeCalc = new Map<
+  string,
+  ReturnType<Chart['getIndicators']>[number]['calc']
+>()
+export function syncStudies(
+  chart: Chart,
+  desired: Study[],
+  heights: Record<string, number>,
+  labels: boolean,
+) {
+  const current = chart.getIndicators()
+  for (const item of current)
+    if (!desired.some((s) => s.id === item.id))
+      chart.removeIndicator({ id: item.id })
+  for (const s of desired) {
+    const def = catalogue.find((d) => d.name === s.name)
+    if (!def) continue
+    let existing = current.find((i) => i.id === s.id)
+    const paneId =
+      s.pane === 'price' || (!s.pane && def.overlay) ? 'candle_pane' : s.id
+    if (existing && existing.paneId !== paneId) {
+      chart.removeIndicator({ id: s.id })
+      existing = undefined
+    }
+
+    const bars = [
+      {
+        upColor: s.color + 'a6',
+        downColor: '#c46272a6',
+        noChangeColor: '#88828e',
+      },
+    ]
+    const config = {
+      id: s.id,
+      name: s.name,
+      shortName: shortName(s.name),
+      calcParams: s.params,
+      visible: s.visible !== false,
+      styles: {
+        lines: [
+          { color: s.color, size: s.width ?? 1.2, style: s.stroke ?? 'solid' },
+          { color: '#8daacc', size: 1 },
+          { color: '#b77d9d', size: 1 },
+        ],
+        bars,
+        tooltip: {
+          showRule:
+            !labels || paneId === 'candle_pane'
+              ? ('none' as const)
+              : ('always' as const),
+        },
+      },
+    }
+    const display =
+      paneId === 'candle_pane'
+        ? {
+            ...config,
+            createTooltipDataSource: () => ({
+              name: '',
+              calcParamsText: '',
+              features: [],
+              legends: [],
+            }),
+          }
+        : config
+    if (existing) chart.overrideIndicator(display)
+    else {
+      chart.createIndicator({ ...display, paneId }, true)
+      if (paneId !== 'candle_pane') {
+        const saved = heights[s.id]
+        chart.setPaneOptions({
+          id: s.id,
+          height: Math.min(
+            window.innerHeight / 2,
+            saved ?? (window.innerWidth < 620 ? 83 : 108),
+          ),
+          minHeight: 45,
+        })
+      }
+    }
+    if (['MA', 'EMA', 'RSI', 'BOLL', 'MACD'].includes(s.name)) {
+      const current = chart.getIndicators({ id: s.id })[0]
+      if (!current) continue
+      if (!nativeCalc.has(s.name)) nativeCalc.set(s.name, current.calc)
+      const original = nativeCalc.get(s.name)!,
+        source = s.source ?? 'close'
+      chart.overrideIndicator({
+        id: s.id,
+        name: s.name,
+        calc:
+          source === 'close'
+            ? original
+            : (bars, indicator) =>
+                original(
+                  bars.map((b) => ({ ...b, close: b[source] })),
+                  indicator,
+                ),
+      })
+    }
+  }
+}

@@ -1,0 +1,585 @@
+<script lang="ts">
+  import { onMount, untrack } from 'svelte'
+  import {
+    utils,
+    init,
+    dispose,
+    type Chart,
+    type Crosshair,
+    type KLineData,
+  } from 'klinecharts'
+  import { CircleDot, RotateCcw, Crosshair as CrossIcon } from '@lucide/svelte'
+  import { ChartFeed, type HistoryState } from '../lib/chart-data'
+  import { chartStyles, registerTools, syncStudies } from '../lib/chart-tools'
+  import {
+    catalogue,
+    toolNames,
+    shortName,
+    type Study,
+    type Appearance,
+  } from '../lib/studies'
+  import { price, compact, type Interval, type Candle } from '../lib/market'
+  import type { ExchangeStream } from '../lib/stream'
+  import {
+    DrawingBook,
+    emptyDraw,
+    type Ink,
+    type DrawingState,
+  } from '../lib/drawings'
+  import { drawingPrefix } from '../lib/desk'
+  import { intervalMs } from '../lib/market'
+  import { Pencil, Copy, Lock, Unlock, Trash2, Settings2 } from '@lucide/svelte'
+  import { exportCharts } from '../lib/export-chart'
+  let {
+    symbol,
+    interval,
+    places,
+    size,
+    stream,
+    appearance,
+    studies,
+    refresh,
+    heights = {},
+    onheights,
+    onbar,
+    online,
+    rangeRequest,
+    paneId = 'main',
+    previousClose,
+    clock = 0,
+    action,
+    onobjects,
+    oncross,
+    onwindow,
+    magnet = 'normal',
+    onstudy,
+  }: {
+    paneId?: string
+    previousClose?: number
+    clock?: number
+    action?: (key: string) => void
+    onobjects?: (state: DrawingState) => void
+    oncross?: (timestamp: number | undefined) => void
+    onwindow?: (from: number, to: number) => void
+    magnet?: 'normal' | 'weak_magnet' | 'strong_magnet'
+    onstudy?: (id: string) => void
+    symbol: string
+    interval: Interval
+    places: number
+    size: number
+    stream: ExchangeStream
+    appearance: Appearance
+    studies: Study[]
+    refresh: number
+    heights?: Record<string, number>
+    onheights: (heights: Record<string, number>) => void
+    onbar: (b: Candle | undefined) => void
+    online: boolean
+    rangeRequest: { seq: number; bars: number } | null
+  } = $props()
+  let host: HTMLDivElement
+  let chart = $state.raw<Chart>(),
+    feed: ChartFeed | undefined,
+    book: DrawingBook | undefined
+  let status = $state<HistoryState>({ kind: 'loading' }),
+    last = $state.raw<Candle>(),
+    hover = $state.raw<KLineData>(),
+    current = $derived(hover ?? last)
+  let drawing = $state(''),
+    menu = $state<{ x: number; y: number } | null>(null)
+  let objects = $state.raw<DrawingState>(emptyDraw),
+    contextValue = $state<{ value?: number; timestamp?: number }>({}),
+    contextError = $state(''),
+    syncing = false,
+    notice = $state('')
+  const selected = $derived(
+    objects.items.find((i) => i.id === objects.selected),
+  )
+  let priorRefresh = -1,
+    rangeSeq = -1
+  onMount(() => {
+    registerTools()
+    const c = init(host, {
+      timezone: 'UTC',
+      locale: 'en-US',
+      styles: chartStyles(appearance),
+      thousandsSeparator: { sign: ',' },
+    })!
+    c.subscribeAction('onPaneDrag', () => {
+      const panes = c.getPaneOptions()
+      if (Array.isArray(panes))
+        onheights(
+          Object.fromEntries(
+            panes
+              .filter(
+                (p) =>
+                  p.id !== 'candle_pane' &&
+                  p.id !== 'x_axis_pane' &&
+                  p.height !== undefined,
+              )
+              .map((p) => [p.id, p.height]),
+          ),
+        )
+    })
+    c.setBarSpace(window.innerWidth < 600 ? 7.5 : 9)
+    c.setOffsetRightDistance(window.innerWidth < 600 ? 20 : 38)
+    feed = new ChartFeed(
+      c,
+      stream,
+      (s) => {
+        status = s
+      },
+      (bar) => {
+        last = bar
+        onbar(bar)
+      },
+    )
+    book = new DrawingBook(c, (state) => {
+      objects = state
+      drawing = state.active
+      onobjects?.(state)
+    })
+    c.subscribeAction('onVisibleRangeChange', () => {
+      if (syncing) return
+      const range = c.getVisibleRange(),
+        bars = c.getDataList(),
+        from = bars[Math.max(0, range.from)]?.timestamp,
+        to = bars[Math.min(bars.length - 1, range.to - 1)]?.timestamp
+      if (from && to && from < to) onwindow?.(from, to)
+    })
+    c.subscribeAction('onCrosshairChange', (data) => {
+      const cr = data as Crosshair | undefined
+      if (!appearance.crosshair || cr?.x === undefined) {
+        hover = undefined
+        return
+      }
+      const point = c.convertFromPixel([{ x: cr.x, y: cr.y ?? 0 }], {
+        paneId: cr.paneId,
+      })
+      const index = (Array.isArray(point) ? point[0] : point)?.dataIndex
+      hover = cr.kLineData ?? c.getDataList()[index ?? -1]
+      if (!syncing) oncross?.(hover?.timestamp)
+    })
+    const resize = new ResizeObserver(() => {
+      if (host.clientWidth && host.clientHeight) c.resize()
+    })
+    resize.observe(host)
+    chart = c
+    return () => {
+      resize.disconnect()
+      feed?.stop()
+      dispose(host)
+    }
+  })
+  $effect(() => {
+    const c = chart,
+      s = symbol,
+      i = interval,
+      p = places,
+      v = size,
+      r = refresh
+    if (!c) return
+    untrack(() => {
+      hover = undefined
+      book?.selectMarket(drawingPrefix(paneId) + s)
+      feed?.select(s, i, p, v, priorRefresh >= 0 && r !== priorRefresh)
+      priorRefresh = r
+    })
+  })
+  $effect(() => {
+    chart?.setStyles(chartStyles(appearance))
+  })
+  $effect(() => {
+    if (chart)
+      syncStudies(
+        chart,
+        appearance.volume ? studies : studies.filter((s) => s.name !== 'VOL'),
+        heights,
+        appearance.indicatorLabels,
+      )
+  })
+  $effect(() => {
+    if (
+      chart &&
+      rangeRequest &&
+      status.kind === 'ready' &&
+      rangeRequest.seq !== rangeSeq
+    ) {
+      rangeSeq = rangeRequest.seq
+      chart.setBarSpace(
+        Math.max(1, Math.min(50, (host.clientWidth - 100) / rangeRequest.bars)),
+      )
+      chart.scrollToRealTime()
+    }
+  })
+  $effect(() => {
+    chart?.setTimezone(
+      appearance.zone === 'local'
+        ? Intl.DateTimeFormat().resolvedOptions().timeZone
+        : appearance.zone,
+    )
+    const use12 = appearance.hour12
+    chart?.setFormatter({
+      formatDate: ({ dateTimeFormat, timestamp, template }) => {
+        const normal = utils.formatDate(dateTimeFormat, timestamp, template)
+        if (!use12 || !template.includes('HH')) return normal
+        return normal.replace(
+          /(\d{2}):(\d{2})/,
+          (_, h, m) =>
+            (Number(h) % 12 || 12) +
+            ':' +
+            m +
+            (Number(h) >= 12 ? ' PM' : ' AM'),
+        )
+      },
+    })
+  })
+  $effect(() => {
+    chart?.overrideYAxis({
+      paneId: 'candle_pane',
+      name: appearance.scale,
+      position: appearance.axisSide,
+      reverse: appearance.inverted,
+      gap: {
+        top: appearance.topMargin / 100,
+        bottom: appearance.bottomMargin / 100,
+      },
+    })
+  })
+  $effect(() => {
+    if (book) book.mode = magnet
+    void chart
+  })
+  $effect(() => {
+    const c = chart,
+      v = previousClose,
+      show = appearance.previousClose
+    if (!c) return
+    c.removeOverlay({ id: 'reference-close' })
+    if (show && v && Number.isFinite(v))
+      c.createOverlay({
+        id: 'reference-close',
+        name: 'horizontalStraightLine',
+        lock: true,
+        points: [{ value: v }],
+        styles: { line: { style: 'dashed', size: 1, color: '#b9a16d' } },
+      })
+  })
+  export function selectObject(id: string) {
+    book?.select(id)
+  }
+  export function editObject(id: string, p: Partial<Ink>) {
+    book?.patch(id, p)
+  }
+  export function duplicate(id: string) {
+    book?.duplicate(id)
+  }
+  export function deleteObject(id: string) {
+    book?.removeSelected(id)
+  }
+  export function capture() {
+    const rect = host.getBoundingClientRect()
+    if (!chart || !rect.width || !rect.height) return null
+    return {
+      url: chart.getConvertPictureUrl(true, 'png', appearance.background),
+      title: symbol + 'USD · ' + interval + ' · Hyperliquid',
+      rect,
+    }
+  }
+  export async function picture() {
+    const p = capture()
+    if (p)
+      await exportCharts([p], 'Heartchart-' + symbol + '-' + interval + '.png')
+    menu = null
+  }
+  export function csv() {
+    if (!chart) return
+    const rows = chart
+      .getDataList()
+      .map((b) =>
+        [
+          new Date(b.timestamp).toISOString(),
+          b.open,
+          b.high,
+          b.low,
+          b.close,
+          b.volume,
+        ].join(','),
+      )
+    const url = URL.createObjectURL(
+      new Blob([['UTC,Open,High,Low,Close,Volume', ...rows].join('\n')], {
+        type: 'text/csv',
+      }),
+    )
+    const a = document.createElement('a')
+    a.href = url
+    a.download = symbol + '-' + interval + '.csv'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  export function syncCross(timestamp?: number) {
+    if (!chart) return
+    const rect = chart.getSize('candle_pane', 'main')
+    const pt = timestamp
+      ? chart.convertToPixel([{ timestamp }], { paneId: 'candle_pane' })
+      : null
+    const x = Array.isArray(pt) ? pt[0]?.x : pt?.x
+    chart.executeAction(
+      'onCrosshairChange',
+      x === undefined
+        ? {}
+        : { x, y: (rect?.height ?? 0) / 2, paneId: 'candle_pane' },
+    )
+  }
+  export function syncWindow(from: number, to: number) {
+    if (!chart || syncing) return
+    const bars = chart.getDataList()
+    const start = bars.findIndex((b) => b.timestamp >= from),
+      end = bars.findIndex((b) => b.timestamp >= to)
+    if (start < 0 || end <= start) return
+    syncing = true
+    chart.setBarSpace(
+      Math.max(
+        1,
+        Math.min(
+          50,
+          (chart.getSize('candle_pane', 'main')?.width ?? host.clientWidth) /
+            (end - start + 1),
+        ),
+      ),
+    )
+    chart.scrollToDataIndex(end)
+    syncing = false
+  }
+  export function draw(tool: string) {
+    book?.draw(tool)
+  }
+  export function cancel() {
+    book?.cancel()
+    menu = null
+  }
+  export function undo() {
+    book?.undo()
+  }
+  export function redo() {
+    book?.redo()
+  }
+  export function clear() {
+    book?.clear()
+    menu = null
+  }
+  export function remove() {
+    book?.removeSelected()
+    menu = null
+  }
+  export function visible(v: boolean) {
+    book?.visibility(v)
+  }
+  export function fit() {
+    chart?.overrideYAxis({
+      paneId: 'candle_pane',
+      name: appearance.scale,
+      reverse: appearance.inverted,
+      position: appearance.axisSide,
+    })
+    chart?.scrollToRealTime(150)
+    menu = null
+  }
+  export function retry() {
+    feed?.select(symbol, interval, places, size, true)
+  }
+  function countdown(t: number, i: Interval, now: number) {
+    const end =
+      i === '1M'
+        ? Date.UTC(
+            new Date(t).getUTCFullYear(),
+            new Date(t).getUTCMonth() + 1,
+            1,
+          )
+        : t + intervalMs[i]
+    const n = Math.max(0, Math.ceil((end - now) / 1000))
+    return [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60]
+      .map((v) => String(v).padStart(2, '0'))
+      .join(':')
+  }
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      menu = null
+    } catch {
+      contextError = 'Clipboard unavailable. ' + value
+    }
+  }
+  function context(e: MouseEvent) {
+    e.preventDefault()
+    showContext(e.clientX, e.clientY)
+  }
+  export function showContext(clientX?: number, clientY?: number) {
+    const bounds = host.getBoundingClientRect(),
+      plot =
+        chart?.getDom('candle_pane', 'main')?.getBoundingClientRect() ?? bounds
+    const x = clientX ?? plot.left + plot.width / 2,
+      y = clientY ?? plot.top + plot.height / 2
+    const pt =
+      x >= plot.left && x <= plot.right && y >= plot.top && y <= plot.bottom
+        ? chart?.convertFromPixel([{ x: x - plot.left, y: y - plot.top }], {
+            paneId: 'candle_pane',
+          })
+        : undefined
+    contextValue = (Array.isArray(pt) ? pt[0] : pt) ?? {}
+    contextError = ''
+    menu = {
+      x: Math.max(2, Math.min(x - bounds.left, bounds.width - 200)),
+      y: Math.max(2, Math.min(y - bounds.top, bounds.height - 315)),
+    }
+  }
+</script>
+
+<svelte:window
+  onpointerdown={(e) => {
+    if (menu && !(e.target as Element).closest('.chart-context')) menu = null
+  }}
+/>
+<div
+  class="plot"
+  style:background={appearance.background}
+  style:--chart-bg={appearance.background}
+  style:--chart-text={appearance.axisColor}
+  role="region"
+  aria-label="Market price chart"
+  oncontextmenu={context}
+  onpointerleave={() => {
+    hover = undefined
+    oncross?.(undefined)
+  }}
+>
+  {#if appearance.watermark}<div class="chart-watermark">
+      {symbol}<small>{interval} · Heartchart</small>
+    </div>{/if}
+  <div class="legend">
+    <div class="chart-title">
+      <span>{symbol}USD</span><i>·</i>{interval}<i>·</i>Hyperliquid
+      <b class:streaming={online}></b>{#if !online}<small>Feed paused</small
+        >{/if}
+    </div>
+    {#if appearance.countdown && last}<small class="candle-clock"
+        >Close in {countdown(last.timestamp, interval, clock)}</small
+      >{/if}
+    {#if appearance.ohlc}<div class="ohlc">
+        {#each [['O', current?.open], ['H', current?.high], ['L', current?.low], ['C', current?.close]] as item}<span
+            >{item[0]}
+            <strong
+              class:up={current && current.close >= current.open}
+              class:down={current && current.close < current.open}
+              >{price(item[1], places)}</strong
+            ></span
+          >{/each}<span class="legend-vol"
+          >Vol <strong>{current ? compact(current.volume ?? 0) : '—'}</strong
+          ></span
+        >
+      </div>
+    {/if}{#if appearance.indicatorLabels && studies.length}<div
+        class="study-legend"
+      >
+        {#each studies.filter((s) => s.visible !== false && (s.name !== 'VOL' || appearance.volume)) as s}<button
+            title={'Configure ' + shortName(s.name)}
+            onclick={() => onstudy?.(s.id)}
+            ><i style:background={s.color}></i>{shortName(s.name)}
+            {s.params.join(', ')}</button
+          >{/each}
+      </div>{/if}
+  </div>
+  <div
+    class="chart-canvas"
+    bind:this={host}
+    style:visibility={status.kind === 'loading' ? 'hidden' : 'visible'}
+  ></div>
+  {#if drawing}<div class="draw-hint">
+      <CrossIcon size={13} />{toolNames[drawing]}<button onclick={cancel}
+        >Cancel</button
+      >
+    </div>{/if}
+  {#if status.kind === 'loading' || ((status.kind === 'error' || status.kind === 'empty') && !last)}
+    <div class="chart-message">
+      <CircleDot size={22} /><b
+        >{status.kind === 'loading'
+          ? 'Loading candles'
+          : status.kind === 'empty'
+            ? 'No candles in this interval'
+            : 'Candle history unavailable'}</b
+      >
+      {#if status.kind !== 'loading'}<span
+          >{online
+            ? 'The exchange did not return history.'
+            : 'Check your connection to Hyperliquid.'}</span
+        ><button onclick={retry}><RotateCcw size={13} /> Retry</button>{/if}
+    </div>
+  {:else if status.kind === 'cached' || status.kind === 'error' || status.kind === 'empty'}<button
+      class="cache-note"
+      onclick={retry}
+      >{status.kind === 'cached'
+        ? 'Cached history · ' + status.detail
+        : 'Historical candles unavailable'} · Retry</button
+    >{/if}
+  {#if selected && !drawing}<div
+      class="floating-editor"
+      aria-label="Selected drawing controls"
+    >
+      <input
+        type="color"
+        aria-label="Drawing color"
+        value={selected.color}
+        onchange={(e) =>
+          editObject(selected!.id, { color: e.currentTarget.value })}
+      /><button title="Drawing properties" onclick={() => action?.('objects')}
+        ><Settings2 size={15} /></button
+      ><button title="Duplicate drawing" onclick={() => duplicate(selected!.id)}
+        ><Copy size={14} /></button
+      ><button
+        title="Lock drawing"
+        onclick={() => editObject(selected!.id, { lock: !selected!.lock })}
+        >{#if selected.lock}<Lock size={14} />{:else}<Unlock
+            size={14}
+          />{/if}</button
+      ><button title="Delete drawing" onclick={() => remove()}
+        ><Trash2 size={14} /></button
+      >
+    </div>{/if}
+  {#if menu}<div
+      class="chart-context pop"
+      style:left={menu.x + 'px'}
+      style:top={menu.y + 'px'}
+    >
+      <button onclick={fit}>Reset chart view</button>
+      <button
+        disabled={contextValue.value === undefined}
+        onclick={() => copy(String(contextValue.value?.toFixed(places)))}
+        >Copy price</button
+      >
+      <button
+        disabled={!contextValue.timestamp}
+        onclick={() => copy(new Date(contextValue.timestamp!).toISOString())}
+        >Copy timestamp</button
+      >
+      <button
+        disabled={contextValue.value === undefined}
+        onclick={() => {
+          book?.at(contextValue.value!, contextValue.timestamp ?? Date.now())
+          menu = null
+        }}>Add horizontal line here</button
+      >
+      {#each [['indicators', 'Manage indicators'], ['objects', 'Drawing objects'], ['clear', 'Clear drawings'], ['settings', 'Chart settings']] as [k, label]}<button
+          onclick={() => {
+            menu = null
+            action?.(k)
+          }}>{label}</button
+        >{/each}
+      <button
+        onclick={() => {
+          visible(objects.hidden)
+          menu = null
+        }}>{objects.hidden ? 'Show' : 'Hide'} drawings</button
+      ><button onclick={picture}>Export chart PNG</button
+      >{#if contextError}<small>{contextError}</small>{/if}
+    </div>{/if}
+</div>

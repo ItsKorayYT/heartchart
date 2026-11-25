@@ -1,0 +1,225 @@
+import { preferences, prefix, save } from './storage'
+import {
+  defaultAppearance,
+  defaults,
+  parseAppearance,
+  catalogue,
+  type Appearance,
+  type Study,
+  type Mode,
+} from './studies'
+import { intervals, type Interval } from './market'
+export type Layout = 'single' | 'horizontal' | 'vertical' | 'grid'
+export const layouts: Record<Layout, string> = {
+  single: 'Single chart',
+  horizontal: 'Side by side',
+  vertical: 'Stacked charts',
+  grid: 'Four-chart grid',
+}
+export const paneCount = (layout: Layout) =>
+  layout === 'grid' ? 4 : layout === 'single' ? 1 : 2
+export interface Pane {
+  id: string
+  symbol: string
+  interval: Interval
+  studies: Study[]
+  heights?: Record<string, number>
+  appearance: Appearance
+}
+export interface Desk {
+  layout: Layout
+  active: number
+  panes: Pane[]
+  linkMarket: boolean
+  linkTime: boolean
+  linkCross: boolean
+  linkRange: boolean
+}
+export interface SavedDesk {
+  id: string
+  name: string
+  desk: Desk
+  drawings: Record<string, unknown>
+  watchId: string
+  sidebar: boolean
+  width: number
+}
+export interface GlobalOptions {
+  symbol: string
+  interval: Interval
+  mode: Mode
+  theme: 'dark' | 'light'
+  startup: string
+  batch: number
+}
+export const globalDefaults: GlobalOptions = {
+  symbol: 'BTC',
+  interval: '1h',
+  mode: 'candles',
+  theme: 'dark',
+  startup: '',
+  batch: 350,
+}
+export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
+export const drawingPrefix = (id: string) =>
+  id === 'main' ? 'drawings.' : 'pane.' + id + '.drawings.'
+export function initialDesk(options: GlobalOptions): Desk {
+  const pane: Pane = {
+    id: 'main',
+    symbol: options.symbol,
+    interval: options.interval,
+    appearance: { ...defaultAppearance, mode: options.mode },
+    studies: clone(defaults),
+  }
+  return {
+    layout: 'single',
+    active: 0,
+    panes: [pane],
+    linkMarket: false,
+    linkTime: false,
+    linkCross: false,
+    linkRange: false,
+  }
+}
+export function validateDesk(input: unknown): Desk {
+  const d = input as Desk
+  if (
+    !d ||
+    !Object.hasOwn(layouts, d.layout) ||
+    !Array.isArray(d.panes) ||
+    d.panes.length < paneCount(d.layout) ||
+    d.panes.length > 4 ||
+    !Number.isInteger(d.active) ||
+    d.active < 0 ||
+    d.active >= paneCount(d.layout)
+  )
+    throw Error('Invalid workspace layout.')
+  const ids = new Set<string>()
+  for (const p of d.panes) {
+    if (
+      !p ||
+      !p.id ||
+      ids.has(p.id) ||
+      !p.symbol ||
+      !intervals.includes(p.interval) ||
+      !Array.isArray(p.studies) ||
+      p.studies.some(
+        (s) =>
+          !s?.id ||
+          !catalogue.some((c) => c.name === s.name) ||
+          !Array.isArray(s.params) ||
+          !/^#[0-9a-f]{6}$/i.test(s.color),
+      )
+    )
+      throw Error('Invalid chart in workspace.')
+    ids.add(p.id)
+    p.appearance = parseAppearance(p.appearance)
+  }
+  return d
+}
+export function changeLayout(d: Desk, l: Layout, options: GlobalOptions): Desk {
+  const next = clone(d)
+  next.layout = l
+  next.active = Math.min(next.active, paneCount(l) - 1)
+  while (next.panes.length < paneCount(l)) {
+    const p = clone(d.panes[d.active])
+    p.id = crypto.randomUUID()
+    if (!d.linkMarket) p.symbol = options.symbol
+    if (!d.linkTime) p.interval = options.interval
+    p.appearance.mode = options.mode
+    next.panes.push(p)
+  }
+  return next
+}
+export function snapshot(
+  name: string,
+  desk: Desk,
+  watchId: string,
+  sidebar: boolean,
+  width: number,
+  id = crypto.randomUUID() as string,
+): SavedDesk {
+  const prefixes = desk.panes.map((p) => drawingPrefix(p.id))
+  return {
+    name,
+    id,
+    desk: clone(desk),
+    drawings: Object.fromEntries(
+      Object.entries(preferences()).filter(([k]) =>
+        prefixes.some((p) => k.startsWith(p)),
+      ),
+    ),
+    watchId,
+    sidebar,
+    width,
+  }
+}
+export function restore(saved: SavedDesk): Desk {
+  const desk = validateDesk(clone(saved.desk))
+  // Each saved pane owns a stable working copy. Reloading discards unsaved drawing edits.
+  for (const [index, p] of desk.panes.entries()) {
+    const old = drawingPrefix(p.id)
+    p.id = 'saved-' + saved.id + '-' + index
+    const destination = drawingPrefix(p.id)
+    for (const key of Object.keys(localStorage)) {
+      if (
+        key.startsWith(prefix + destination) &&
+        !Object.hasOwn(
+          saved.drawings,
+          old + key.slice(prefix.length + destination.length),
+        )
+      )
+        localStorage.removeItem(key)
+    }
+    for (const [key, v] of Object.entries(saved.drawings))
+      if (key.startsWith(old)) save(destination + key.slice(old.length), v)
+  }
+  return desk
+}
+export const commandLabels = {
+  markets: 'Search markets',
+  palette: 'Command palette',
+  indicators: 'Indicators',
+  settings: 'Chart settings',
+  fullscreen: 'Toggle full screen',
+  sidebar: 'Toggle watchlist',
+  undo: 'Undo drawing',
+  redo: 'Redo drawing',
+  remove: 'Delete selected drawing',
+  cycle: 'Next favorite timeframe',
+  fit: 'Reset chart view',
+  workspaces: 'Manage workspaces',
+  save: 'Save workspace',
+  layouts: 'Chart layout',
+  objects: 'Drawing objects',
+  export: 'Export chart PNG',
+  screenshot: 'Export layout PNG',
+  csv: 'Export candle CSV',
+  application: 'Application settings',
+  context: 'Chart context menu',
+  tools: 'Drawing tools',
+} as const
+export type Command = keyof typeof commandLabels
+export const defaultKeys: Partial<Record<Command, string>> = {
+  markets: '/',
+  palette: 'Mod+k',
+  indicators: 'i',
+  settings: ',',
+  fullscreen: 'f',
+  sidebar: 'w',
+  undo: 'Mod+z',
+  redo: 'Mod+Shift+z',
+  remove: 'Delete',
+  cycle: ']',
+  fit: '0',
+}
+export function keyChord(e: KeyboardEvent) {
+  return [
+    e.ctrlKey || e.metaKey ? 'Mod' : '',
+    e.altKey ? 'Alt' : '',
+    e.shiftKey ? 'Shift' : '',
+    e.key.length === 1 ? e.key.toLowerCase() : e.key,
+  ]
+    .filter(Boolean)
+    .join('+')
+}

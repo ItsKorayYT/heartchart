@@ -1,0 +1,133 @@
+import { mergeCandles, type Candle } from './market'
+export const prefix = 'heartchart.v1.'
+export function preferences() {
+  return Object.fromEntries(
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith(prefix))
+      .map((k) => [
+        k.slice(prefix.length),
+        JSON.parse(localStorage.getItem(k)!),
+      ]),
+  )
+}
+export function download(name: string, value: unknown) {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }),
+  )
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 3000)
+}
+export function read<T>(key: string, fallback: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(prefix + key) ?? 'null') ?? fallback
+  } catch {
+    return fallback
+  }
+}
+export function save(key: string, value: unknown) {
+  try {
+    localStorage.setItem(prefix + key, JSON.stringify(value))
+  } catch {
+    /* Storage may be unavailable in private browsing. */
+  }
+}
+let db: Promise<IDBDatabase> | undefined
+function database() {
+  return (db ??= new Promise((resolve, reject) => {
+    const req = indexedDB.open('heartchart-market-history', 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('history')
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  }))
+}
+export interface SavedBars {
+  bars: Candle[]
+  savedAt: number
+}
+export async function cached(key: string): Promise<SavedBars | undefined> {
+  try {
+    const d = await database()
+    return await new Promise((resolve, reject) => {
+      const r = d.transaction('history').objectStore('history').get(key)
+      r.onsuccess = () => resolve(r.result)
+      r.onerror = () => reject(r.error)
+    })
+  } catch {
+    return undefined
+  }
+}
+export async function remember(
+  key: string,
+  bars: Candle[],
+  receivedAt = Date.now(),
+) {
+  if (!bars.length) return
+  try {
+    const d = await database()
+    const store = d.transaction('history', 'readwrite').objectStore('history')
+    const req = store.get(key)
+    req.onsuccess = () =>
+      store.put(
+        {
+          bars: mergeCandles(req.result?.bars ?? [], bars).slice(-5000),
+          savedAt: Math.max(req.result?.savedAt ?? 0, receivedAt),
+        },
+        key,
+      )
+  } catch {
+    /* Reading real-time data also works when storage is disabled. */
+  }
+}
+export async function exportBackup() {
+  const d = await database()
+  const tx = d.transaction('history')
+  const st = tx.objectStore('history')
+  const keys = st.getAllKeys(),
+    values = st.getAll()
+  await new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+  download('heartchart-backup.json', {
+    format: 'heartchart/1',
+    preferences: preferences(),
+    history: Object.fromEntries(
+      keys.result.map((k, i) => [String(k), values.result[i]]),
+    ),
+  })
+}
+export async function replaceBackup(data: {
+  preferences: Record<string, unknown>
+  history: Record<string, SavedBars>
+}) {
+  const before = preferences(),
+    d = await database(),
+    tx = d.transaction('history', 'readwrite'),
+    st = tx.objectStore('history')
+  const finished = new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve()
+    tx.onabort = tx.onerror = () =>
+      reject(tx.error ?? Error('Backup could not be restored'))
+  })
+  try {
+    st.clear()
+    for (const [k, v] of Object.entries(data.history)) st.put(v, k)
+    for (const k of Object.keys(before)) localStorage.removeItem(prefix + k)
+    for (const [k, v] of Object.entries(data.preferences))
+      localStorage.setItem(prefix + k, JSON.stringify(v))
+    await finished
+  } catch (e) {
+    try {
+      tx.abort()
+    } catch {}
+    await finished.catch(() => {})
+    for (const k of Object.keys(data.preferences))
+      localStorage.removeItem(prefix + k)
+    for (const [k, v] of Object.entries(before))
+      localStorage.setItem(prefix + k, JSON.stringify(v))
+    throw e
+  }
+}
