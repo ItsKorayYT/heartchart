@@ -420,7 +420,7 @@ class HyperliquidFeed implements ExchangeFeed {
         const rows = (data as WireTrade[]).flatMap((trade) => {
           const price = Number(trade.px)
           const size = Number(trade.sz)
-          if (!Number.isFinite(price) || !Number.isFinite(size)) return []
+          if (!Number.isFinite(price) || !Number.isFinite(size) || (trade.side !== 'B' && trade.side !== 'A')) return []
           return [
             {
               id: String(trade.tid),

@@ -41,6 +41,8 @@ export interface Candle {
   close: number
   volume: number
   trades: number
+  /** Venue-reported taker buy base quantity for this candle. */
+  buyVolume?: number
 }
 
 /** Validates OHLC invariants and numeric finiteness. */

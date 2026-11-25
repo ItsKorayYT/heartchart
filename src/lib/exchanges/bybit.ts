@@ -562,7 +562,7 @@ class BybitFeed implements ExchangeFeed {
         }[]).flatMap((row) => {
           const price = number(row.price)
           const size = number(row.size)
-          if (price === undefined || size === undefined) return []
+          if (price === undefined || size === undefined || (row.side !== 'Buy' && row.side !== 'Sell')) return []
           return [
             {
               id: row.execId,

@@ -24,19 +24,28 @@ export function sessionVwap(
     volume?: number
   }[],
 ) {
-  let previous = -1,
-    sum = 0,
-    volume = 0
+  let previous = -1, moments = volumeMoments()
   return data.map((b) => {
     const day = Math.floor(b.timestamp / 86400000)
     if (day !== previous) {
       previous = day
-      sum = 0
-      volume = 0
+      moments = volumeMoments()
     }
-    const v = b.volume ?? 0
-    sum += ((b.high + b.low + b.close) / 3) * v
-    volume += v
-    return volume ? { vwap: sum / volume } : {}
+    const result = moments((b.high + b.low + b.close) / 3, b.volume ?? 0)
+    return result ? { vwap: result.mean } : {}
   })
+}
+
+/** Online weighted mean and population variance for cumulative volume averages. */
+export function volumeMoments() {
+  let volume = 0, mean = 0, secondMoment = 0
+  return (price: number, weight: number) => {
+    if (weight > 0) {
+      const difference = price - mean
+      volume += weight
+      mean += difference * weight / volume
+      secondMoment += weight * difference * (price - mean)
+    }
+    return volume ? { mean, deviation: Math.sqrt(Math.max(0, secondMoment / volume)) } : undefined
+  }
 }

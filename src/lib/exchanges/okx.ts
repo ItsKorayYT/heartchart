@@ -684,7 +684,7 @@ class OkxFeed implements ExchangeFeed {
         const rows = (data as TradeRow[]).flatMap((row) => {
           const price = number(row.px)
           const size = number(row.sz)
-          if (price === undefined || size === undefined) return []
+          if (price === undefined || size === undefined || (row.side !== 'buy' && row.side !== 'sell')) return []
           return [
             {
               id: row.tradeId,

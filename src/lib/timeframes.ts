@@ -62,6 +62,8 @@ export function aggregateCandles(
       bucket.close = bar.close
       bucket.volume += bar.volume
       bucket.trades += bar.trades
+      if (bucket.buyVolume !== undefined && bar.buyVolume !== undefined) bucket.buyVolume += bar.buyVolume
+      else delete bucket.buyVolume
       next += step
     }
   }

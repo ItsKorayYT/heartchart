@@ -446,9 +446,7 @@ export class BinanceProvider implements ExchangeProvider {
         )
         if (!Array.isArray(rows)) return []
         return rows
-          .map((row) =>
-            bar(row[0], row[1], row[2], row[3], row[4], row[5], row[8]),
-          )
+          .map((row) => withTakerBuy(bar(row[0], row[1], row[2], row[3], row[4], row[5], row[8]), row[9]))
           .filter((row): row is Candle => row !== null)
           .filter((row) => row.timestamp >= start && row.timestamp <= end)
           .sort((a, b) => a.timestamp - b.timestamp)
@@ -560,8 +558,15 @@ interface KlineEvent {
     l: string
     c: string
     v: string
+    V?: string
     n: number
   }
+}
+function withTakerBuy(candle: Candle | null, value: unknown) {
+  const buy = number(value)
+  if (candle && buy !== undefined && buy >= 0 && buy <= candle.volume)
+    candle.buyVolume = buy
+  return candle
 }
 interface AggTrade {
   e: 'aggTrade'
@@ -722,7 +727,7 @@ class BinanceFeed implements ExchangeFeed {
           kline.v,
           kline.n,
         )
-        if (candle) cb(candle)
+        if (candle) cb(withTakerBuy(candle, kline.V)!)
       },
     )
   }
@@ -735,7 +740,7 @@ class BinanceFeed implements ExchangeFeed {
         const trade = data as AggTrade
         const price = number(trade.p)
         const size = number(trade.q)
-        if (price === undefined || size === undefined) return
+        if (price === undefined || size === undefined || typeof trade.m !== 'boolean') return
         cb([
           {
             id: String(trade.a),
