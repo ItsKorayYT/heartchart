@@ -17,7 +17,7 @@ import {
   parseMarketKey,
   migrateMarketKey,
   migrateDrawingKey,
-  legacyMarketKey,
+  hyperliquidPerpKey,
 } from '../../src/lib/exchanges/identity'
 import { intervals, type Candle } from '../../src/lib/market'
 
@@ -35,7 +35,7 @@ describe('identity', () => {
       marketKey('bybit', 'perp', 'BTCUSDT'),
       marketKey('okx', 'spot', 'BTC-USDT'),
       marketKey('okx', 'perp', 'BTC-USDT-SWAP'),
-      legacyMarketKey('BTC'),
+      hyperliquidPerpKey('BTC'),
     ]
     expect(new Set(keys).size).toBe(keys.length)
     expect(parseMarketKey('okx:perp:BTC-USDT-SWAP')).toEqual({

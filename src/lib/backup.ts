@@ -1,4 +1,4 @@
-import { migrateOptions, validateDesk, type SavedDesk } from './desk'
+import { parseOptions, validateDesk, type SavedDesk } from './desk'
 import { intervals } from './market'
 import { catalogue, parseAppearance, toolNames } from './studies'
 import type { SavedBars } from './storage'
@@ -95,14 +95,14 @@ export function parseBackup(input: unknown) {
   if ('options' in prefs) {
     const o = prefs.options
     requireField(record(o), 'application settings')
-    const migrated = migrateOptions(o)
+    const options = parseOptions(o)
     requireField(
-      !!migrated.market &&
-        intervals.some((i) => i === migrated.interval) &&
-        ['line', 'area', 'candles'].some((m) => m === migrated.mode) &&
-        ['light', 'dark'].some((t) => t === migrated.theme) &&
-        typeof migrated.startup === 'string' &&
-        [150, 350, 1000].some((n) => n === migrated.batch),
+      !!options.market &&
+        intervals.some((i) => i === options.interval) &&
+        ['line', 'area', 'candles'].some((m) => m === options.mode) &&
+        ['light', 'dark'].some((t) => t === options.theme) &&
+        typeof options.startup === 'string' &&
+        [150, 350, 1000].some((n) => n === options.batch),
       'application settings',
     )
   }

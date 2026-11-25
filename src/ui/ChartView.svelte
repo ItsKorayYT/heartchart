@@ -12,7 +12,6 @@
   import { ChartFeed, type HistoryState } from '../lib/chart-data'
   import { chartStyles, registerTools, syncStudies } from '../lib/chart-tools'
   import {
-    catalogue,
     toolNames,
     shortName,
     type Study,

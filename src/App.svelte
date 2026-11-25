@@ -80,8 +80,8 @@
     keyChord,
     defaultKeys,
     commandLabels,
-    migrateOptions,
-    migrateLists,
+    parseOptions,
+    parseLists,
     type Watchlist,
     type Desk,
     type Layout,
@@ -117,7 +117,7 @@
     | 'clear'
     | null
   let options = $state<GlobalOptions>(
-      migrateOptions(read('options', globalDefaults)),
+      parseOptions(read('options', globalDefaults)),
     ),
     named = $state<SavedDesk[]>(read('named', [])),
     savedId = $state(read('savedId', ''))
@@ -152,7 +152,7 @@
     stats = $derived(instrument ? session?.statsFor(market) : undefined),
     views = $state<Record<string, ChartView>>({}),
     view = $derived(views[pane.id])
-  let lists = $state<Watchlist[]>(migrateLists(read<unknown>('lists', []))),
+  let lists = $state<Watchlist[]>(parseLists(read<unknown>('lists', []))),
     listId = $state(launch?.watchId ?? read('listId', 'favorites'))
   let watch = $derived((lists.find((l) => l.id === listId) ?? lists[0]).symbols)
   let drawingStates = $state<Record<string, DrawingState>>({}),

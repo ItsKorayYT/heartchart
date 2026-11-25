@@ -9,14 +9,14 @@ import {
   validateDesk,
   globalDefaults,
   initialDesk,
-  migrateOptions,
-  migrateLists,
+  parseOptions,
+  parseLists,
   snapshot,
   restore,
   type Desk,
 } from '../../src/lib/desk'
 import { migrateDrawingStorage, prefix } from '../../src/lib/storage'
-import { legacyMarketKey } from '../../src/lib/exchanges/identity'
+import { hyperliquidPerpKey } from '../../src/lib/exchanges/identity'
 
 let store: Map<string, string>
 beforeEach(() => {
@@ -69,7 +69,7 @@ function pane(market: string, id = 'main') {
     appearance: defaultAppearance,
   }
 }
-function desk(panes: ReturnType<typeof pane>[] = [pane(legacyMarketKey('BTC'))]): Desk {
+function desk(panes: ReturnType<typeof pane>[] = [pane(hyperliquidPerpKey('BTC'))]): Desk {
   return {
     active: 0,
     layout: panes.length === 1 ? 'single' : 'horizontal',
@@ -101,12 +101,12 @@ it('validates imported numeric and timezone settings', () => {
   expect(() => parseAppearance({ zone: 'wrong/zone' })).toThrow()
 })
 it('migrates legacy options and watchlists without losing Hyperliquid data', () => {
-  const options = migrateOptions({ symbol: 'ETH', interval: '4h' })
+  const options = parseOptions({ symbol: 'ETH', interval: '4h' })
   expect(options.market).toBe('hyperliquid:perp:ETH')
   expect(options.defaultExchange).toBe('hyperliquid')
   expect(options.enabled.hyperliquid).toBe(true)
   expect(options.interval).toBe('4h')
-  const lists = migrateLists([
+  const lists = parseLists([
     { id: 'favorites', name: 'Favorites', symbols: ['BTC', 'ETH', 'BTC'] },
     { id: 'layer', name: 'Layer ones', symbols: ['SOL', 'okx:perp:SOL-USDT-SWAP'] },
   ])
@@ -118,7 +118,7 @@ it('migrates legacy options and watchlists without losing Hyperliquid data', () 
     'hyperliquid:perp:SOL',
     'okx:perp:SOL-USDT-SWAP',
   ])
-  const withoutHyperliquid = migrateOptions({
+  const withoutHyperliquid = parseOptions({
     defaultExchange: 'hyperliquid',
     enabled: {
       hyperliquid: false,

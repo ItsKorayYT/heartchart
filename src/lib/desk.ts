@@ -12,7 +12,7 @@ import { intervals, type Interval } from './market'
 import {
   migrateMarketKey,
   migrateDrawingKey,
-  legacyMarketKey,
+  hyperliquidPerpKey,
   exchangeMeta,
   marketLabel,
 } from './exchanges/identity'
@@ -87,7 +87,7 @@ export const globalDefaults: GlobalOptions = {
   density: 'comfortable',
   uiSize: 12,
   pins: [],
-  market: legacyMarketKey('BTC'),
+  market: hyperliquidPerpKey('BTC'),
   interval: '1h',
   mode: 'candles',
   theme: 'dark',
@@ -104,7 +104,7 @@ export const drawingPrefix = (id: string) =>
  * Migrates legacy bare Hyperliquid symbols and fills exchange settings added
  * after single-exchange releases.
  */
-export function migrateOptions(value: unknown): GlobalOptions {
+export function parseOptions(value: unknown): GlobalOptions {
   const input = (value && typeof value === 'object' ? value : {}) as Partial<
     GlobalOptions & { symbol?: string }
   >
@@ -159,13 +159,13 @@ export interface Watchlist {
   symbols: MarketKey[]
 }
 
-export function migrateLists(value: unknown): Watchlist[] {
+export function parseLists(value: unknown): Watchlist[] {
   const fallback: Watchlist[] = [
     {
       id: 'favorites',
       name: 'Favorites',
       symbols: ['BTC', 'ETH', 'SOL', 'HYPE', 'XRP', 'DOGE', 'AVAX', 'LINK'].map(
-        legacyMarketKey,
+        hyperliquidPerpKey,
       ),
     },
   ]
@@ -191,7 +191,6 @@ export function migrateLists(value: unknown): Watchlist[] {
   return lists
 }
 
-/** Converts a stored drawing key to the current market identity. */
 export function initialDesk(options: GlobalOptions): Desk {
   const pane: Pane = {
     id: 'main',

@@ -13,7 +13,7 @@ import {
   type Trade,
 } from './types'
 import { hyperliquidIntervals } from './common'
-import { legacyMarketKey, parseMarketKey } from './identity'
+import { hyperliquidPerpKey, parseMarketKey } from './identity'
 import { read, save } from '../storage'
 import { intervals, type Interval, type Candle } from '../market'
 
@@ -108,7 +108,7 @@ export class ExchangeHub {
         if (!row?.symbol) continue
         const base = row.symbol.split(':').at(-1) ?? row.symbol
         const sizePrecision = Math.max(0, Math.min(12, row.sizeDecimals ?? 5))
-        const key = legacyMarketKey(row.symbol)
+        const key = hyperliquidPerpKey(row.symbol)
         instruments.push({
           key,
           exchange: 'hyperliquid',

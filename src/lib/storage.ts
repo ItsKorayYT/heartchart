@@ -60,11 +60,11 @@ function legacyCacheKey(key: string): string | undefined {
 export async function cached(key: string): Promise<SavedBars | undefined> {
   try {
     const d = await database()
-    const readKey = async (name: string) =>
-      await new Promise<SavedBars | undefined>((resolve, reject) => {
-        const r = d.transaction('history').objectStore('history').get(name)
-        r.onsuccess = () => resolve(r.result)
-        r.onerror = () => reject(r.error)
+    const readKey = (name: string) =>
+      new Promise<SavedBars | undefined>((resolve, reject) => {
+        const request = d.transaction('history').objectStore('history').get(name)
+        request.onsuccess = () => resolve(request.result)
+        request.onerror = () => reject(request.error)
       })
     const found = await readKey(key)
     if (found) return found
