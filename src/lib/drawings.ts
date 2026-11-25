@@ -238,7 +238,16 @@ export class DrawingBook {
   private pending = ''
   private active = ''
   private hidden = false
-  mode: OverlayMode = 'normal'
+  private snap: OverlayMode = 'normal'
+  set mode(value: OverlayMode) {
+    if (value !== this.snap) {
+      this.snap = value
+      this.chart.overrideOverlay({ groupId, mode: value })
+    }
+  }
+  get mode() {
+    return this.snap
+  }
   constructor(
     private chart: Chart,
     private change: (s: DrawingState) => void,

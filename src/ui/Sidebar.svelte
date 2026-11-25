@@ -13,6 +13,14 @@
     ArrowUp,
     ArrowDown,
   } from '@lucide/svelte'
+  import { depthRows } from '../lib/depth'
+  function metricValue(row: MarketStats | undefined, key: string) {
+    return key === 'Funding'
+      ? row?.fundingRate
+      : key === 'OI'
+        ? row?.openInterestValue
+        : row?.quoteVolume24h
+  }
   import Coin from './Coin.svelte'
   import {
     change,
@@ -74,9 +82,51 @@
     mobile?: boolean
     enabled: Record<ExchangeId, boolean>
   } = $props()
+  let multiplier = $state(read('bookGrouping', 1)),
+    maxLevels = $state(read('bookLevels', 0)),
+    metric = $state(read('watchMetric', '')),
+    filter = $state('')
+  let showTrend = $state(read('watchTrend', false)),
+    trails = $state.raw<Record<string, number[]>>({})
+  $effect(() => {
+    if (!showTrend) return
+    trails = {}
+    const observed = new Map<string, number>()
+    const keys = [...watch]
+    const history: Record<string, number[]> = {}
+    const sample = () => {
+      for (const k of keys) {
+        const r = stats[k],
+          v = r?.midPrice ?? r?.markPrice ?? r?.price
+        if (
+          v != null &&
+          Number.isFinite(v) &&
+          r.updatedAt !== observed.get(k)
+        ) {
+          observed.set(k, r.updatedAt)
+          history[k] = [...(history[k] ?? []).slice(-29), v]
+        }
+      }
+      trails = { ...history }
+    }
+    const timer = setInterval(sample, 5000)
+    return () => clearInterval(timer)
+  })
+  function points(values: number[]) {
+    const lo = Math.min(...values),
+      span = Math.max(...values) - lo
+    return values
+      .map((v, i) =>
+        [
+          (i * 36) / (values.length - 1),
+          span ? 14 - (12 * (v - lo)) / span : 8,
+        ].join(','),
+      )
+      .join(' ')
+  }
   let bookHeight = $state(0)
   const depth = $derived(
-    Math.max(1, Math.min(8, Math.floor((bookHeight - 34) / 44))),
+    maxLevels || Math.max(1, Math.min(20, Math.floor((bookHeight - 34) / 44))),
   )
   let tab = $state<'trades' | 'details' | 'book'>('trades'),
     book = $state.raw<OrderBook>(),
@@ -109,20 +159,31 @@
     if (!active) return
     const controller = new AbortController()
     let live = false
+    let pending: OrderBook | undefined,
+      timer: ReturnType<typeof setTimeout> | undefined
     void hub.book(key, 50).then((snapshot) => {
       if (!controller.signal.aborted && !live && snapshot) book = snapshot
     })
     const stop = hub.subscribeBook(key, (update) => {
       if (controller.signal.aborted) return
       live = true
-      book = update
+      pending = update
+      timer ??= setTimeout(() => {
+        book = pending
+        timer = undefined
+      }, 80)
     })
     return () => {
+      clearTimeout(timer)
       controller.abort()
       stop()
     }
   })
   $effect(() => {
+    save('watchTrend', showTrend)
+    save('watchMetric', metric)
+    save('bookGrouping', multiplier)
+    save('bookLevels', maxLevels)
     save('watchCollapsed', collapsed)
     save('watchHeight', split)
     save('watchSort', sortKey)
@@ -157,23 +218,39 @@
   const details = $derived(tab === 'details')
   const lookup = $derived(new Map(markets.map((m) => [m.key, m])))
   const chosen = $derived(lookup.get(market))
+  const tick = $derived(
+    chosen?.tickSize || 10 ** -priceDecimals(chosen, book?.asks[0]?.price),
+  )
+  const sides = $derived([
+    depthRows(book?.bids ?? [], false, tick, multiplier, depth),
+    depthRows(book?.asks ?? [], true, tick, multiplier, depth),
+  ])
   const ctx = $derived(activeContext ?? stats[market])
   const base = $derived(
     chosen?.base ?? parseMarketKey(market)?.symbol.split(/[-/]/)[0] ?? market,
   )
   const rows = $derived.by(() => {
-    const a = [...watch]
+    const a = watch.filter(
+      (k) =>
+        !filter ||
+        [k, lookup.get(k)?.name, marketName(lookup.get(k)?.base ?? '')]
+          .join(' ')
+          .toLowerCase()
+          .includes(filter.trim().toLowerCase()),
+    )
     if (sortKey === 'custom') return a
     const value = (key: MarketKey) => {
       const instrument = lookup.get(key)
       const row = stats[key]
       const mid = row?.midPrice ?? row?.markPrice ?? row?.price
+      if (sortKey === 'metric' && metric)
+        return metricValue(row, metric) ?? -Infinity
       return sortKey === 'price'
         ? (mid ?? Number.NaN)
         : (row?.changePct ??
-          (mid !== undefined && row?.prevDayPrice
-            ? change(mid, row.prevDayPrice)
-            : Number.NaN))
+            (mid !== undefined && row?.prevDayPrice
+              ? change(mid, row.prevDayPrice)
+              : Number.NaN))
     }
     a.sort((x, y) =>
       sortKey === 'symbol'
@@ -212,7 +289,11 @@
         'Mid price',
         price(ctx.midPrice, priceDecimals(instrument, ctx.midPrice)),
       ])
-    if (ctx?.price !== undefined)
+    if (
+      instrument.exchange !== 'hyperliquid' &&
+      !trades.length &&
+      ctx?.price !== undefined
+    )
       rows.push([
         'Last price',
         price(ctx.price, priceDecimals(instrument, ctx.price)),
@@ -352,13 +433,27 @@
               >{/if}{/if}<label
             ><input type="checkbox" bind:checked={showPx} />Mid price</label
           ><label><input type="checkbox" bind:checked={showPct} />24h %</label
+          ><label
+            ><input type="checkbox" bind:checked={showTrend} />Session trend</label
+          ><label
+            >Metric<select aria-label="Watchlist metric" bind:value={metric}
+              ><option value="">None</option><option>Volume</option><option
+                >Funding</option
+              ><option>OI</option></select
+            ></label
+          ><label
+            >Filter<input
+              aria-label="Filter watchlist"
+              bind:value={filter}
+            /></label
           ><button onclick={() => (sortKey = 'custom')}>Custom order</button>
         </div>{/if}
       <div
         class="watch-head"
         style:grid-template-columns={'minmax(94px,1fr) ' +
           (showPx ? 'minmax(54px,.65fr) ' : '') +
-          (showPct ? 'minmax(52px,.5fr)' : '')}
+          (showPct ? 'minmax(46px,.5fr) ' : '') +
+          (metric ? 'minmax(46px,.55fr)' : '')}
       >
         <button
           onclick={() => sortBy('symbol')}
@@ -372,6 +467,9 @@
           >{/if}{#if showPct}<button
             class="sort-num"
             onclick={() => sortBy('change')}>24h %</button
+          >{/if}{#if metric}<button
+            class="sort-num"
+            onclick={() => sortBy('metric')}>{metric}</button
           >{/if}
       </div>
       <div class="watch-rows">
@@ -405,38 +503,74 @@
             }}
             title={instrument
               ? 'Drag to reorder, or use Alt + arrow keys'
-              : enabled[parseMarketKey(key)?.exchange ?? 'hyperliquid'] === false
+              : enabled[parseMarketKey(key)?.exchange ?? 'hyperliquid'] ===
+                  false
                 ? 'Enable this exchange in Application settings'
                 : 'Discovering this market'}
-            disabled={enabled[parseMarketKey(key)?.exchange ?? 'hyperliquid'] ===
-              false}
+            disabled={enabled[
+              parseMarketKey(key)?.exchange ?? 'hyperliquid'
+            ] === false}
             style:grid-template-columns={'minmax(94px,1fr) ' +
               (showPx ? 'minmax(54px,.65fr) ' : '') +
-              (showPct ? 'minmax(52px,.5fr)' : '')}
+              (showPct ? 'minmax(46px,.5fr) ' : '') +
+              (metric ? 'minmax(46px,.55fr)' : '')}
             class="watch-row"
             class:selected={market === key}
             onclick={() => select(key)}
           >
             <span class="watch-asset"
               ><Coin symbol={instrument?.base ?? base} size={26} /><span
-                ><b>{instrument?.display ?? parseMarketKey(key)?.symbol ?? key}</b
+                ><b
+                  >{instrument?.display ??
+                    parseMarketKey(key)?.symbol ??
+                    key}</b
                 ><small
                   >{instrument
-                    ? marketName(instrument.base) +
+                    ? exchangeMeta[instrument.exchange].short +
+                      (instrument.type === 'spot' ? ' SPOT' : ' PERP') +
                       ' · ' +
-                      exchangeMeta[instrument.exchange].short +
-                      (instrument.type === 'spot' ? ' SPOT' : '')
+                      marketName(instrument.base)
                     : 'Unavailable'}</small
                 ></span
               ></span
-            >{#if showPx}<span class="num"
-                >{px !== undefined
+            >{#if showPx}<span
+                class="num watch-price"
+                title={row?.midPrice != null
+                  ? 'Mid price'
+                  : row?.markPrice != null
+                    ? 'Mark price'
+                    : 'Last traded price'}
+                >{#if showTrend && trails[key]?.length > 1}<svg
+                    viewBox="0 0 38 16"
+                    width="38"
+                    height="16"
+                    role="img"
+                    aria-label="Recent observed price"
+                    ><polyline
+                      points={points(trails[key])}
+                      fill="none"
+                      stroke="currentColor"
+                    /></svg
+                  >{/if}
+                {px !== undefined
                   ? price(px, priceDecimals(instrument, px))
                   : '—'}</span
               >{/if}{#if showPct}<span
                 class="change num"
                 class:up={pct >= 0}
                 class:down={pct < 0}>{percent(pct)}</span
+              >{/if}{#if metric}{@const v = metricValue(row, metric)}<span
+                class="num"
+                title={metric === 'Funding'
+                  ? 'Funding per exchange interval'
+                  : metric === 'OI'
+                    ? 'Open interest in quote currency'
+                    : '24h quote volume'}
+                >{v == null
+                  ? '—'
+                  : metric === 'Funding'
+                    ? (v * 100).toFixed(4) + '%'
+                    : compact(v)}</span
               >{/if}
           </button>{/each}
         {#if !rows.length}<div class="empty-text">
@@ -488,20 +622,28 @@
       >
     </div>
     {#if tab === 'book'}<div class="book-head">
-        <b>Order book</b><small
+        <b>Order book</b><select
+          aria-label="Book price aggregation"
+          bind:value={multiplier}
+          >{#each [1, 5, 10, 50] as m}<option value={m}>{m}× tick</option
+            >{/each}</select
+        ><select aria-label="Book levels per side" bind:value={maxLevels}
+          >{#each [0, 10, 20, 50] as n}<option value={n}>{n || 'Auto'}</option
+            >{/each}</select
+        ><small
           >{live ? 'Live' : 'Feed paused'} · {chosen?.display ?? base}</small
         >
       </div>
       <div class="book-level head">
-        <span>Price {chosen?.quote ?? 'USD'}</span><span>Size {base}</span
-        ><span>Orders</span>
+        <span>Price {chosen?.quote ?? 'USD'}</span><span>Size {base}</span><span
+          title={'Cumulative quantity in ' + base}>Σ Size</span
+        >
       </div>
       {#if book && book.bids[0] && book.asks[0]}<div
           class="book-rows"
           bind:clientHeight={bookHeight}
         >
-          {#each [1, 0] as side}{@const levels =
-            (side ? book.asks : book.bids).slice(0, depth)}{#if !side}<div
+          {#each [1, 0] as side}{@const levels = sides[side]}{#if !side}<div
                 class="spread"
               >
                 Spread<strong
@@ -516,8 +658,12 @@
               </div>{/if}{#each side ? [...levels].reverse() : levels as level}<div
                 class="book-level"
                 class:ask={!!side}
-                style:--depth={(100 * level.size) /
-                  Math.max(0.00000001, ...levels.map((v) => v.size)) +
+                style:--depth={(100 * level.total) /
+                  Math.max(
+                    0.00000001,
+                    sides[0].at(-1)?.total ?? 0,
+                    sides[1].at(-1)?.total ?? 0,
+                  ) +
                   '%'}
               >
                 <span class:up={!side} class:down={!!side}
@@ -529,7 +675,7 @@
                   >{level.size.toLocaleString('en-US', {
                     maximumFractionDigits: chosen?.sizePrecision ?? 6,
                   })}</span
-                ><span>{level.orders ?? '—'}</span>
+                ><span>{compact(level.total)}</span>
               </div>{/each}{/each}
         </div>{:else}<p class="empty-text">Waiting for order book…</p>{/if}
     {:else if details}
@@ -552,16 +698,14 @@
         </p>{/if}
     {:else}
       <div class="trade-head">
-        <span>Price <em>{chosen?.quote ?? 'USD'}</em></span
-        ><span>Size <em>{base}</em></span><span>Time <em>UTC</em></span>
+        <span>Price <em>{chosen?.quote ?? 'USD'}</em></span><span
+          >Size <em>{base}</em></span
+        ><span>Time <em>UTC</em></span>
       </div>
       <div class="trade-rows">
         {#each trades.slice(0, 32) as t (t.id)}<div class="trade-row">
             <span class:up={t.side === 'buy'} class:down={t.side === 'sell'}
-              >{price(
-                t.price,
-                priceDecimals(chosen, t.price),
-              )}</span
+              >{price(t.price, priceDecimals(chosen, t.price))}</span
             ><span
               >{t.size.toLocaleString('en-US', {
                 maximumFractionDigits: chosen?.sizePrecision ?? 6,

@@ -36,7 +36,11 @@
           .getElementById('cmd-' + idx)
           ?.scrollIntoView({ block: 'nearest' })
       }
-      if (e.key === 'Enter' && matches[idx]) run(matches[idx][0])
+      if (e.key === 'Enter' && matches[idx]) {
+        e.preventDefault()
+        e.stopPropagation()
+        run(matches[idx][0])
+      }
     }}
   /></label
 >

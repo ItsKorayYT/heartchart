@@ -56,7 +56,9 @@ export class ChartFeed {
           step = intervalMs[this.interval],
           key = this.key()
         const end =
-          type === 'forward' && timestamp ? timestamp - 1 : Date.now()
+          type === 'forward' && timestamp
+            ? timestamp - 1
+            : Math.floor(Date.now() / 1000) * 1000
         const start = Math.max(0, end - step * (type === 'init' ? 360 : 400))
         try {
           if (navigator.onLine === false) throw Error('Offline')
@@ -165,18 +167,14 @@ export class ChartFeed {
     this.latest(undefined)
     this.status({ kind: 'loading' })
     this.request = new AbortController()
-    this.unsubscribe = this.hub.subscribeCandles(
-      market,
-      interval,
-      (bar) => {
-        this.pending.set(bar.timestamp, bar)
-        if (!this.frame)
-          this.frame = requestAnimationFrame(() => {
-            this.frame = 0
-            this.flush()
-          })
-      },
-    )
+    this.unsubscribe = this.hub.subscribeCandles(market, interval, (bar) => {
+      this.pending.set(bar.timestamp, bar)
+      if (!this.frame)
+        this.frame = requestAnimationFrame(() => {
+          this.frame = 0
+          this.flush()
+        })
+    })
     if (symbolChanged)
       this.chart.setSymbol({
         ticker: market,

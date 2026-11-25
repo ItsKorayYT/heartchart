@@ -101,23 +101,33 @@ export function chartStyles(a: Appearance): DeepPartial<Styles> {
         showRule: a.indicatorLabels ? 'always' : 'none',
         offsetTop: 7,
         offsetLeft: 14,
-        title: { color: '#b0adb9', size: a.fontSize, family: text.family },
-        legend: { color: '#92909d', size: 10, family: text.family },
+        title: { color: a.axisColor, size: a.fontSize, family: text.family },
+        legend: { color: a.axisColor, size: a.fontSize, family: text.family },
       },
       lastValueMark: { show: false },
     },
     xAxis: { ...axis, show: a.timeAxis, size: a.timeAxis ? 29 : 0 },
     yAxis: { ...axis, size: 72 },
-    separator: { color: '#292830', size: 1 },
+    separator: { color: a.gridColor, size: 1 },
     crosshair: {
       show: a.crosshair,
       horizontal: {
-        line: { color: a.crossColor, style: a.crossStyle },
-        text: { backgroundColor: '#514b61' },
+        line: { color: a.crossColor, style: a.crossStyle, dashedValue: [3, 3] },
+        text: {
+          backgroundColor: a.theme === 'light' ? '#e5e0ed' : '#423d50',
+          color: a.theme === 'light' ? '#292332' : '#f6f3fc',
+          family: text.family,
+          size: a.fontSize,
+        },
       },
       vertical: {
-        line: { color: a.crossColor, style: a.crossStyle },
-        text: { backgroundColor: '#514b61' },
+        line: { color: a.crossColor, style: a.crossStyle, dashedValue: [3, 3] },
+        text: {
+          backgroundColor: a.theme === 'light' ? '#e5e0ed' : '#423d50',
+          color: a.theme === 'light' ? '#292332' : '#f6f3fc',
+          family: text.family,
+          size: a.fontSize,
+        },
       },
     },
     overlay: {
@@ -135,6 +145,7 @@ export function syncStudies(
   desired: Study[],
   heights: Record<string, number>,
   labels: boolean,
+  panelHeight: number,
 ) {
   const current = chart.getIndicators()
   for (const item of current)
@@ -194,17 +205,14 @@ export function syncStudies(
     if (existing) chart.overrideIndicator(display)
     else {
       chart.createIndicator({ ...display, paneId }, true)
-      if (paneId !== 'candle_pane') {
-        const saved = heights[s.id]
-        chart.setPaneOptions({
-          id: s.id,
-          height: Math.min(
-            window.innerHeight / 2,
-            saved ?? (window.innerWidth < 620 ? 83 : 108),
-          ),
-          minHeight: 45,
-        })
-      }
+    }
+    if (paneId !== 'candle_pane') {
+      const saved = heights[s.id]
+      chart.setPaneOptions({
+        id: s.id,
+        height: Math.min(window.innerHeight / 2, saved ?? panelHeight),
+        minHeight: 45,
+      })
     }
     if (['MA', 'EMA', 'RSI', 'BOLL', 'MACD'].includes(s.name)) {
       const current = chart.getIndicators({ id: s.id })[0]

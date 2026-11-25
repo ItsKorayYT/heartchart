@@ -82,7 +82,11 @@ function provider(exchange: ExchangeId, extra: Instrument[] = []) {
     stats: vi.fn(async () => ({
       [instruments[0].key]: { price: 200, updatedAt: 2 },
     })),
-    candles: vi.fn(async () => ({ candles: [], hasMore: false, pageSize: 100 })),
+    candles: vi.fn(async () => ({
+      candles: [],
+      hasMore: false,
+      pageSize: 100,
+    })),
     trades: vi.fn(async () => []),
     book: vi.fn(async () => ({ bids: [], asks: [], time: 1 })),
     createFeed: vi.fn(() => feed),
@@ -184,4 +188,27 @@ it('merges partial statistics without discarding known fields', () => {
   expect(second.price).toBe(100)
   expect(second.markPrice).toBe(101)
   expect(second.fundingRate).toBeUndefined()
+})
+
+it('shares the history request while any pane still needs it', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance'] })
+  const original = hub.providers.binance
+  const mock = provider('binance').provider
+  hub.providers.binance = mock
+  try {
+    await hub.discoverEnabled()
+    const controllers = Array.from({ length: 4 }, () => new AbortController())
+    const requests = controllers.map((c) =>
+      hub.candles('binance:spot:BTCUSDT', '1h', 0, 3600000, 100, c.signal),
+    )
+    controllers[0].abort()
+    expect(mock.candles).toHaveBeenCalledTimes(1)
+    const signal = vi.mocked(mock.candles).mock.calls[0][1]
+    expect(signal.aborted).toBe(false)
+    await Promise.all(requests)
+    expect(signal.aborted).toBe(true)
+  } finally {
+    hub.providers.binance = original
+    hub.close()
+  }
 })

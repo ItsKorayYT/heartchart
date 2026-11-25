@@ -1076,3 +1076,291 @@
     display: none;
   }
 }
+
+.terminal {
+  --purple: var(--user-accent);
+  --purple-bg: color-mix(in srgb, var(--user-accent) 15%, var(--panel));
+}
+.terminal.light-ui {
+  --purple: color-mix(in srgb, var(--user-accent) 60%, #241434);
+}
+.terminal
+  :is(
+    .ctrl,
+    .setting-row,
+    .watch-asset b,
+    .result-asset,
+    .category-nav button,
+    .workspace-chooser,
+    .command-results button
+  ) {
+  font-size: var(--interface-size);
+}
+.appbar {
+  height: 46px;
+}
+.summary {
+  min-height: 61px;
+  padding-block: 6px;
+}
+.summary .main-price strong {
+  font-size: clamp(20px, 1.8vw, 28px);
+}
+.controls {
+  min-height: 38px;
+}
+.terminal[data-density='compact'] .watch-row {
+  height: 34px;
+  min-height: 34px;
+}
+.terminal[data-density='compact'] .trade-row {
+  height: 20px;
+}
+.terminal[data-density='compact'] .summary {
+  min-height: 48px;
+  padding-block: 3px;
+}
+.chart-grid.maximized[data-layout] {
+  display: flex;
+}
+.chart-grid.maximized .chart-cell:not(.current-cell) {
+  display: none;
+}
+.chart-grid.maximized .current-cell {
+  flex: 1;
+}
+.pane-max {
+  position: absolute;
+  z-index: 3;
+  top: 4px;
+  right: 30px;
+  width: 23px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  background: var(--ui-panel);
+  border: 1px solid var(--edge);
+  color: var(--muted);
+  border-radius: 3px;
+}
+.pane-max:hover,
+.pane-max:focus-visible {
+  color: var(--purple);
+}
+.chart-grid:not([data-layout='single']) .current-cell:after {
+  border-color: var(--purple);
+}
+.study-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--chart-text) 25%, transparent);
+  border-radius: 3px;
+}
+.study-chip button {
+  border: 0;
+}
+.study-chip .study-action {
+  width: 0;
+  padding: 0;
+  overflow: hidden;
+  opacity: 0;
+}
+.study-chip:hover .study-action,
+.study-chip:focus-within .study-action {
+  width: 20px;
+  opacity: 1;
+  justify-content: center;
+}
+.muted-study > button:first-child {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+.plot .ohlc {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+}
+.ohlc strong {
+  font-weight: 500;
+}
+.book-head {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.book-head select,
+.watch-config select {
+  max-width: 90px;
+  font: 10px var(--mono);
+  background: var(--ui-input);
+  color: var(--ui-foreground);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+}
+.book-head small {
+  margin-left: auto;
+}
+.watch-price {
+  display: flex;
+  align-items: flex-end;
+  flex-direction: column;
+}
+.watch-price svg {
+  color: var(--purple);
+  height: 11px;
+}
+.watch-config label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.watch-config input[aria-label='Filter watchlist'] {
+  width: 96px;
+}
+.pinned-action,
+.exit-focus {
+  font-size: 11px;
+  color: var(--purple);
+  padding: 3px 6px;
+  border: 1px solid var(--edge);
+}
+.more-pop .mobile-pin {
+  display: none;
+}
+.terminal :is(button, input, select):focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: -2px;
+}
+.section-resize:hover,
+.resize-handle:hover {
+  background: var(--purple);
+}
+@media (max-width: 1150px) {
+  .pinned-action {
+    display: none;
+  }
+  .more-pop .mobile-pin {
+    display: block;
+  }
+}
+@media (max-width: 700px) {
+  .appbar {
+    height: 40px;
+  }
+  .summary {
+    min-height: 51px;
+    padding-block: 4px;
+  }
+  .pane-max {
+    display: none;
+  }
+  .mobile-nav {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .study-chip .study-action {
+    width: 22px;
+    min-height: 24px;
+    opacity: 1;
+  }
+  .study-legend {
+    scrollbar-width: none;
+  }
+  .category-nav {
+    overscroll-behavior: contain;
+  }
+  .mobile-nav button {
+    touch-action: manipulation;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .summary {
+    min-height: 40px;
+  }
+  .appbar {
+    height: 36px;
+  }
+  .controls {
+    min-height: 32px;
+  }
+}
+@media (min-width: 1800px) {
+  .summary {
+    gap: 4vw;
+  }
+  .plot .ohlc {
+    font-size: 11px;
+  }
+  .watch-row {
+    min-height: 40px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pane-max,
+  .tool,
+  .ctrl,
+  .category-nav button {
+    transition:
+      background-color 90ms,
+      color 90ms;
+  }
+}
+
+.settings-filter {
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 7px 9px;
+  background: var(--ui-input);
+  color: var(--ui-foreground);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+}
+.search-field:focus-within ~ .result-list .cursor-result {
+  box-shadow: inset 2px 0 var(--purple);
+  background: var(--purple-bg);
+}
+.draw-fly button {
+  justify-content: flex-start;
+  padding-inline: 12px;
+}
+.draw-fly {
+  border-inline-start: 2px solid var(--purple);
+}
+
+@media (max-width: 700px) {
+  .summary .venue {
+    display: none;
+  }
+  .summary .instrument {
+    min-width: 0;
+  }
+  .ohlc span {
+    white-space: nowrap;
+  }
+  .market-filters {
+    overflow-x: auto;
+  }
+  .study-chip .study-action {
+    width: 26px;
+    min-height: 26px;
+  }
+}
+
+.study-value {
+  font-weight: 500;
+  color: var(--chart-text);
+}
+.chart-foot-right .scale-mode {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 10px var(--mono);
+  max-width: 65px;
+}
+.scale-mode option {
+  background: var(--ui-panel);
+}
+@media (max-width: 420px) {
+  .chart-foot-right .scale-mode {
+    display: none;
+  }
+}

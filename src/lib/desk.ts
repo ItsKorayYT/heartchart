@@ -32,6 +32,12 @@ export interface Pane {
   market: MarketKey
   interval: Interval
   studies: Study[]
+  viewport?: {
+    market: MarketKey
+    interval: Interval
+    spacing: number
+    right?: number
+  }
   heights?: Record<string, number>
   appearance: Appearance
 }
@@ -53,7 +59,19 @@ export interface SavedDesk {
   sidebar: boolean
   width: number
 }
+export const pinnable = [
+  'objects',
+  'fit',
+  'immersive',
+  'screenshot',
+  'csv',
+  'workspaces',
+] as const
 export interface GlobalOptions {
+  accent: string
+  density: 'compact' | 'comfortable'
+  uiSize: number
+  pins: Command[]
   market: MarketKey
   interval: Interval
   mode: Mode
@@ -65,6 +83,10 @@ export interface GlobalOptions {
 }
 export const defaultExchange: ExchangeId = 'hyperliquid'
 export const globalDefaults: GlobalOptions = {
+  accent: '#af9aef',
+  density: 'comfortable',
+  uiSize: 12,
+  pins: [],
   market: legacyMarketKey('BTC'),
   interval: '1h',
   mode: 'candles',
@@ -105,6 +127,15 @@ export function migrateOptions(value: unknown): GlobalOptions {
     : ((Object.keys(enabled) as ExchangeId[]).find((id) => enabled[id]) ??
       'hyperliquid')
   return {
+    accent:
+      typeof input.accent === 'string' && /^#[0-9a-f]{6}$/i.test(input.accent)
+        ? input.accent
+        : globalDefaults.accent,
+    density: input.density === 'compact' ? 'compact' : 'comfortable',
+    uiSize: [11, 12, 14].includes(input.uiSize ?? 0) ? input.uiSize! : 12,
+    pins: pinnable
+      .filter((k) => Array.isArray(input.pins) && input.pins.includes(k))
+      .slice(0, 3),
     market,
     interval: intervals.includes(input.interval as Interval)
       ? (input.interval as Interval)
@@ -145,13 +176,18 @@ export function migrateLists(value: unknown): Watchlist[] {
     const row = entry as { id?: unknown; name?: unknown; symbols?: unknown }
     if (typeof row.id !== 'string' || typeof row.name !== 'string') continue
     const symbols = Array.isArray(row.symbols)
-      ? [...new Set(row.symbols.map((symbol) => migrateMarketKey(symbol)).filter((symbol): symbol is MarketKey => !!symbol))]
+      ? [
+          ...new Set(
+            row.symbols
+              .map((symbol) => migrateMarketKey(symbol))
+              .filter((symbol): symbol is MarketKey => !!symbol),
+          ),
+        ]
       : []
     if (!lists.some((list) => list.id === row.id))
       lists.push({ id: row.id, name: row.name, symbols })
   }
-  if (!lists.some((list) => list.id === 'favorites'))
-    lists.unshift(fallback[0])
+  if (!lists.some((list) => list.id === 'favorites')) lists.unshift(fallback[0])
   return lists
 }
 
@@ -284,6 +320,7 @@ export const commandLabels = {
   indicators: 'Indicators',
   settings: 'Chart settings',
   fullscreen: 'Toggle full screen',
+  immersive: 'Immersive chart mode',
   sidebar: 'Toggle watchlist',
   undo: 'Undo drawing',
   redo: 'Redo drawing',

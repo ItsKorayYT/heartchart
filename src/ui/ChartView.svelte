@@ -29,7 +29,16 @@
   } from '../lib/drawings'
   import { drawingPrefix } from '../lib/desk'
   import { intervalMs } from '../lib/market'
-  import { Pencil, Copy, Lock, Unlock, Trash2, Settings2 } from '@lucide/svelte'
+  import {
+    Eye,
+    EyeOff,
+    X,
+    Copy,
+    Lock,
+    Unlock,
+    Trash2,
+    Settings2,
+  } from '@lucide/svelte'
   import { exportCharts } from '../lib/export-chart'
   let {
     market,
@@ -56,6 +65,8 @@
     onwindow,
     magnet = 'normal',
     onstudy,
+    changeStudy,
+    viewport,
   }: {
     paneId?: string
     previousClose?: number
@@ -65,6 +76,8 @@
     oncross?: (timestamp: number | undefined) => void
     onwindow?: (from: number, to: number) => void
     magnet?: 'normal' | 'weak_magnet' | 'strong_magnet'
+    viewport?: import('../lib/desk').Pane['viewport']
+    changeStudy: (id: string, action: 'visibility' | 'remove') => void
     onstudy?: (id: string) => void
     market: MarketKey
     instrument: Instrument
@@ -82,6 +95,9 @@
     online: boolean
     rangeRequest: { seq: number; bars: number } | null
   } = $props()
+  const spacing = $derived(appearance.candleSpacing),
+    rightPadding = $derived(appearance.rightSpacing)
+  let restoreViewport = untrack(() => viewport)
   let host: HTMLDivElement
   let chart = $state.raw<Chart>(),
     feed: ChartFeed | undefined,
@@ -95,11 +111,23 @@
   let objects = $state.raw<DrawingState>(emptyDraw),
     contextValue = $state<{ value?: number; timestamp?: number }>({}),
     contextError = $state(''),
-    syncing = false,
-    notice = $state('')
+    syncing = false
   const selected = $derived(
     objects.items.find((i) => i.id === objects.selected),
   )
+  let hoverIndex = $state(-1)
+  const indicatorNumber = new Intl.NumberFormat('en-US', {
+    maximumSignificantDigits: 6,
+  })
+  function indicatorValue(id: string, index: number) {
+    const study = chart?.getIndicators({ id })[0]
+    if (!study || index < 0) return ''
+    const sample = study.result[index] as Record<string, number> | undefined
+    const v = sample?.[study.figures[0]?.key]
+    return typeof v === 'number' && Number.isFinite(v)
+      ? indicatorNumber.format(v)
+      : ''
+  }
   let priorRefresh = -1,
     rangeSeq = -1
   onMount(() => {
@@ -126,8 +154,7 @@
           ),
         )
     })
-    c.setBarSpace(window.innerWidth < 600 ? 7.5 : 9)
-    c.setOffsetRightDistance(window.innerWidth < 600 ? 20 : 38)
+
     feed = new ChartFeed(
       c,
       stream,
@@ -162,6 +189,7 @@
         paneId: cr.paneId,
       })
       const index = (Array.isArray(point) ? point[0] : point)?.dataIndex
+      hoverIndex = index ?? -1
       hover = cr.kLineData ?? c.getDataList()[index ?? -1]
       if (!syncing) oncross?.(hover?.timestamp)
     })
@@ -195,12 +223,21 @@
     chart?.setStyles(chartStyles(appearance))
   })
   $effect(() => {
+    chart?.setBarSpace(spacing)
+  })
+  $effect(() => {
+    chart?.setOffsetRightDistance(rightPadding)
+  })
+  $effect(() => {
     if (chart)
       syncStudies(
         chart,
-        appearance.volume ? studies : studies.filter((s) => s.name !== 'VOL'),
+        studies.filter(
+          (s) => s.visible !== false && (appearance.volume || s.name !== 'VOL'),
+        ),
         heights,
         appearance.indicatorLabels,
+        appearance.panelHeight,
       )
   })
   $effect(() => {
@@ -282,6 +319,31 @@
   export function deleteObject(id: string) {
     book?.removeSelected(id)
   }
+  export function captureViewport() {
+    if (!chart) return
+    const bars = chart.getDataList(),
+      end = chart.getVisibleRange().to
+    return {
+      market,
+      interval,
+      spacing: chart.getBarSpace().bar,
+      right: end < bars.length ? bars[end - 1]?.timestamp : undefined,
+    }
+  }
+  $effect(() => {
+    if (chart && status.kind === 'ready' && restoreViewport) {
+      const v = restoreViewport
+      restoreViewport = undefined
+      if (
+        v.market === market &&
+        v.interval === interval &&
+        Number.isFinite(v.spacing)
+      ) {
+        chart.setBarSpace(v.spacing)
+        if (v.right) chart.scrollToTimestamp(v.right)
+      }
+    }
+  })
   export function capture() {
     const rect = host.getBoundingClientRect()
     if (!chart || !rect.width || !rect.height) return null
@@ -394,13 +456,16 @@
   export function visible(v: boolean) {
     book?.visibility(v)
   }
-  export function fit() {
+  export function autoScale() {
     chart?.overrideYAxis({
       paneId: 'candle_pane',
       name: appearance.scale,
       reverse: appearance.inverted,
       position: appearance.axisSide,
     })
+  }
+  export function fit() {
+    autoScale()
     chart?.scrollToRealTime(150)
     menu = null
   }
@@ -477,8 +542,9 @@
     </div>{/if}
   <div class="legend">
     <div class="chart-title">
-      <span>{instrument.display}</span><i>·</i>{interval}<i>·</i>{exchangeLabel}<em
-        class="market-type">{instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
+      <span>{instrument.display}</span><i>·</i>{interval}<i>·</i
+      >{exchangeLabel}<em class="market-type"
+        >{instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
       >
       <b class:streaming={online}></b>{#if !online}<small>Feed paused</small
         >{/if}
@@ -502,11 +568,29 @@
     {/if}{#if appearance.indicatorLabels && studies.length}<div
         class="study-legend"
       >
-        {#each studies.filter((s) => s.visible !== false && (s.name !== 'VOL' || appearance.volume)) as s}<button
-            title={'Configure ' + shortName(s.name)}
-            onclick={() => onstudy?.(s.id)}
-            ><i style:background={s.color}></i>{shortName(s.name)}
-            {s.params.join(', ')}</button
+        {#each studies.filter((s) => s.name !== 'VOL' || appearance.volume) as s}<span
+            class="study-chip"
+            class:muted-study={s.visible === false}
+            ><button
+              title={'Configure ' + shortName(s.name)}
+              onclick={() => onstudy?.(s.id)}
+              ><i style:background={s.color}></i>{shortName(s.name)}
+              {s.params.join(', ')}{#if hover && s.visible !== false}<strong
+                  class="study-value">{indicatorValue(s.id, hoverIndex)}</strong
+                >{/if}</button
+            ><button
+              class="study-action"
+              aria-label={(s.visible === false ? 'Show ' : 'Hide ') + s.name}
+              onclick={() => changeStudy(s.id, 'visibility')}
+              >{#if s.visible === false}<EyeOff size={12} />{:else}<Eye
+                  size={12}
+                />{/if}</button
+            ><button
+              class="study-action"
+              aria-label={'Remove ' + s.name + ' from chart'}
+              onclick={() => changeStudy(s.id, 'remove')}
+              ><X size={12} /></button
+            ></span
           >{/each}
       </div>{/if}
   </div>

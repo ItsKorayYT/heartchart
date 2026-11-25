@@ -41,6 +41,8 @@ icons, fonts and dependency notices.
 
 When a new shell finishes downloading, the terminal offers **Update available · Reload**. Older fingerprinted assets can remain on the server for users finishing an earlier session.
 
+See [Chart workspace refinement](docs/refinement.md) for pane controls, watchlist and depth settings, measured performance, and verification limits.
+
 ## Work with charts
 
 - Click the instrument or press **/** to search markets across every enabled exchange. Filter by exchange, spot/perpetual market type, or favorites; stars add the market to the active watchlist. Results show the pair, venue and market type. Click any watchlist row to chart that market.

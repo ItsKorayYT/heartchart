@@ -69,6 +69,9 @@
       ['bottomMargin', 'Bottom margin (%)'],
     ],
     'Scales & time': [
+      ['candleSpacing', 'Candle spacing (px)', [4, 6, 8, 9, 12, 16, 24]],
+      ['rightSpacing', 'Right margin (px)', [0, 20, 38, 60, 100, 160, 200]],
+      ['panelHeight', 'Default study height (px)', [48, 64, 80, 108, 144, 180]],
       ['scale', 'Price scale', ['normal', 'logarithm', 'percentage']],
       ['inverted', 'Invert price scale'],
       ['precision', 'Price decimals', [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8]],
@@ -100,6 +103,7 @@
       ['updated', 'Last feed update'],
     ],
   }
+  let query = $state('')
   let group = $state('Symbol'),
     name = $state(''),
     message = $state(''),
@@ -132,14 +136,22 @@
     {#each groups as [label, Icon]}<button
         class:active={group === label}
         onclick={() => {
+          query = ''
           group = label
           message = ''
         }}><Icon size={15} />{label}</button
       >{/each}
   </nav>
   <section class="settings-page">
-    <h3>{group}</h3>
-    {#if group === 'Presets'}
+    <input
+      class="settings-filter"
+      type="search"
+      aria-label="Find chart setting"
+      placeholder="Find a chart setting…"
+      bind:value={query}
+    />
+    <h3>{query.trim() ? 'Matching settings' : group}</h3>
+    {#if group === 'Presets' && !query.trim()}
       <div class="inline-form">
         <input
           placeholder="Preset name"
@@ -186,7 +198,13 @@
           message = 'Defaults restored.'
         }}><RotateCcw size={14} />Restore defaults</button
       >
-    {:else}{#each fields[group] as [k, label, choices]}
+    {:else}{#each query.trim() ? Object.values(fields)
+            .flat()
+            .filter(([, label]) => label
+                .toLowerCase()
+                .includes(query
+                    .trim()
+                    .toLowerCase())) : fields[group] as [k, label, choices]}
         <label class="setting-row"
           ><span>{label}</span>{#if choices}<select
               aria-label={label}
@@ -233,7 +251,7 @@
               value={String(value[k])}
               oninput={(e) => set(k, e.currentTarget.value)}
             />{/if}</label
-        >{/each}
+        >{:else}<p class="empty-text">No settings match this search.</p>{/each}
       {#if group === 'Scales & time'}<button class="text-action" onclick={fit}
           ><RotateCcw size={14} />Restore automatic scale</button
         >{/if}{/if}{#if message}<p class="form-message" role="status">

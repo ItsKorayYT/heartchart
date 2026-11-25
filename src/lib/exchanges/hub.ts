@@ -2,6 +2,7 @@ import { providers } from '.'
 import {
   exchangeIds,
   type ExchangeId,
+  type CandlePage,
   type ExchangeFeed,
   type ExchangeProvider,
   type FeedState,
@@ -39,7 +40,11 @@ export function mergeStats(
   const next: MarketStats = { updatedAt: old?.updatedAt ?? Date.now(), ...old }
   for (const [key, value] of Object.entries(patch)) {
     if (key === 'updatedAt') continue
-    if (value !== undefined && value !== null && Number.isFinite(value as number))
+    if (
+      value !== undefined &&
+      value !== null &&
+      Number.isFinite(value as number)
+    )
       (next as unknown as Record<string, number>)[key] = value as number
   }
   if (next.openInterest && next.markPrice)
@@ -67,6 +72,14 @@ export class ExchangeHub {
   private controllers = new Map<ExchangeId, AbortController>()
   private statControllers = new Map<ExchangeId, AbortController>()
   private lastRefresh = new Map<ExchangeId, number>()
+  private historyRequests = new Map<
+    string,
+    {
+      controller: AbortController
+      consumers: number
+      result: Promise<CandlePage>
+    }
+  >()
   private closed = false
   onEvent?: (event: HubEvent) => void
 
@@ -94,10 +107,7 @@ export class ExchangeHub {
       for (const row of legacy) {
         if (!row?.symbol) continue
         const base = row.symbol.split(':').at(-1) ?? row.symbol
-        const sizePrecision = Math.max(
-          0,
-          Math.min(12, row.sizeDecimals ?? 5),
-        )
+        const sizePrecision = Math.max(0, Math.min(12, row.sizeDecimals ?? 5))
         const key = legacyMarketKey(row.symbol)
         instruments.push({
           key,
@@ -125,9 +135,7 @@ export class ExchangeHub {
             price,
             midPrice: ctx?.midPx ? Number(ctx.midPx) : undefined,
             prevDayPrice: ctx?.prevDayPx ? Number(ctx.prevDayPx) : undefined,
-            quoteVolume24h: ctx?.dayNtlVlm
-              ? Number(ctx.dayNtlVlm)
-              : undefined,
+            quoteVolume24h: ctx?.dayNtlVlm ? Number(ctx.dayNtlVlm) : undefined,
             fundingRate: ctx?.funding ? Number(ctx.funding) : undefined,
             openInterest: ctx?.openInterest
               ? Number(ctx.openInterest)
@@ -150,7 +158,10 @@ export class ExchangeHub {
       }
     }
     for (const id of exchangeIds) {
-      const cached = read<Instrument[] | undefined>('instruments.' + id, undefined)
+      const cached = read<Instrument[] | undefined>(
+        'instruments.' + id,
+        undefined,
+      )
       if (cached?.length)
         this.instruments.set(
           id,
@@ -258,7 +269,9 @@ export class ExchangeHub {
       const result = await this.providers[exchange].discover(controller.signal)
       if (controller.signal.aborted || this.closed) return
       this.instruments.set(exchange, result.instruments)
-      const keys = new Set(result.instruments.map((instrument) => instrument.key))
+      const keys = new Set(
+        result.instruments.map((instrument) => instrument.key),
+      )
       for (const key of [...this.stats.keys()])
         if (key.startsWith(exchange + ':') && !keys.has(key))
           this.stats.delete(key)
@@ -409,12 +422,38 @@ export class ExchangeHub {
     signal: AbortSignal,
   ) {
     const instrument = this.byKey.get(key)
-    if (!instrument)
-      return { candles: [], hasMore: false, pageSize: 0 }
-    return this.providers[instrument.exchange].candles(
-      { instrument, interval, start, end, limit },
-      signal,
-    )
+    if (!instrument) return { candles: [], hasMore: false, pageSize: 0 }
+    signal.throwIfAborted()
+    const id = JSON.stringify([key, interval, start, end, limit])
+    let request = this.historyRequests.get(id)
+    if (!request) {
+      const controller = new AbortController()
+      const result = this.providers[instrument.exchange].candles(
+        { instrument, interval, start, end, limit },
+        controller.signal,
+      )
+      request = { controller, consumers: 0, result }
+      this.historyRequests.set(id, request)
+    }
+    const shared = request
+    shared.consumers++
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      if (--shared.consumers === 0) {
+        if (this.historyRequests.get(id) === shared)
+          this.historyRequests.delete(id)
+        shared.controller.abort()
+      }
+    }
+    signal.addEventListener('abort', release, { once: true })
+    try {
+      return await shared.result
+    } finally {
+      signal.removeEventListener('abort', release)
+      release()
+    }
   }
 
   subscribeTrades(key: MarketKey, cb: (trades: Trade[]) => void) {
@@ -452,6 +491,9 @@ export class ExchangeHub {
 
   close() {
     this.closed = true
+    for (const request of this.historyRequests.values())
+      request.controller.abort()
+    this.historyRequests.clear()
     for (const controller of this.controllers.values()) controller.abort()
     for (const controller of this.statControllers.values()) controller.abort()
     for (const feed of this.feeds.values()) feed.close()

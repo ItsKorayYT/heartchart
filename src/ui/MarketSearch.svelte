@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Search, Star, X, Filter } from '@lucide/svelte'
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import Coin from './Coin.svelte'
   import {
     change,
@@ -9,10 +9,7 @@
     marketName,
     priceDecimals,
   } from '../lib/market'
-  import {
-    exchangeMeta,
-    exchangeLabel,
-  } from '../lib/exchanges/identity'
+  import { exchangeMeta, exchangeLabel } from '../lib/exchanges/identity'
   import type {
     ExchangeId,
     Instrument,
@@ -30,6 +27,7 @@
     toggle,
     close,
     current,
+    recent,
     enabled,
     discovery,
     discover,
@@ -40,12 +38,15 @@
     select: (key: MarketKey) => void
     toggle: (key: MarketKey) => void
     close: () => void
+    recent: MarketKey[]
     current: MarketKey
     enabled: Record<ExchangeId, boolean>
     discovery: Record<ExchangeId, DiscoveryState>
     discover: () => void
   } = $props()
+  let cursor = $state(0)
   let query = $state(''),
+    onlyRecent = $state(false),
     onlyStars = $state(false),
     kind = $state<'all' | MarketType>('all'),
     venue = $state<'all' | ExchangeId>('all'),
@@ -67,6 +68,7 @@
       .join(' ')
       .toLowerCase()
   const filtered = $derived.by(() => {
+    const volumes = untrack(() => stats)
     const needle = query.trim().toLowerCase()
     return markets
       .filter(
@@ -74,12 +76,26 @@
           enabled[instrument.exchange] !== false &&
           (venue === 'all' || instrument.exchange === venue) &&
           (kind === 'all' || instrument.type === kind) &&
+          (!onlyRecent || recent.includes(instrument.key)) &&
           (!onlyStars || watch.includes(instrument.key)) &&
           (!needle || searchText(instrument).includes(needle)),
       )
       .sort((a, b) => {
-        const av = stats[a.key]?.quoteVolume24h ?? 0
-        const bv = stats[b.key]?.quoteVolume24h ?? 0
+        if (onlyRecent) return recent.indexOf(a.key) - recent.indexOf(b.key)
+        if (needle) {
+          const rank = (m: Instrument) =>
+            [m.symbol, m.base, m.display].some(
+              (v) => v.toLowerCase() === needle,
+            )
+              ? 0
+              : m.base.toLowerCase().startsWith(needle)
+                ? 1
+                : 2
+          const diff = rank(a) - rank(b)
+          if (diff) return diff
+        }
+        const av = volumes[a.key]?.quoteVolume24h ?? 0
+        const bv = volumes[b.key]?.quoteVolume24h ?? 0
         if (av !== bv) return bv - av
         return a.display.localeCompare(b.display)
       })
@@ -89,9 +105,7 @@
     markets.filter((instrument) => enabled[instrument.exchange] !== false),
   )
   const loading = $derived(
-    exchangeIds.some(
-      (id) => enabled[id] !== false && discovery[id]?.loading,
-    ),
+    exchangeIds.some((id) => enabled[id] !== false && discovery[id]?.loading),
   )
   const failures = $derived(
     exchangeIds
@@ -123,18 +137,50 @@
   <Search size={17} /><input
     bind:this={input}
     bind:value={query}
+    oninput={() => (cursor = 0)}
     placeholder="Search markets across exchanges"
     aria-label="Search symbol or market name"
     onkeydown={(e) => {
-      if (e.key === 'Enter' && filtered[0]) select(filtered[0].key)
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        cursor = Math.max(
+          0,
+          Math.min(
+            filtered.length - 1,
+            cursor + (e.key === 'ArrowDown' ? 1 : -1),
+          ),
+        )
+        document
+          .getElementById('market-result-' + cursor)
+          ?.scrollIntoView({ block: 'nearest' })
+      }
+      if (e.key === 'Enter' && filtered.length) {
+        e.preventDefault()
+        e.stopPropagation()
+        select((filtered[cursor] ?? filtered[0]).key)
+      }
     }}
   /><kbd>↵</kbd>
 </div>
 <div class="filter-tabs">
-  <button class:active={!onlyStars} onclick={() => (onlyStars = false)}
-    >All markets <small>{available.length}</small></button
-  ><button class:active={onlyStars} onclick={() => (onlyStars = true)}
-    ><Star size={12} /> Favorites</button
+  <button
+    class:active={!onlyStars && !onlyRecent}
+    onclick={() => {
+      onlyStars = false
+      onlyRecent = false
+    }}>All markets <small>{available.length}</small></button
+  ><button
+    class:active={onlyStars}
+    onclick={() => {
+      onlyStars = true
+      onlyRecent = false
+    }}><Star size={12} /> Favorites</button
+  ><button
+    class:active={onlyRecent}
+    onclick={() => {
+      onlyRecent = true
+      onlyStars = false
+    }}>Recent</button
   ><span class="filter-spacer"></span>
   <span class="filter-label"><Filter size={12} />Type</span>
   {#each [['all', 'All'], ['spot', 'Spot'], ['perp', 'Perps']] as [value, label]}<button
@@ -151,9 +197,7 @@
       disabled={enabled[id] === false}
       onclick={() => (venue = id)}
       ><i style:background={exchangeMeta[id].color}></i>{exchangeMeta[id].label}
-      <small
-        >{markets.filter((m) => m.exchange === id).length}</small
-      ></button
+      <small>{markets.filter((m) => m.exchange === id).length}</small></button
     >{/each}
 </div>
 {#if loading}
@@ -164,11 +208,16 @@
     <button class="text-action" onclick={discover}>Retry</button>
   </p>{/each}
 <div class="result-list">
-  {#each filtered as instrument (instrument.key)}
+  {#each filtered as instrument, index (instrument.key)}
     {@const row = stats[instrument.key]}
     {@const pct = pctOf(instrument)}
     {@const last = row?.markPrice ?? row?.midPrice ?? row?.price}
-    <div class="result" class:current={instrument.key === current}>
+    <div
+      id={'market-result-' + index}
+      class:cursor-result={index === cursor}
+      class="result"
+      class:current={instrument.key === current}
+    >
       <button class="result-asset" onclick={() => select(instrument.key)}
         ><Coin symbol={instrument.base} /><span
           ><b>{instrument.display}</b><small
@@ -176,11 +225,18 @@
           ></span
         ><span class="result-venue"
           ><em class="exchange-tag"
-            ><i style:background={exchangeMeta[instrument.exchange].color}></i
-            >{exchangeLabel(instrument.exchange)}</em
-          ><em class="type-tag">{instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
+            ><i style:background={exchangeMeta[instrument.exchange].color}
+            ></i>{exchangeLabel(instrument.exchange)}</em
+          ><em class="type-tag"
+            >{instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
           ></span
-        ><span class="result-price"
+        ><span
+          class="result-price"
+          title={row?.markPrice != null
+            ? 'Mark price'
+            : row?.midPrice != null
+              ? 'Mid price'
+              : 'Last traded price'}
           >{last !== undefined
             ? price(last, priceDecimals(instrument, last))
             : '—'}<small class:up={pct >= 0} class:down={pct < 0}

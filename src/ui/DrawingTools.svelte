@@ -87,6 +87,7 @@
       >{#if families[name]}<button
           class="fly-trigger"
           aria-label={'More ' + toolNames[name] + ' tools'}
+          aria-expanded={fly === name}
           title={'More ' + toolNames[name] + ' tools'}
           onclick={() => (fly = fly === name ? '' : name)}
           ><ChevronRight size={9} /></button

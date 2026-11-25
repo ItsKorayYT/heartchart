@@ -19,6 +19,7 @@
   import {
     keyChord,
     commandLabels,
+    pinnable,
     defaultKeys,
     type Command,
     type GlobalOptions,
@@ -116,11 +117,7 @@
     change('market', key)
   }
   const stateLabel = (state: FeedState) =>
-    state === 'Connected'
-      ? 'Live'
-      : state === 'Idle'
-        ? 'Idle'
-        : state
+    state === 'Connected' ? 'Live' : state === 'Idle' ? 'Idle' : state
   const enabledExchanges = $derived(
     exchangeIds.filter((id) => options.enabled[id] !== false),
   )
@@ -192,6 +189,47 @@
           ></select
         ></label
       >
+      <label class="setting-row"
+        >Accent color<input
+          type="color"
+          value={options.accent}
+          oninput={(e) => change('accent', e.currentTarget.value)}
+        /></label
+      ><label class="setting-row"
+        >Interface density<select
+          value={options.density}
+          onchange={(e) =>
+            change(
+              'density',
+              e.currentTarget.value as GlobalOptions['density'],
+            )}
+          ><option value="comfortable">Comfortable</option><option
+            value="compact">Compact</option
+          ></select
+        ></label
+      ><label class="setting-row"
+        >Interface font size<select
+          value={options.uiSize}
+          onchange={(e) => change('uiSize', +e.currentTarget.value)}
+          >{#each [11, 12, 14] as n}<option value={n}>{n}px</option
+            >{/each}</select
+        ></label
+      >
+      <h3>Pinned toolbar actions</h3>
+      {#each pinnable as k}<label class="setting-row"
+          >{commandLabels[k]}<input
+            type="checkbox"
+            checked={options.pins.includes(k)}
+            disabled={!options.pins.includes(k) && options.pins.length >= 3}
+            onchange={() =>
+              change(
+                'pins',
+                options.pins.includes(k)
+                  ? options.pins.filter((v) => v !== k)
+                  : [...options.pins, k],
+              )}
+          /></label
+        >{/each}
     {:else if group === 'Chart defaults'}<label class="setting-row"
         >Default exchange<select
           value={options.defaultExchange}
@@ -291,10 +329,13 @@
           <article class="exchange-card" class:off={!enabled}>
             <header>
               <span class="exchange-name"
-                ><i style:background={exchangeMeta[id].color}></i
-                >{exchangeMeta[id].label}</span
+                ><i style:background={exchangeMeta[id].color}></i>{exchangeMeta[
+                  id
+                ].label}</span
               >
-              <span class="exchange-state" class:live={states[id] === 'Connected'}
+              <span
+                class="exchange-state"
+                class:live={states[id] === 'Connected'}
                 >{stateLabel(states[id])}</span
               >
               <label class="exchange-toggle"
@@ -303,18 +344,17 @@
                   role="switch"
                   aria-label={exchangeMeta[id].label + ' enabled'}
                   checked={enabled}
-                  onchange={(e) =>
-                    onExchange(id, e.currentTarget.checked)}
+                  onchange={(e) => onExchange(id, e.currentTarget.checked)}
                 />{enabled ? 'Enabled' : 'Disabled'}</label
               >
             </header>
             <p class="exchange-meta">
               {discovery[id]?.loading
                 ? 'Discovering markets…'
-                : (markets.filter((market) => market.exchange === id).length +
+                : markets.filter((market) => market.exchange === id).length +
                   ' markets · ' +
                   provider.capabilities.pageSize +
-                  ' candles/request')}
+                  ' candles/request'}
             </p>
             <p class="exchange-caps">
               {capabilitiesText(provider.capabilities)}
@@ -346,7 +386,8 @@
             class="setting-row"
           >
             {exchangeMeta[id].label}<b>{stateLabel(states[id])}</b>
-          </div>{/if}{/each}<div class="setting-row">
+          </div>{/if}{/each}
+      <div class="setting-row">
         Overall<b>{status}</b>
       </div>
       <div class="setting-row">

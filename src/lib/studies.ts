@@ -120,6 +120,9 @@ export const defaultAppearance = {
   crossStyle: 'dashed' as 'dashed' | 'solid',
   axisColor: '#9895a3',
   fontSize: 11,
+  candleSpacing: 9,
+  rightSpacing: 38,
+  panelHeight: 80,
   labelColor: '#101216',
   watermark: false,
   indicatorLabels: true,
@@ -185,6 +188,9 @@ export function parseAppearance(input: unknown): Appearance {
     if (typeof value === 'number') {
       const bounds: Record<string, number[]> = {
         fontSize: [9, 18],
+        candleSpacing: [4, 24],
+        rightSpacing: [0, 200],
+        panelHeight: [45, 180],
         topMargin: [0, 40],
         bottomMargin: [0, 40],
         precision: [-1, 8],
