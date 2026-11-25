@@ -11,6 +11,10 @@ import { catalogue, shortName, type Appearance, type Study } from './studies'
 import { registerDrawings } from './drawings'
 import { wilderAtr, sessionVwap } from './calculations'
 import { technicalStudies, validTechnicalParams, type StudyResult } from './technical-studies'
+import { alignAnalytics, type AnalyticsMetric, type AnalyticsPoint } from './analytics'
+import type { Interval } from './market'
+const analyticsSeries = { funding: 'HEARTCHART_FUNDING', interest: 'HEARTCHART_OPEN_INTEREST' } as const
+type PanelData = { interval: Interval; rows: AnalyticsPoint[]; cutoff?: number }
 let registered = false
 export function registerTools() {
   if (registered) return
@@ -54,6 +58,16 @@ export function registerTools() {
         }
         return false
       } : undefined,
+    })
+  }
+  for (const metric of ['funding', 'interest'] as const) {
+    registerIndicator<{ value?: number }, number, PanelData>({
+      name: analyticsSeries[metric],
+      figures: [{ key: 'value', title: metric === 'funding' ? 'Settled % ' : 'Open interest ', type: 'line' }],
+      calc: (bars, indicator) => {
+        const data = indicator.extendData
+        return data ? alignAnalytics(bars, data.interval, data.rows, metric, data.cutoff) : []
+      },
     })
   }
   registerDrawings()
@@ -179,7 +193,7 @@ export function syncStudies(
 ) {
   const current = chart.getIndicators()
   for (const item of current)
-    if (!desired.some((s) => s.id === item.id))
+    if (!item.id.startsWith('analytics:') && !desired.some((s) => s.id === item.id))
       chart.removeIndicator({ id: item.id })
   for (const s of desired) {
     const def = catalogue.find((d) => d.name === s.name)
@@ -266,5 +280,27 @@ export function syncStudies(
                 ),
       })
     }
+  }
+}
+
+export function syncAnalyticsPanel(chart: Chart, metric: AnalyticsMetric, data: PanelData,
+  base: string, height: number, saved?: number) {
+  const id = 'analytics:' + metric
+  const existing = chart.getIndicators({ id })[0]
+  if (!data.rows.length) {
+    if (existing) chart.removeIndicator({ id })
+    return
+  }
+  const indicator = {
+    id, name: analyticsSeries[metric],
+    shortName: metric === 'funding' ? 'Historical funding (%)' : 'Historical open interest (' + base + ')',
+    precision: metric === 'funding' ? 5 : 2,
+    extendData: data,
+    styles: { lines: [{ color: metric === 'funding' ? '#ad9de9' : '#6bbfa3', size: 1.35 }] },
+  }
+  if (existing) chart.overrideIndicator(indicator)
+  else {
+    chart.createIndicator({ ...indicator, paneId: id }, true)
+    chart.setPaneOptions({ id, height: Math.min(window.innerHeight / 2, saved ?? height), minHeight: 45 })
   }
 }

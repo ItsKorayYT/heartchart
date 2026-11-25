@@ -1,5 +1,6 @@
 import type { Candle, Interval } from '../market'
 import type { SyntheticDefinition } from '../synthetics'
+import type { AnalyticsPoint, AnalyticsWindow } from '../analytics'
 
 export type ExchangeId = 'hyperliquid' | 'binance' | 'bybit' | 'okx'
 export const exchangeIds: ExchangeId[] = [
@@ -65,8 +66,11 @@ export interface MarketStats {
   openInterest?: number
   /** Notional open interest in quote currency. */
   openInterestValue?: number
+  openInterestContracts?: number
+  openInterestUsd?: number
   fundingRate?: number
   fundingIntervalHours?: number
+  nextFundingAt?: number
   oraclePrice?: number
   indexPrice?: number
   updatedAt: number
@@ -142,6 +146,8 @@ export interface ExchangeProvider {
   /** Refresh market statistics for the given instruments. */
   stats(instruments: Instrument[], signal: AbortSignal): Promise<Record<MarketKey, MarketStats>>
   candles(query: CandleQuery, signal: AbortSignal): Promise<CandlePage>
+  fundingHistory?(instrument: Instrument, range: AnalyticsWindow, signal: AbortSignal): Promise<AnalyticsPoint[]>
+  interestHistory?(instrument: Instrument, range: AnalyticsWindow, signal: AbortSignal): Promise<AnalyticsPoint[]>
   trades(instrument: Instrument, limit: number, signal: AbortSignal): Promise<Trade[]>
   book(instrument: Instrument, limit: number, signal: AbortSignal): Promise<OrderBook>
   createFeed(handlers: FeedHandlers): ExchangeFeed

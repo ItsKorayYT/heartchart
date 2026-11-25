@@ -10,7 +10,8 @@
   } from 'klinecharts'
   import { CircleDot, RotateCcw, Crosshair as CrossIcon } from '@lucide/svelte'
   import { ChartFeed, type HistoryState } from '../lib/chart-data'
-  import { chartStyles, registerTools, syncStudies } from '../lib/chart-tools'
+  import { chartStyles, registerTools, syncAnalyticsPanel, syncStudies } from '../lib/chart-tools'
+  import { analyticsDay, analyticsWindow, type AnalyticsMetric, type AnalyticsPoint, type WorkspaceAnalytics } from '../lib/analytics'
   import {
     toolNames,
     shortName,
@@ -78,6 +79,7 @@
     profile,
     onprofile,
     onvwapanchor,
+    analytics,
   }: {
     paneId?: string
     previousClose?: number
@@ -96,6 +98,7 @@
     profile?: ProfileSettings
     onprofile?: (settings: ProfileSettings) => void
     onvwapanchor?: (time: number) => void
+    analytics?: WorkspaceAnalytics
     changeStudy: (id: string, action: 'visibility' | 'remove') => void
     onstudy?: (id: string) => void
     market: MarketKey
@@ -126,6 +129,10 @@
   let chart = $state.raw<Chart>(),
     feed: ChartFeed | undefined,
     book: DrawingBook | undefined
+  const analyticsMetrics: AnalyticsMetric[] = ['funding', 'interest']
+  const analyticsEnd = $derived(replay ? Math.min(Date.now(), Math.ceil(replay.through / analyticsDay) * analyticsDay) : undefined)
+  let analyticsRows = $state.raw<Partial<Record<AnalyticsMetric, AnalyticsPoint[]>>>({})
+  let analyticsFailure = $state('')
   let status = $state<HistoryState>({ kind: 'loading' }),
     last = $state.raw<Candle>(),
     hover = $state.raw<KLineData>(),
@@ -264,6 +271,26 @@
         appearance.indicatorLabels,
         appearance.panelHeight,
       )
+  })
+  $effect(() => {
+    const key = market
+    const bounds = analyticsWindow(30, analyticsEnd)
+    const included = analyticsMetrics.filter((metric) => analytics?.[metric] && stream.supportsAnalytics(key, metric))
+    const controller = new AbortController()
+    analyticsRows = {}
+    analyticsFailure = ''
+    for (const metric of included)
+      void stream.analyticsHistory(key, metric, bounds, controller.signal).then((rows) => {
+        if (!controller.signal.aborted) analyticsRows = { ...analyticsRows, [metric]: rows }
+      }).catch(() => { if (!controller.signal.aborted) analyticsFailure = 'Historical analytics unavailable' })
+    return () => controller.abort()
+  })
+  $effect(() => {
+    const c = chart
+    if (!c) return
+    for (const metric of analyticsMetrics)
+      syncAnalyticsPanel(c, metric, { interval, rows: analyticsRows[metric] ?? [], cutoff: replay?.through },
+        instrument.base, appearance.panelHeight, heights['analytics:' + metric])
   })
   $effect(() => {
     if (
@@ -618,6 +645,7 @@
         >{instrument.synthetic ? 'SYNTHETIC' : instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
       >
       {#if instrument.synthetic}<small title="Matched candle closes. Trading volume is unavailable.">Close-based</small>{/if}
+      {#if analyticsFailure}<small>{analyticsFailure}</small>{/if}
       {#if sourceFrame && sourceFrame !== interval}<small title="Missing source bars leave chart gaps">From {sourceFrame}</small>{/if}
       <b class:streaming={online && !replay}></b>{#if replay}<small>Historical replay</small
         >{:else if !online}<small>Feed paused</small

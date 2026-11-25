@@ -42,6 +42,8 @@ Open **Volume profile** from More chart actions or the command palette. Visible 
 
 Each candle's base volume is spread uniformly between its low and high. Zero-range candles assign their volume to one bin. The Point of Control identifies the busiest bin. The value area expands from it toward the larger neighboring bin until it contains the selected share. Continuous historical trades at each price are unavailable for the full chart range across providers, so the profile uses candle estimates and shows no synthetic buy/sell split.
 
+The calculation ran at a median of 0.10 ms and a 95th percentile of 0.22 ms for a 5,000-candle, 200-bin sample over 200 runs on the development host. The chart throttles refreshes and reuses the existing distribution when the range and candle values are unchanged.
+
 ## Technical studies
 
 The Indicator library includes Supertrend, Ichimoku Cloud, Stochastic RSI, ADX, CCI, MFI, OBV, Donchian Channels, Keltner Channels, HMA, WMA, DEMA, TEMA, Parabolic SAR, Williams %R, ROC, Chaikin Money Flow, and Anchored VWAP. Each instance keeps its own parameters, style, placement, and visibility. Use templates to reuse a set of studies. Lookback-based studies leave their warmup period blank. Ichimoku displays displaced values within the loaded timeline.
@@ -49,3 +51,13 @@ The Indicator library includes Supertrend, Ichimoku Cloud, Stochastic RSI, ADX, 
 Use **Anchor VWAP here** in the chart context menu, or enter a local date and time in the study settings. The calculation weights each candle's typical price by base volume. An explicit anchor requires history through that date. Leaving the anchor blank uses the first loaded candle.
 
 Calculation references include the published [Supertrend](https://www.tradingview.com/support/solutions/43000634738-supertrend/), [Ichimoku](https://www.tradingview.com/support/solutions/43000589152-ichimoku-cloud/), [ADX](https://www.tradingview.com/support/solutions/43000589099-average-directional-index-adx/) and [Hull Moving Average](https://alanhull.com/the-hull-moving-average/) definitions.
+
+## Perpetual market analytics
+
+Open **Market analytics** from the workspace navigation, the chart action menu, or the sidebar's Details tab. View current funding, next settlement where available, current open interest, and 24-hour, 7-day or 30-day history. Toggle either available history into a separately scaled chart pane. Chart panes use a 30-day window and only observations known by each candle's close. Replay panes use historical values through the replay cursor.
+
+Funding history shows settled rates as percentages of the venue settlement interval. The change statistic compares the last two rates on an 8-hour equivalent basis using their observed settlement intervals. Historical open interest uses base units. The most recent observation may also carry separate reported contracts, quote notional, or USD notional. Spot and synthetic instruments have no perpetual analytics.
+
+All four venues provide funding history. Binance, Bybit, and OKX document instrument-level historical open interest. The OKX history endpoint returned data over HTTP but omitted the cross-origin response header in localhost testing. Heartchart reports that restriction and still shows current OKX open interest. Hyperliquid provides current open interest through its public API. Venue retention, browser reachability, request limits, and listing date constrain the history returned.
+
+[Hyperliquid funding history](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/perpetuals) · [Binance futures market data](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/market-data) · [Bybit funding history](https://bybit-exchange.github.io/docs/v5/market/history-fund-rate) · [Bybit open interest](https://bybit-exchange.github.io/docs/v5/market/open-interest) · [OKX funding history](https://www.okx.com/docs-v5/en/#public-data-rest-api-get-funding-rate-history) · [OKX open interest history](https://www.okx.com/docs-v5/en/#trading-statistics-rest-api-get-contract-open-interest-history)

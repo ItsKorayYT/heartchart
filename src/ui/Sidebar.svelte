@@ -64,6 +64,7 @@
     activeContext,
     objects,
     openAlerts,
+    openAnalytics,
     enabled,
   }: {
     lists: { id: string; name: string; symbols: MarketKey[] }[]
@@ -74,6 +75,7 @@
     activeContext?: MarketStats
     objects: () => void
     openAlerts: () => void
+    openAnalytics: () => void
     markets: Instrument[]
     stats: Record<MarketKey, MarketStats>
     market: MarketKey
@@ -684,6 +686,7 @@
               </div>{/each}{/each}
         </div>{:else}<p class="empty-text">Waiting for order book…</p>{/if}
     {:else if details}
+      <button type="button" class="analytics-action" onclick={openAnalytics}><Activity size={14} /> Market analytics</button>
       <div class="detail-title">
         <Coin symbol={base} size={29} /><span
           >{chosen?.display ?? base}
@@ -728,6 +731,7 @@
 </div>
 
 <style>
+  .analytics-action { display: inline-flex; align-items: center; gap: 6px; align-self: start; margin: 5px 9px; padding: 5px; border: 1px solid var(--edge); border-radius: 4px; }
   .watch-asset b {
     white-space: nowrap;
   }

@@ -18,6 +18,7 @@ import type {
 import { ChannelSocket, combineStates } from '../stream'
 import { snapshotBook } from './book'
 import { durationMs, marketName, type Candle, type Interval } from '../market'
+import { analyticsDay, analyticsPoint, analyticsRows, openInterestPoint, type AnalyticsWindow } from '../analytics'
 
 const SPOT = 'https://data-api.binance.vision'
 const FUTURES = 'https://fapi.binance.com'
@@ -284,6 +285,7 @@ export class BinanceProvider implements ExchangeProvider {
         stats.markPrice = number(mark.markPrice)
         stats.indexPrice = number(mark.indexPrice)
         stats.fundingRate = number(mark.lastFundingRate)
+        stats.nextFundingAt = number(mark.nextFundingTime)
         stats.fundingIntervalHours = this.funding.get(row.symbol)
         stats.oraclePrice = stats.indexPrice
       }
@@ -360,6 +362,7 @@ export class BinanceProvider implements ExchangeProvider {
             stats.markPrice = number(mark.markPrice)
             stats.indexPrice = number(mark.indexPrice)
             stats.fundingRate = number(mark.lastFundingRate)
+            stats.nextFundingAt = number(mark.nextFundingTime)
             stats.fundingIntervalHours = this.funding.get(row.symbol)
           }
           result[marketKey('binance', 'perp', row.symbol)] = stats
@@ -391,6 +394,29 @@ export class BinanceProvider implements ExchangeProvider {
         /* open interest is optional */
       }
     }
+  }
+
+  async fundingHistory(instrument: Instrument, range: AnalyticsWindow, signal: AbortSignal) {
+    const rows = await this.futuresHttp.json<{ symbol: string; fundingTime: number; fundingRate: string }[]>(
+      FUTURES + '/fapi/v1/fundingRate?' + query({ symbol: instrument.symbol,
+        startTime: range.start, endTime: range.end, limit: 1000 }), signal,
+    )
+    return analyticsRows(rows, range, (row) => row.symbol === instrument.symbol ? analyticsPoint(row.fundingTime, row.fundingRate) : undefined)
+  }
+
+  async interestHistory(instrument: Instrument, range: AnalyticsWindow, signal: AbortSignal) {
+    const period = range.end - range.start > analyticsDay * 18 ? '4h' : '1h'
+    const startTime = Math.max(range.start, Date.now() - 30 * analyticsDay + 5 * 60000)
+    if (startTime > range.end) return []
+    const rows = await this.futuresHttp.json<{ symbol: string; timestamp: number; sumOpenInterest: string; sumOpenInterestValue: string }[]>(
+      FUTURES + '/futures/data/openInterestHist?' + query({
+        symbol: instrument.symbol, period,
+        startTime,
+        endTime: range.end, limit: 500,
+      }), signal,
+    )
+    return analyticsRows(rows, range, (row) => row.symbol === instrument.symbol
+      ? openInterestPoint(row.timestamp, row.sumOpenInterest, { quoteValue: row.sumOpenInterestValue }) : undefined)
   }
 
   async candles(query: CandleQuery, signal: AbortSignal): Promise<CandlePage> {
@@ -766,6 +792,7 @@ class BinanceFeed implements ExchangeFeed {
           indexPrice: number(mark.i),
           fundingRate: number(mark.r),
           fundingIntervalHours: this.fundingInterval(mark.s),
+          nextFundingAt: number(mark.T),
           updatedAt: Date.now(),
         })
       },

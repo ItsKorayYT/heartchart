@@ -23,6 +23,7 @@ import type {
 import { ChannelSocket, combineStates } from '../stream'
 import { OkxBook, snapshotBook } from './book'
 import { durationMs, marketName, type Candle, type Interval } from '../market'
+import { analyticsDay, analyticsPoint, olderAnalytics, openInterestPoint, type AnalyticsWindow } from '../analytics'
 
 const REST = 'https://www.okx.com'
 const PUBLIC_WS = 'wss://ws.okx.com:443/ws/v5/public'
@@ -324,6 +325,7 @@ export class OkxProvider implements ExchangeProvider {
       const next = Number(row.nextFundingTime)
       return {
         fundingRate: number(row.fundingRate),
+        nextFundingAt: fundingTime > Date.now() ? fundingTime : number(row.nextFundingTime),
         fundingIntervalHours:
           next > fundingTime && fundingTime > 0
             ? (next - fundingTime) / 3600000
@@ -350,12 +352,39 @@ export class OkxProvider implements ExchangeProvider {
       if (!row) return undefined
       return {
         openInterest: number(row.oiCcy),
-        openInterestValue: number(row.oiUsd),
+        openInterestContracts: number(row.oi),
+        openInterestUsd: number(row.oiUsd),
         updatedAt: Date.now(),
       }
     } catch {
       return undefined
     }
+  }
+
+  async fundingHistory(instrument: Instrument, range: AnalyticsWindow, signal: AbortSignal) {
+    type Row = { instId: string; realizedRate: string; fundingTime: string }
+    return olderAnalytics(range, 400, async (end, limit) => {
+      const result = await this.http.json<Envelope<Row[]>>(
+        REST + '/api/v5/public/funding-rate-history?' + query({ instId: instrument.symbol,
+          after: end + 1, before: range.start - 1, limit }), signal,
+      )
+      if (result.code !== '0') throw Error('OKX funding history: ' + result.msg)
+      return result.data
+    }, (row) => row.instId === instrument.symbol ? analyticsPoint(row.fundingTime, row.realizedRate) : undefined)
+  }
+
+  async interestHistory(instrument: Instrument, range: AnalyticsWindow, signal: AbortSignal) {
+    const period = range.end - range.start > analyticsDay * 7 ? '4H' : '1H'
+    type Row = [string, string, string, string]
+    return olderAnalytics(range, 100, async (end, limit) => {
+      const result = await this.http.json<Envelope<Row[]>>(
+        REST + '/api/v5/rubik/stat/contracts/open-interest-history?' + query({
+          instId: instrument.symbol, period, begin: range.start - 1, end: end + 1, limit,
+        }), signal,
+      )
+      if (result.code !== '0') throw Error('OKX open interest history: ' + result.msg)
+      return result.data
+    }, ([timestamp, contracts, base, usdValue]) => openInterestPoint(timestamp, base, { contracts, usdValue }))
   }
 
   async candles(queryIn: CandleQuery, signal: AbortSignal): Promise<CandlePage> {
@@ -725,6 +754,7 @@ class OkxFeed implements ExchangeFeed {
         const next = Number(row.nextFundingTime)
         cb({
           fundingRate: number(row.fundingRate),
+          nextFundingAt: fundingTime > Date.now() ? fundingTime : number(row.nextFundingTime),
           fundingIntervalHours:
             next > fundingTime && fundingTime > 0
               ? (next - fundingTime) / 3600000
@@ -741,7 +771,8 @@ class OkxFeed implements ExchangeFeed {
       const row = first as OpenInterestRow
       cb({
         openInterest: number(row.oiCcy),
-        openInterestValue: number(row.oiUsd),
+        openInterestContracts: number(row.oi),
+        openInterestUsd: number(row.oiUsd),
         updatedAt: Date.now(),
       })
     })

@@ -23,6 +23,7 @@ import type {
 import { ChannelSocket, combineStates } from '../stream'
 import { BybitBook, snapshotBook } from './book'
 import { durationMs, marketName, type Candle, type Interval } from '../market'
+import { analyticsDay, analyticsPoint, analyticsRows, olderAnalytics, openInterestPoint, type AnalyticsWindow } from '../analytics'
 
 const REST = 'https://api.bybit.com'
 const SPOT_WS = 'wss://stream.bybit.com/v5/public/spot'
@@ -126,6 +127,7 @@ const tickerStats = (row: Ticker, perp: boolean): MarketStats => ({
   openInterest: perp ? number(row.openInterest) : undefined,
   openInterestValue: perp ? number(row.openInterestValue) : undefined,
   fundingRate: perp ? number(row.fundingRate) : undefined,
+  nextFundingAt: perp ? number(row.nextFundingTime) : undefined,
   fundingIntervalHours: perp
     ? number(row.fundingIntervalHour) ?? undefined
     : undefined,
@@ -300,6 +302,29 @@ export class BybitProvider implements ExchangeProvider {
       }
     }
     return result
+  }
+
+  async fundingHistory(instrument: Instrument, range: AnalyticsWindow, signal: AbortSignal) {
+    type Row = { symbol: string; fundingRateTimestamp: string; fundingRate: string }
+    return olderAnalytics(range, 200, async (endTime, limit) => {
+      const data = await this.http.json<Envelope<{ list: Row[] }>>(
+        REST + '/v5/market/funding/history?' + query({
+          category: 'linear', symbol: instrument.symbol, startTime: range.start, endTime, limit,
+        }), signal,
+      )
+      if (data.retCode !== 0) throw Error('Bybit funding history: ' + data.retMsg)
+      return data.result.list
+    }, (row) => row.symbol === instrument.symbol ? analyticsPoint(row.fundingRateTimestamp, row.fundingRate) : undefined)
+  }
+
+  async interestHistory(instrument: Instrument, range: AnalyticsWindow, signal: AbortSignal) {
+    const intervalTime = range.end - range.start > analyticsDay * 7 ? '4h' : '1h'
+    const data = await this.http.json<Envelope<{ list: { timestamp: string; openInterest: string }[] }>>(
+      REST + '/v5/market/open-interest?' + query({ category: 'linear', symbol: instrument.symbol,
+        intervalTime, startTime: range.start, endTime: range.end, limit: 200 }), signal,
+    )
+    if (data.retCode !== 0) throw Error('Bybit open interest history: ' + data.retMsg)
+    return analyticsRows(data.result.list, range, (row) => openInterestPoint(row.timestamp, row.openInterest))
   }
 
   async candles(request: CandleQuery, signal: AbortSignal): Promise<CandlePage> {

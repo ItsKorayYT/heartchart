@@ -1,4 +1,5 @@
 import { ExchangeHttp } from './http'
+import { analyticsPoint, analyticsRows, analyticsHour, type AnalyticsWindow } from '../analytics'
 import { bar, candleWindow, hyperliquidIntervals } from './common'
 import { marketKey } from './identity'
 import type {
@@ -76,6 +77,7 @@ function perpStats(ctx: PerpCtx | undefined, time = Date.now()): MarketStats {
     openInterestValue: Number(ctx.openInterest) * Number(ctx.markPx),
     fundingRate: Number(ctx.funding),
     fundingIntervalHours: 1,
+    nextFundingAt: (Math.floor(time / analyticsHour) + 1) * analyticsHour,
     oraclePrice: Number(ctx.oraclePx),
     updatedAt: time,
   }
@@ -234,6 +236,18 @@ export class HyperliquidProvider implements ExchangeProvider {
         instruments.some((instrument) => instrument.key === key),
       ),
     )
+  }
+
+  async fundingHistory(instrument: Instrument, range: AnalyticsWindow, signal: AbortSignal) {
+    type Row = { coin: string; fundingRate: string; time: number }
+    const rows: Row[] = []
+    const capacity = 499 * analyticsHour
+    for (let start = range.start; start <= range.end; start += capacity) {
+      const page = await this.post<Row[]>({ type: 'fundingHistory', coin: instrument.symbol,
+        startTime: start, endTime: Math.min(range.end, start + capacity - 1) }, signal)
+      if (Array.isArray(page)) rows.push(...page)
+    }
+    return analyticsRows(rows, range, (row) => row.coin === instrument.symbol ? analyticsPoint(row.time, row.fundingRate) : undefined)
   }
 
   async candles(query: CandleQuery, signal: AbortSignal): Promise<CandlePage> {

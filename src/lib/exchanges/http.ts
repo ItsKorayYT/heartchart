@@ -119,7 +119,7 @@ export class ExchangeHttp {
 }
 
 export const number = (value: unknown): number | undefined => {
-  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
+  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN
   return Number.isFinite(n) ? n : undefined
 }
 

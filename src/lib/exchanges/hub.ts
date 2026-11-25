@@ -18,6 +18,7 @@ import { read, save } from '../storage'
 import { durationMs, intervals, isInterval, mergeCandles, type Interval, type Candle } from '../market'
 import { aggregateCandles, bucketStart, sourceHistoryLimit, timeframeSource } from '../timeframes'
 import { joinSynthetic, syntheticCandle, syntheticLabel, type SyntheticDefinition } from '../synthetics'
+import { AnalyticsHistory, type AnalyticsMetric, type AnalyticsWindow } from '../analytics'
 
 type CandleListener = (bar: Candle) => void
 
@@ -51,10 +52,10 @@ export function mergeStats(
     )
       (next as unknown as Record<string, number>)[key] = value as number
   }
-  if (next.openInterest && next.markPrice)
-    next.openInterestValue = next.openInterest * next.markPrice
-  else if (next.openInterest && next.price && !next.openInterestValue)
-    next.openInterestValue = next.openInterest * next.price
+  const reference = next.markPrice ?? next.price
+  if (patch.openInterestValue === undefined && next.openInterest !== undefined && reference !== undefined &&
+    (next.openInterestValue === undefined || patch.markPrice !== undefined || patch.price !== undefined || patch.openInterest !== undefined))
+    next.openInterestValue = next.openInterest * reference
   next.updatedAt = patch.updatedAt || Date.now()
   return next
 }
@@ -90,6 +91,7 @@ export class ExchangeHub {
       result: Promise<CandlePage>
     }
   >()
+  private analytics = new AnalyticsHistory()
   private closed = false
   onEvent?: (event: HubEvent) => void
 
@@ -613,6 +615,21 @@ export class ExchangeHub {
     }
   }
 
+  supportsAnalytics(key: MarketKey, metric: AnalyticsMetric) {
+    const instrument = this.byKey.get(key)
+    return !!instrument && instrument.type === 'perp' &&
+      typeof this.providers[instrument.exchange][metric === 'funding' ? 'fundingHistory' : 'interestHistory'] === 'function'
+  }
+
+  analyticsHistory(key: MarketKey, metric: AnalyticsMetric, range: AnalyticsWindow, signal: AbortSignal) {
+    const instrument = this.byKey.get(key)
+    if (!instrument || instrument.type !== 'perp') return Promise.resolve([])
+    const provider = this.providers[instrument.exchange]
+    const load = metric === 'funding' ? provider.fundingHistory : provider.interestHistory
+    return load ? this.analytics.get(JSON.stringify([key, metric, range.start, range.end]),
+      (request) => load.call(provider, instrument, range, request), signal) : Promise.resolve([])
+  }
+
   subscribeTrades(key: MarketKey, cb: (trades: Trade[]) => void) {
     const instrument = this.byKey.get(key)
     if (!instrument) return () => {}
@@ -648,6 +665,7 @@ export class ExchangeHub {
 
   close() {
     this.closed = true
+    this.analytics.close()
     for (const feed of this.derivedFeeds.values()) feed.stop()
     for (const request of this.historyRequests.values())
       request.controller.abort()

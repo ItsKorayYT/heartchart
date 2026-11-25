@@ -37,6 +37,7 @@
     Bell,
     ScanSearch,
     Combine,
+    Activity,
     Search,
     Settings2,
     SlidersHorizontal,
@@ -137,6 +138,7 @@
     | 'screener'
     | 'synthetics'
     | 'profile'
+    | 'analytics'
     | null
   let options = $state<GlobalOptions>(
       parseOptions(read('options', globalDefaults)),
@@ -219,6 +221,7 @@
   let alertDialog = $state.raw<Promise<typeof import('./ui/AlertManager.svelte')>>()
   let screenerDialog = $state.raw<Promise<typeof import('./ui/Screener.svelte')>>()
   let syntheticDialog = $state.raw<Promise<typeof import('./ui/SyntheticEditor.svelte')>>()
+  let analyticsDialog = $state.raw<Promise<typeof import('./ui/MarketAnalytics.svelte')>>()
   const workspaceMarkets = $derived(new Set([
     ...desk.panes.map((p) => p.market),
     ...named.flatMap((workspace) => workspace.desk.panes.map((p) => p.market)),
@@ -696,6 +699,7 @@
     if (m === 'alerts') alertDialog ??= import('./ui/AlertManager.svelte')
     if (m === 'screener') screenerDialog ??= import('./ui/Screener.svelte')
     if (m === 'synthetics') syntheticDialog ??= import('./ui/SyntheticEditor.svelte')
+    if (m === 'analytics') analyticsDialog ??= import('./ui/MarketAnalytics.svelte')
     if (m === 'markets' || m === 'application' || m === 'alerts' || m === 'screener' || m === 'synthetics') session?.ensureDiscovery()
     modal = m
     await tick()
@@ -913,6 +917,10 @@
       if (!instrument?.synthetic) void open('profile')
       return
     }
+    if (k === 'analytics') {
+      if (!replay) void open('analytics')
+      return
+    }
     if (k === 'immersive') immersive = !immersive
     if (k === 'save') {
       if (savedId) workspaceAction('save', savedId)
@@ -1090,6 +1098,8 @@
       >
       {#if !replay}<button class="screen-navigation" aria-label="Market screener" title="Market screener"
         onclick={() => open('screener')}><ScanSearch size={15} />Screener</button>{/if}
+      {#if !replay}<button class="screen-navigation" aria-label="Market analytics" title="Market analytics"
+        onclick={() => open('analytics')}><Activity size={15} />Analytics</button>{/if}
     </nav>
     <div class="app-actions">
       {#if appearance.connection}<span class="feed" class:connected={connected && !replay}
@@ -1379,6 +1389,7 @@
                   >{/each}
                 {#if !replay}<button onclick={() => run('synthetics')}>Synthetic instruments</button>{/if}
                 {#if !instrument?.synthetic}<button onclick={() => run('profile')}>Volume profile</button>{/if}
+                {#if !replay}<button onclick={() => run('analytics')}>Market analytics</button>{/if}
                 {#each [['markets', 'Search markets'], ['palette', 'Command palette'], ['layouts', 'Chart layouts'], ['objects', 'Drawing objects'], ['immersive', immersive ? 'Exit immersive mode' : 'Immersive chart mode'], ['context', 'Chart context menu'], ['save', 'Save workspace'], ['workspaces', 'Load workspace'], ['export', 'Export chart PNG'], ['screenshot', 'Export layout PNG'], ['fullscreen', 'Full screen'], ['csv', 'Export candle CSV'], ['application', 'Application settings']] as [k, label]}<button
                     onclick={() => run(k)}>{label}</button
                   >{/each}
@@ -1496,7 +1507,9 @@
                       interval={p.interval}
                       places={p.appearance.precision >= 0
                         ? p.appearance.precision
-                        : priceDecimals(
+                        : replay && inst.pricePrecision < 0
+                          ? Math.max(2, 6 - inst.sizePrecision)
+                          : priceDecimals(
                             inst,
                             replay ? undefined : (bars[p.id]?.close ?? paneStats?.price),
                           )}
@@ -1526,6 +1539,7 @@
                       previousClose={paneStats?.prevDayPrice}
                       {replay}
                       profile={p.profile}
+                      analytics={p.analytics}
                       onprofile={(settings) => (p.profile = settings)}
                       {alertLevels}
                       alertColor={options.accent}
@@ -1655,6 +1669,7 @@
           activeContext={stats}
           objects={() => open('objects')}
           openAlerts={() => openAlerts()}
+          openAnalytics={() => open('analytics')}
           trades={session.trades}
           {select}
           search={() => open('markets')}
@@ -1721,7 +1736,7 @@
       ></button>
       <div
         class="dialog"
-        class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts' || modal === 'synthetics'}
+        class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts' || modal === 'synthetics' || modal === 'analytics'}
         class:screener-dialog={modal === 'screener'}
         bind:this={dialog}
         tabindex="-1"
@@ -1764,13 +1779,18 @@
                 screener: 'Market screener',
                 synthetics: 'Synthetic instruments',
                 profile: 'Volume profile',
+                analytics: 'Market analytics',
               }[modal]}
             </h2>
             <button class="icon-btn" aria-label="Close" onclick={close}
               ><X size={18} /></button
             >
           </div>
-          {#if modal === 'profile'}<ProfileSettings value={pane.profile ?? defaultProfile}
+          {#if modal === 'analytics'}{#await analyticsDialog then module}{#if module}<module.default
+            {instrument} {stats} hub={session?.hub} settings={pane.analytics ?? {}}
+            update={(settings) => (pane.analytics = settings)}
+          />{/if}{/await}
+          {:else if modal === 'profile'}<ProfileSettings value={pane.profile ?? defaultProfile}
             update={(settings) => (pane.profile = settings)} pick={() => { close(); view?.pickProfile() }} />
           {:else if modal === 'synthetics'}{#await syntheticDialog then module}{#if module}<module.default
             markets={session?.markets ?? []} definitions={synthetics} hub={session?.hub} current={market}

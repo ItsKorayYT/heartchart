@@ -41,13 +41,13 @@ icons, fonts and dependency notices.
 
 When a new shell finishes downloading, the terminal offers **Update available · Reload**. Older fingerprinted assets can remain on the server for users finishing an earlier session.
 
-See [Chart workspace refinement](docs/refinement.md) for pane controls, watchlist and depth settings, measured performance, and verification limits.
+See [Chart workspace refinement](docs/refinement.md) for pane controls, watchlist and depth settings, and performance measurements. The [analysis tools guide](docs/expansion.md) covers replay, custom timeframes, alerts, the screener, synthetic charts, volume profiles, indicators, and perpetual market analytics.
 
 ## Work with charts
 
 - Click the instrument or press **/** to search markets across every enabled exchange. Filter by exchange, spot/perpetual market type, or favorites; stars add the market to the active watchlist. Results show the pair, venue and market type. Click any watchlist row to chart that market.
-- Hyperliquid is the default exchange. Other venues can be enabled or disabled under **Application settings → Exchanges**; only enabled venues are queried and only markets you open create WebSocket subscriptions.
-- The timeframe menu only lists intervals supported by the current instrument. Range shortcuts choose a corresponding interval and visible window. Drag to pan, scroll or pinch to zoom, and drag the price axis to scale manually. **Auto fit** restores the price scale and scrolls to the latest candle.
+- Hyperliquid is the default exchange. Enable or disable venues under **Application settings → Exchanges**. Chart panes, synthetic instruments, and active alerts share subscriptions for the markets they use.
+- The timeframe menu lists native and compatible saved custom intervals. Range shortcuts choose a corresponding interval and visible window. Drag to pan, scroll or pinch to zoom, and drag the price axis to scale manually. **Auto fit** restores the price scale and scrolls to the latest candle.
 - Add multiple studies under **Indicators**, then open **On chart** to edit periods and colors or remove individual instances. ATR uses Wilder smoothing. VWAP weights bar typical prices by base volume and resets at midnight UTC. Sub-day candles provide intraday VWAP detail.
 - Select a drawing tool and place its points on the chart. Drag handles to edit. **Delete** removes a selected drawing. **Ctrl/⌘ Z** and **Ctrl/⌘ Shift Z** undo and redo drawing changes in the current market session. Undo also restores cleared drawings. Drawings are stored per pane and per market identity, so the same symbol on two venues has independent annotations.
 - **F** opens chart fullscreen. **Esc** closes menus or cancels a drawing. On phones, **Draw**, **Markets** and **Watchlist** have dedicated controls. Returning from these views preserves the chart instance.

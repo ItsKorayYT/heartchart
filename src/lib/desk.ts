@@ -9,6 +9,7 @@ import {
   type Mode,
 } from './studies'
 import { parseProfile, type ProfileSettings } from './volume-profile'
+import { parseWorkspaceAnalytics, type WorkspaceAnalytics } from './analytics'
 import { isInterval, type Interval } from './market'
 import {
   migrateMarketKey,
@@ -34,6 +35,7 @@ export interface Pane {
   interval: Interval
   studies: Study[]
   profile?: ProfileSettings
+  analytics?: WorkspaceAnalytics
   viewport?: {
     market: MarketKey
     interval: Interval
@@ -248,6 +250,7 @@ export function validateDesk(input: unknown): Desk {
     ids.add(p.id)
     p.appearance = parseAppearance(p.appearance)
     if (p.profile !== undefined) p.profile = parseProfile(p.profile)
+    if (p.analytics !== undefined) p.analytics = parseWorkspaceAnalytics(p.analytics)
   }
   return d
 }
@@ -344,6 +347,7 @@ export const commandLabels = {
   screener: 'Market screener',
   synthetics: 'Synthetic instruments',
   profile: 'Volume profile',
+  analytics: 'Market analytics',
 } as const
 export type Command = keyof typeof commandLabels
 export const defaultKeys: Partial<Record<Command, string>> = {
