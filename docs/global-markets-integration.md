@@ -13,9 +13,10 @@ and the recommended merge order.
 | Worktree | `C:/Users/koray/Documents/heartchart-global` |
 | Branch | `feature/global-markets` |
 | Starting commit | `e8c53cb46008eb276e1a03e4fd3bc634920e26f8` (`Recover chart discovery after a venue outage`, same as the stable checkpoint) |
-| Master state at start | `e8c53cb` — Sol's in-progress work was **uncommitted** (`src/lib/technical-studies.ts` modified, `src/lib/advanced-math.ts`, `src/lib/advanced-study-types.ts` untracked) and was not touched |
+| Master state at start | `e8c53cb` — Sol's indicator work was in progress in the canonical checkout |
+| Master state during/after this work | `667251b` *Integrate and verify the advanced indicator library* (`806ed35`, `fe2d680`, `667251b` landed while this worktree was isolated). Inspected read-only; **master was never modified or merged by this branch.** |
 | Code checkpoint | `c7aa638` — *Add global market-data platform, HIP-3 and 13 new providers* (all `src/`, tests, fixtures, Playwright port isolation) |
-| Documentation/verification commit | the commit on top of `c7aa638` that adds `docs/` + `scripts/` (this file, `docs/global-markets.md`, research, verification, screenshots) |
+| Documentation/verification commits | `775850b` and the follow-up commit that updates this document with the final master-conflict analysis |
 | Preview port | 4174 (isolated; 4173 belongs to the canonical checkout) |
 | Final commit | `git log --oneline feature/global-markets` — no merge into master was performed |
 
@@ -214,34 +215,112 @@ The exact hashes are in the branch history; each is a normal commit on
 
 ## 6. Potential conflicts with Sol's indicator expansion
 
-| File / area | Expected overlap | Risk | Recommended resolution |
+**Actual merge analysis (done last, after Sol committed his work):**
+
+Master advanced to `667251b` (`806ed35` → `fe2d680` → `667251b`) while this branch
+was isolated. Both branches changed the same 7 files relative to `e8c53cb`:
+
+```
+src/App.svelte
+src/ui/ChartView.svelte
+src/lib/timeframes.ts
+src/lib/exchanges/binance.ts
+src/lib/exchanges/bybit.ts
+src/lib/exchanges/okx.ts
+src/lib/exchanges/hyperliquid.ts
+```
+
+A non-mutating `git merge-tree --write-tree feature/global-markets master`
+reports **exactly one content conflict**: `src/ui/ChartView.svelte`.
+Everything else (including `App.svelte`, `hyperliquid.ts`, `timeframes.ts`,
+`binance.ts`, `bybit.ts`, `okx.ts`, `market.ts` with the new `buyVolume` field)
+auto-merges.
+
+### The single conflict and its resolution
+
+Both sides rewrote the same `enabledStudies` filter. Ours adds a volume-capability
+guard; Sol's adds `studyUnavailable(study.name, synthetic, replay, binanceHistory)`:
+
+```svelte
+<!-- ours -->
+(!instrument.synthetic || !['VOL', 'VWAP', 'AVWAP', 'OBV', 'MFI', 'CMF'].includes(study.name)) &&
+(volumeAvailable || !['VOL', 'VWAP', 'AVWAP', 'OBV', 'MFI', 'CMF'].includes(study.name)) &&
+
+<!-- theirs (Sol) -->
+!studyUnavailable(study.name, !!instrument.synthetic, !!replay, instrument.exchange === 'binance') &&
+```
+
+**Recommended resolution: keep both, using Sol's helper as the primary guard and
+the volume-semantics guard as the asset-class extension.** The old
+`!instrument.synthetic || …` clause is subsumed by `studyUnavailable`:
+
+```svelte
+const enabledStudies = $derived(studies.filter((study) =>
+  !studyUnavailable(
+    study.name,
+    !!instrument.synthetic,
+    !!replay,
+    instrument.exchange === 'binance',
+  ) &&
+  // Global markets: no volume-derived studies for venues/instruments that do
+  // not report volume (cash indices, FX, some commodity references).
+  (volumeAvailable || !['VOL', 'VWAP', 'AVWAP', 'OBV', 'MFI', 'CMF'].includes(study.name)) &&
+  (appearance.volume || study.name !== 'VOL'),
+))
+```
+
+Nothing else in `ChartView.svelte` conflicts; Sol's `TradeFlow` / `needsTradeFlow`
+additions and this branch's volume legend (`Vol n/a`) merge cleanly.
+
+### Post-merge follow-up (automatic merge, semantic gap)
+
+Master added `Candle.buyVolume` and aggregates it inside the original
+`aggregateCandles` in `src/lib/timeframes.ts`. This branch appended
+`aggregateAnchoredCandles` / `aggregateForInstrument`, which know nothing about
+`buyVolume` (the field did not exist on the base commit). After merging, extend
+the anchored aggregator the same way:
+
+```ts
+// inside aggregateAnchoredCandles when merging a bar into a bucket
+if (bucket.buyVolume !== undefined && bar.buyVolume !== undefined)
+  bucket.buyVolume += bar.buyVolume
+else
+  delete bucket.buyVolume
+```
+
+This keeps Sol's aggressor-side volume semantics correct for session-anchored
+custom timeframes. It is the only known semantic (non-textual) integration task.
+
+### Conflict map (updated for `667251b`)
+
+| File / area | Overlap | Risk | Resolution |
 | --- | --- | --- | --- |
-| `src/lib/technical-studies.ts` | Sol modifies it; this branch does **not** | none | take Sol's version |
-| `src/lib/advanced-*.ts` (untracked) | Sol only | none | keep |
-| `src/lib/studies.ts`, `StudyMenu.svelte` | this branch does not touch | none | take Sol's version |
-| `src/App.svelte` | both may add imports/UI (indicators vs status badge/latency) | **medium** | merge imports and template independently; keep both the status badge in `.summary`/`.statusbar` and Sol's indicator UI |
-| `src/ui/AppSettings.svelte` | both may add settings groups | medium | keep this branch's expanded **Exchanges** group and the new **Data quality** group; re-add Sol's indicator settings group alongside |
-| `src/lib/exchanges/types.ts` | Sol's indicators probably don't touch it; if they add capability checks they will | low-medium | keep the additive optional fields; re-add Sol's additions; no field was removed |
-| `src/lib/exchanges/hub.ts` | unlikely from Sol, but any change to `supportsAnalytics`/capabilities could collide | low | re-apply Sol's hunks on top of the new methods; interfaces are additive |
-| `src/lib/market.ts` | this branch does not modify | none | take Sol's version (if changed) |
-| `playwright.config.ts`, `tests/browser/chart.spec.ts` | Sol may also change ports/config | low | keep env-driven port; keep relative `goto('/')` |
-| `src/style.css` / `terminal.css` | both may add styles | low | append both; class names are distinct (`.market-status`, `.latency-tag`, …) |
+| `src/ui/ChartView.svelte` | Sol adds `studyUnavailable`, `TradeFlow`, flow anchor; this branch adds `volumeAvailable` filter + `Vol n/a` legend | **one real conflict** | combine as shown above; keep both sides' other hunks |
+| `src/App.svelte` | Sol adds StudyMenu props; this branch adds badge/latency/status imports and template lines | none (auto-merge) | keep both; verify the import list and summary/status bar |
+| `src/lib/timeframes.ts` | Sol aggregates `buyVolume`; this branch appends anchored aggregation | none (auto-merge) | add `buyVolume` handling to `aggregateAnchoredCandles` (above) |
+| `src/lib/exchanges/binance.ts` | Sol adds taker-buy volume; this branch appends capability metadata | none (auto-merge) | keep both |
+| `src/lib/exchanges/bybit.ts`, `okx.ts`, `hyperliquid.ts` | Sol touches 1–2 lines; this branch adds capability metadata / HIP-3 | none (auto-merge) | keep both |
+| `src/lib/market.ts` | Sol adds `buyVolume`; this branch does not touch it | none | take master |
+| `src/lib/technical-studies.ts`, `studies.ts`, `calculations.ts`, `advanced-*.ts`, `StudyMenu.svelte`, `docs/indicators.md` | Sol only; this branch does not touch them | none | take master |
+| `playwright.config.ts`, `tests/browser/chart.spec.ts`, `tests/browser/exchanges.spec.ts` | this branch changes port isolation + provider-card count | low | keep this branch's version; if Sol also changed ports, preserve `PW_PORT` support |
+| `src/style.css` / `terminal.css` | neither side conflicts textually | low | append both; class names are distinct (`.market-status`, `.latency-tag`, …) |
 
 Nothing in this branch renames or removes an existing symbol, so a merge with
-Sol's indicator work is a normal three-way merge in `App.svelte`/`AppSettings.svelte`
-plus additive files.
+Sol's indicator work is one focused resolution plus one small semantic follow-up.
 
 ### Recommended integration order
 
-1. Merge Sol's indicator work into `master` first (it is in-progress now).
-2. Rebase/merge `feature/global-markets` on the updated `master` **when Sol is not
-   actively editing**; resolve only `App.svelte` and `AppSettings.svelte`
-   conflicts per the table above.
-3. Run `npm ci`, `npm run check`, `npm run test`, `PW_PORT=4174 npm run test:browser`,
+1. Sol's indicator work is already on `master` (`667251b`).
+2. When Sol is not actively editing, merge `master` into `feature/global-markets`
+   (or merge the feature branch into a fresh integration branch cut from master);
+   **do not rebase this branch**, it is already linear on the documented base.
+3. Resolve `ChartView.svelte` with the combined `enabledStudies` filter above and
+   apply the `buyVolume` follow-up in `aggregateAnchoredCandles`.
+4. Run `npm ci`, `npm run check`, `npm run test`, `PW_PORT=4174 npm run test:browser`,
    `npm run build` in the merged tree.
-4. Smoke-test: one crypto perp, one HIP-3 market (`xyz:TSLA`), one Twelve Data
-   equity with a free key, one forex pair, one commodity reference, mixed-asset
-   four-chart workspace, a saved workspace restored from the old build.
+5. Smoke-test: one crypto perp, one HIP-3 market (`xyz:TSLA`), one Twelve Data
+   equity with a free key, one forex pair, one commodity reference, a mixed-asset
+   four-chart workspace, and a saved workspace restored from the old build.
 
 Do **not** force-push, reset or rebase destructively; the branch is already
 linear on the stable checkpoint.
