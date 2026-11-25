@@ -1763,6 +1763,10 @@
               />{/if}{/await}
         {:else if modal === 'indicators'}{#await studyDialog then mod}{#if mod}<mod.default
                 {studies}
+                synthetic={!!instrument?.synthetic}
+                replay={!!replay}
+                historyFlow={instrument?.exchange === 'binance'}
+                analytics={!replay && instrument?.type === 'perp' && !instrument.synthetic ? () => open('analytics') : undefined}
                 initialId={studyId}
                 update={(s) => (pane.studies = s)}
                 {close}

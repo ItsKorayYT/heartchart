@@ -6,11 +6,14 @@ import {
   type OverlayFigure,
   type DeepPartial,
   type Styles,
+  type IndicatorDrawCallback,
 } from 'klinecharts'
 import { catalogue, shortName, type Appearance, type Study } from './studies'
 import { registerDrawings } from './drawings'
-import { wilderAtr, sessionVwap } from './calculations'
+import { wilderAtr } from './calculations'
 import { technicalStudies, validTechnicalParams, type StudyResult } from './technical-studies'
+import { AdvancedStudyRunner, advancedOptions, advancedStudies, trimNativeTrix } from './advanced-studies'
+import { sourcePrice, type AdvancedContext, type AdvancedResult, type AdvancedStudy } from './advanced-study-types'
 import { alignAnalytics, type AnalyticsMetric, type AnalyticsPoint } from './analytics'
 import type { Interval } from './market'
 const analyticsSeries = { funding: 'HEARTCHART_FUNDING', interest: 'HEARTCHART_OPEN_INTEREST' } as const
@@ -25,12 +28,16 @@ export function registerTools() {
     figures: [{ key: 'atr', title: 'ATR ', type: 'line' }],
     calc: (data, ind) => wilderAtr(data, Number(ind.calcParams[0])),
   })
-  registerIndicator({
-    name: 'VWAP',
-    series: 'price',
-    figures: [{ key: 'vwap', title: 'VWAP ', type: 'line' }],
-    calc: sessionVwap,
-  })
+  for (const [name, definition] of Object.entries(advancedStudies)) {
+    if (definition.native) continue
+    registerIndicator<AdvancedResult, number>({
+      name,
+      series: definition.overlay ? 'price' : 'normal',
+      calcParams: definition.fields.map((field) => field.value),
+      figures: definition.figures.map(({ key, label, type }) => ({ key, title: label + ' ', type: type ?? 'line' })),
+      calc: () => [],
+    })
+  }
   for (const study of technicalStudies) {
     registerIndicator<StudyResult, number>({
       name: study.name,
@@ -184,13 +191,100 @@ const nativeCalc = new Map<
   string,
   ReturnType<Chart['getIndicators']>[number]['calc']
 >()
+type IndicatorCalc = ReturnType<Chart['getIndicators']>[number]['calc']
+type StudyRuntime = { runner: AdvancedStudyRunner; flow: Map<string, IndicatorCalc> }
+const runtimes = new WeakMap<Chart, StudyRuntime>()
+
+function advancedDraw(definition: AdvancedStudy, study: Study, showLabels: boolean): IndicatorDrawCallback<AdvancedResult, unknown, unknown> {
+  return ({ ctx, chart, indicator, xAxis, yAxis, bounding }) => {
+    const { from, to } = chart.getVisibleRange()
+    ctx.save()
+    const fill = /^#[0-9a-f]{6}$/i.test(study.fillColor ?? '') ? study.fillColor! : study.color
+    const opacity = Number.isFinite(study.fillOpacity) ? Math.min(100, Math.max(0, study.fillOpacity!)) : 14
+    ctx.fillStyle = fill
+    ctx.globalAlpha = opacity / 100
+    for (const [hi, lo] of definition.fill ?? []) {
+      for (let i = Math.max(1, from); i < to; i++) {
+        const prior = indicator.result[i - 1], current = indicator.result[i]
+        const a = prior?.[hi], b = prior?.[lo], c = current?.[hi], d = current?.[lo]
+        if (typeof a !== 'number' || typeof b !== 'number' || typeof c !== 'number' || typeof d !== 'number') continue
+        const x = xAxis.convertToPixel(i - 1), next = xAxis.convertToPixel(i)
+        ctx.beginPath()
+        ctx.moveTo(x, yAxis.convertToPixel(a))
+        ctx.lineTo(next, yAxis.convertToPixel(c))
+        ctx.lineTo(next, yAxis.convertToPixel(d))
+        ctx.lineTo(x, yAxis.convertToPixel(b))
+        ctx.closePath()
+        ctx.fill()
+      }
+    }
+    ctx.globalAlpha = 1
+    ctx.strokeStyle = study.color
+    ctx.setLineDash([4, 4])
+    ctx.lineWidth = 0.8
+    for (const level of study.thresholds ?? []) {
+      if (!Number.isFinite(level)) continue
+      const y = yAxis.convertToPixel(level)
+      if (!Number.isFinite(y) || y < 0 || y > bounding.height) continue
+      ctx.beginPath()
+      ctx.moveTo(0, y)
+      ctx.lineTo(bounding.width, y)
+      ctx.stroke()
+    }
+    if (showLabels && study.labels !== false) {
+      ctx.fillStyle = study.color
+      ctx.font = '600 11px IBM Plex Mono, monospace'
+      ctx.textAlign = 'center'
+      const lastLabel = { up: -Infinity, down: -Infinity }
+      for (let i = Math.max(0, from); i < to; i++) {
+        for (const mark of indicator.result[i]?.marks ?? []) {
+          const x = xAxis.convertToPixel(i), y = yAxis.convertToPixel(mark.value)
+          const direction = mark.down ? 1 : -1
+          ctx.beginPath()
+          ctx.moveTo(x, y)
+          ctx.lineTo(x - 3, y + direction * 5)
+          ctx.lineTo(x + 3, y + direction * 5)
+          ctx.closePath()
+          ctx.fill()
+          const side = mark.down ? 'down' : 'up'
+          const spacing = ctx.measureText(mark.text).width + 14
+          if (x - lastLabel[side] >= spacing) {
+            ctx.fillText(mark.text, x, y + (mark.down ? 16 : -8))
+            lastLabel[side] = x
+          }
+        }
+      }
+    }
+    ctx.restore()
+    return false
+  }
+}
+
+export function refreshFlowStudies(chart: Chart) {
+  const flow = runtimes.get(chart)?.flow
+  if (!flow?.size) return
+  for (const item of chart.getIndicators()) {
+    const calculate = flow.get(item.id)
+    if (calculate) chart.overrideIndicator({ id: item.id, name: item.name, calc: (rows, indicator) => calculate(rows, indicator) })
+  }
+}
+
 export function syncStudies(
   chart: Chart,
   desired: Study[],
   heights: Record<string, number>,
   labels: boolean,
   panelHeight: number,
+  context: () => AdvancedContext & { flowRevision: number },
 ) {
+  let runtime = runtimes.get(chart)
+  if (!runtime) {
+    runtime = { runner: new AdvancedStudyRunner(), flow: new Map() }
+    runtimes.set(chart, runtime)
+  }
+  const runner = runtime.runner
+  runner.retain(new Set(desired.map((study) => study.name)))
+  runtime.flow.clear()
   const current = chart.getIndicators()
   for (const item of current)
     if (!item.id.startsWith('analytics:') && !desired.some((s) => s.id === item.id))
@@ -198,9 +292,10 @@ export function syncStudies(
   for (const s of desired) {
     const def = catalogue.find((d) => d.name === s.name)
     if (!def) continue
+    const advanced = advancedStudies[s.name]
     let existing = current.find((i) => i.id === s.id)
     const paneId =
-      s.pane === 'price' || (!s.pane && def.overlay) ? 'candle_pane' : s.id
+      (advanced?.pattern && !advanced.figures.length) || s.pane === 'price' || (!s.pane && def.overlay) ? 'candle_pane' : s.id
     if (existing && existing.paneId !== paneId) {
       chart.removeIndicator({ id: s.id })
       existing = undefined
@@ -213,25 +308,38 @@ export function syncStudies(
         noChangeColor: '#88828e',
       },
     ]
+    const options = advancedOptions({ ...s.advanced, source: s.advanced?.source ?? s.source })
+    const makeCalculation = (native?: IndicatorCalc): IndicatorCalc => (rows, indicator) => {
+      const { flowRevision, ...inputs } = context()
+      return runner.calculate(s.name, rows, s.params, { ...inputs, ...options }, flowRevision,
+        native ? (segment, params, settings) => {
+          const source = settings.source ?? 'close'
+          const mapped = segment.map((bar) => ({ ...bar, close: sourcePrice(bar, source) }))
+          const result = native(mapped, { ...indicator, calcParams: params })
+          return Array.isArray(result) ? trimNativeTrix(result as AdvancedResult[], params[0], params[1]) : []
+        } : undefined)
+    }
+    const calc = advanced && !advanced.native ? makeCalculation() : undefined
+    if (calc && advanced?.flow) runtime.flow.set(s.id, calc)
+    const palette = [s.color, '#8daacc', '#b77d9d', '#82b4a2', '#d9b37e', '#aca1d3']
     const config = {
       id: s.id,
       name: s.name,
       shortName: shortName(s.name),
       calcParams: s.params,
       visible: s.visible !== false,
+      ...(calc ? { calc } : {}),
+      ...(advanced ? { draw: advancedDraw(advanced, s, labels) as NonNullable<ReturnType<Chart['getIndicators']>[number]['draw']> } : {}),
       styles: {
-        lines: [
-          { color: s.color, size: s.width ?? 1.2, style: s.stroke ?? 'solid' },
-          { color: '#8daacc', size: 1 },
-          { color: '#b77d9d', size: 1 },
-          { color: '#82b4a2', size: 1 },
-          { color: '#d9b37e', size: 1 },
-        ],
-        circles: [{ upColor: s.color, downColor: s.color, noChangeColor: s.color }],
+        lines: Array.from({ length: advanced?.figures.length || 5 }, (_, i) => ({
+          color: s.colors?.[i] || palette[i % palette.length], size: s.width ?? (i ? 1 : 1.2), style: s.stroke ?? 'solid',
+        })),
+        circles: [{ upColor: s.color, downColor: s.color, noChangeColor: s.color },
+          { upColor: '#938d9f', downColor: '#938d9f', noChangeColor: '#938d9f' }],
         bars,
         tooltip: {
           showRule:
-            !labels || paneId === 'candle_pane'
+            !labels || s.labels === false || paneId === 'candle_pane'
               ? ('none' as const)
               : ('always' as const),
         },
@@ -252,6 +360,13 @@ export function syncStudies(
     if (existing) chart.overrideIndicator(display)
     else {
       chart.createIndicator({ ...display, paneId }, true)
+    }
+    if (advanced?.native) {
+      const instance = chart.getIndicators({ id: s.id })[0]
+      if (instance) {
+        if (!nativeCalc.has(s.name)) nativeCalc.set(s.name, instance.calc)
+        chart.overrideIndicator({ id: s.id, name: s.name, calc: makeCalculation(nativeCalc.get(s.name)) })
+      }
     }
     if (paneId !== 'candle_pane') {
       const saved = heights[s.id]
@@ -275,7 +390,7 @@ export function syncStudies(
             ? original
             : (bars, indicator) =>
                 original(
-                  bars.map((b) => ({ ...b, close: b[source] })),
+                  bars.map((b) => ({ ...b, close: sourcePrice(b, source) })),
                   indicator,
                 ),
       })

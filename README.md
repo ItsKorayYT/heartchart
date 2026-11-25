@@ -43,6 +43,8 @@ When a new shell finishes downloading, the terminal offers **Update available ·
 
 See [Chart workspace refinement](docs/refinement.md) for pane controls, watchlist and depth settings, and performance measurements. The [analysis tools guide](docs/expansion.md) covers replay, custom timeframes, alerts, the screener, synthetic charts, volume profiles, indicators, and perpetual market analytics.
 
+The [indicator reference](docs/indicators.md) documents formulas, configuration, trade-side data coverage, and confirmed-bar behavior.
+
 ## Work with charts
 
 - Click the instrument or press **/** to search markets across every enabled exchange. Filter by exchange, spot/perpetual market type, or favorites; stars add the market to the active watchlist. Results show the pair, venue and market type. Click any watchlist row to chart that market.

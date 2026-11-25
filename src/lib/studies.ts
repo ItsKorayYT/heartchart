@@ -1,4 +1,6 @@
 import { technicalStudies, technicalStudy } from './technical-studies'
+import { advancedCatalogue, advancedStudies } from './advanced-studies'
+import type { AdvancedOptions, StudySource } from './advanced-study-types'
 
 export const catalogue = [
   {
@@ -50,14 +52,8 @@ export const catalogue = [
     overlay: false,
     color: '#d8a278',
   },
-  {
-    name: 'VWAP',
-    label: 'Volume Weighted Average Price (UTC day)',
-    params: [],
-    overlay: true,
-    color: '#79b6d4',
-  },
   ...technicalStudies,
+  ...advancedCatalogue,
 ]
 export interface Study {
   id: string
@@ -67,8 +63,14 @@ export interface Study {
   visible?: boolean
   stroke?: 'solid' | 'dashed'
   width?: number
-  source?: 'open' | 'close' | 'high' | 'low'
+  source?: StudySource
   pane?: 'price' | 'separate'
+  advanced?: AdvancedOptions
+  colors?: string[]
+  fillColor?: string
+  fillOpacity?: number
+  thresholds?: number[]
+  labels?: boolean
 }
 export const shortName = (s: string) => (s === 'MA' ? 'SMA' : s)
 export const defaults: Study[] = [
@@ -212,7 +214,7 @@ export function parseAppearance(input: unknown): Appearance {
   return result
 }
 export const studyCategory = (name: string) =>
-  technicalStudy.get(name)?.category ?? ({
+  advancedStudies[name]?.category ?? technicalStudy.get(name)?.category ?? ({
     EMA: 'Trend',
     MA: 'Trend',
     VWAP: 'Volume',
@@ -222,3 +224,15 @@ export const studyCategory = (name: string) =>
     RSI: 'Momentum',
     VOL: 'Volume',
   })[name] ?? 'Trend'
+
+export function studyUnavailable(name: string, synthetic: boolean, replay: boolean, historyFlow: boolean) {
+  const definition = advancedStudies[name]
+  if (synthetic && (definition?.volume || ['VOL', 'AVWAP', 'OBV', 'MFI', 'CMF'].includes(name)))
+    return 'Requires traded volume.'
+  if (synthetic && (definition?.pattern || definition?.category === 'Support and resistance' ||
+    ['AROON', 'AROONOSC', 'CHOP', 'CHANDELIER', 'SQUEEZE', 'ATRP', 'ATR', 'SUPERTREND',
+      'ADX', 'ICHIMOKU', 'CCI', 'DONCHIAN', 'KELTNER', 'SAR', 'WR'].includes(name)))
+    return 'Requires actual candle highs and lows.'
+  if (definition?.flow && replay && !historyFlow)
+    return 'Replay requires venue-reported historical taker volume.'
+}

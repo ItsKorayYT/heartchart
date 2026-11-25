@@ -10,15 +10,19 @@
   } from 'klinecharts'
   import { CircleDot, RotateCcw, Crosshair as CrossIcon } from '@lucide/svelte'
   import { ChartFeed, type HistoryState } from '../lib/chart-data'
-  import { chartStyles, registerTools, syncAnalyticsPanel, syncStudies } from '../lib/chart-tools'
+  import { chartStyles, refreshFlowStudies, registerTools, syncAnalyticsPanel, syncStudies } from '../lib/chart-tools'
+  import { advancedStudies, confirmedCount } from '../lib/advanced-studies'
+  import type { AdvancedResult } from '../lib/advanced-study-types'
+  import { observeFlow, reportedFlow, type SideVolume, type TradeFlow } from '../lib/order-flow-studies'
   import { analyticsDay, analyticsWindow, type AnalyticsMetric, type AnalyticsPoint, type WorkspaceAnalytics } from '../lib/analytics'
   import {
     toolNames,
     shortName,
+    studyUnavailable,
     type Study,
     type Appearance,
   } from '../lib/studies'
-  import { price, compact, type Interval, type Candle } from '../lib/market'
+  import { price, compact, durationMs, type Interval, type Candle } from '../lib/market'
   import type { ExchangeHub } from '../lib/exchanges/hub'
   import type { Instrument, MarketKey } from '../lib/exchanges/types'
   import {
@@ -121,9 +125,11 @@
     rightPadding = $derived(appearance.rightSpacing)
   const sourceFrame = $derived(timeframeSource(instrument, interval))
   const enabledStudies = $derived(studies.filter((study) =>
-    (!instrument.synthetic || !['VOL', 'VWAP', 'AVWAP', 'OBV', 'MFI', 'CMF'].includes(study.name)) &&
+    !studyUnavailable(study.name, !!instrument.synthetic, !!replay, instrument.exchange === 'binance') &&
     (appearance.volume || study.name !== 'VOL'),
   ))
+  const needsTradeFlow = $derived(instrument.exchange !== 'binance' &&
+    enabledStudies.some((study) => study.visible !== false && advancedStudies[study.name]?.flow))
   let restoreViewport = untrack(() => viewport)
   let host = $state<HTMLDivElement>(undefined!)
   let chart = $state.raw<Chart>(),
@@ -137,6 +143,15 @@
     last = $state.raw<Candle>(),
     hover = $state.raw<KLineData>(),
     current = $derived(hover ?? last)
+  const flowAnchor = $derived.by(() => {
+    if (!last) return undefined
+    if (interval !== '1M') return last.timestamp % durationMs(interval)
+    const date = new Date(last.timestamp + 86400000)
+    return Date.UTC(2024, 0, 1) + last.timestamp - Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1)
+  })
+  let flow: TradeFlow | undefined
+  let flowRevision = 0
+  let flowCovered = $state(false)
   let drawing = $state(''),
     menu = $state<{ x: number; y: number } | null>(null)
   let profilePicking = $state(false)
@@ -155,7 +170,8 @@
   function indicatorValue(id: string, index: number) {
     const study = chart?.getIndicators({ id })[0]
     if (!study || index < 0) return ''
-    const sample = study.result[index] as Record<string, number> | undefined
+    const sample = study.result[index] as AdvancedResult | undefined
+    if (sample?.marks?.length) return sample.marks.map((mark) => mark.text).join(' · ')
     const v = sample?.[study.figures[0]?.key]
     return typeof v === 'number' && Number.isFinite(v)
       ? indicatorNumber.format(v)
@@ -270,7 +286,42 @@
         heights,
         appearance.indicatorLabels,
         appearance.panelHeight,
+        () => ({ interval, through: replay?.through, flow: replay ? undefined : flow?.bins, flowRevision }),
       )
+  })
+  $effect(() => {
+    const c = chart, key = market, frame = interval, anchor = flowAnchor
+    if (!c || replay || !needsTradeFlow || anchor === undefined) return
+    const connection = observeFlow(stream, key, frame, anchor)
+    flow = connection.series
+    flowRevision++
+    const observed = new Map<number, SideVolume | undefined>()
+    const timer = setInterval(() => {
+      const rows = c.getDataList()
+      const count = confirmedCount(rows, { interval: frame })
+      let changed = false
+      for (let i = Math.max(0, count - 4); i < count; i++) {
+        const timestamp = rows[i].timestamp, value = flow?.bins.get(timestamp)
+        if (value && observed.get(timestamp) !== value) {
+          observed.set(timestamp, value)
+          changed = true
+          if (reportedFlow(rows[i], value)) flowCovered = true
+        }
+      }
+      for (const timestamp of observed.keys())
+        if (timestamp < (rows[Math.max(0, count - 4)]?.timestamp ?? Infinity)) observed.delete(timestamp)
+      if (changed) {
+        flowRevision++
+        refreshFlowStudies(c)
+      }
+    }, 350)
+    return () => {
+      clearInterval(timer)
+      connection.close()
+      flow = undefined
+      flowCovered = false
+      flowRevision++
+    }
   })
   $effect(() => {
     const key = market
@@ -646,6 +697,7 @@
       >
       {#if instrument.synthetic}<small title="Matched candle closes. Trading volume is unavailable.">Close-based</small>{/if}
       {#if analyticsFailure}<small>{analyticsFailure}</small>{/if}
+      {#if needsTradeFlow}<small title="Historical trade-side data is unavailable. Complete live buckets appear after reconciliation.">{flowCovered ? 'Live trade-side buckets available' : 'Waiting for live trade-side coverage'}</small>{/if}
       {#if sourceFrame && sourceFrame !== interval}<small title="Missing source bars leave chart gaps">From {sourceFrame}</small>{/if}
       <b class:streaming={online && !replay}></b>{#if replay}<small>Historical replay</small
         >{:else if !online}<small>Feed paused</small
@@ -670,7 +722,7 @@
     {/if}{#if appearance.indicatorLabels && enabledStudies.length}<div
         class="study-legend"
       >
-        {#each enabledStudies as s}<span
+        {#each enabledStudies.filter((study) => study.labels !== false) as s}<span
             class="study-chip"
             class:muted-study={s.visible === false}
             ><button
