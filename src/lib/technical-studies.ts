@@ -20,7 +20,7 @@ interface TechnicalStudy {
 const typical = (bar: Bar) => (bar.high + bar.low + bar.close) / 3
 const linear = (values: Sample[], key: string) => values.map((value) => value === undefined ? {} : { [key]: value })
 
-function rollingAverage(values: Sample[], period: number, weighted = false) {
+export function rollingAverage(values: Sample[], period: number, weighted = false) {
   let sum = 0, weight = 0, count = 0
   return values.map((value, index) => {
     weight += (value ?? 0) * period - sum
@@ -51,10 +51,10 @@ function smooth(values: Sample[], period: number, alpha: number) {
   })
 }
 
-const ema = (values: Sample[], length: number) => smooth(values, length, 2 / (length + 1))
-const wilder = (values: Sample[], length: number) => smooth(values, length, 1 / length)
+export const ema = (values: Sample[], length: number) => smooth(values, length, 2 / (length + 1))
+export const wilder = (values: Sample[], length: number) => smooth(values, length, 1 / length)
 
-function extrema(values: Sample[], period: number, upper: boolean): Sample[] {
+export function extrema(values: Sample[], period: number, upper: boolean): Sample[] {
   const queue: number[] = []
   let head = 0, lastGap = -1
   return values.map((value, index) => {
