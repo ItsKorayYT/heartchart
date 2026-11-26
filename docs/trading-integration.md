@@ -15,8 +15,9 @@ behaviour for persisted data, and the regression tests that must pass.
 | Worktree | `C:/Users/koray/Documents/heartchart-trading` |
 | Branch | `feature/paper-trading` |
 | **Starting commit** (shared base with `master`) | `87de86a7a4e1d2d4fc7d1204a2a11123ca04a7fd` |
-| Feature commits | `645a877` simulation engine · `79f53ed` UI, replay wiring, backtester, journal · `1a8ee1c` replay integration, eligibility rules, browser tests, docs |
-| **Final commit** | `1a8ee1c` (branch `feature/paper-trading`, worktree clean) |
+| Feature commits | `645a877` simulation engine · `79f53ed` UI, replay wiring, backtester, journal · `1a8ee1c` replay integration, eligibility rules, browser tests, docs · `0a781ad` final documentation |
+| **Final commit** | `0a781ad` (branch `feature/paper-trading`, worktree clean) |
+| Merge verification | clean merge + green check/test/build in throwaway worktree `heartchart-merge-check` (removed afterwards) |
 | Preview | `http://127.0.0.1:4175` (`npm run preview -- --port 4175 --strictPort`) |
 
 The canonical checkout was never modified, stashed or reset. The pre-existing
@@ -128,97 +129,87 @@ src/ui/trading/*.svelte + format.ts
 
 ---
 
-## 4. Potential conflicts with Sol's market-data cleanup
+## 4. Merge analysis against current `master`
 
-`master` advanced from `87de86a` with three commits:
+Read-only inspection was performed at the end of development (no merge, rebase or
+modification of `master`).
 
-1. `c164192` — free market-data policy and provider eligibility audit.
-2. `ca39eb6` — **removed the ineligible provider adapters** (seventeen adapter
-   files deleted, provider registry reduced) while **preserving every
-   `ExchangeId` and market key** for persisted identities.
-3. `6450332` — approved ECB daily reference rates as a chart source.
+`master` history after the shared checkpoint `87de86a`:
 
-Merge analysis (read-only `git merge-tree --write-tree feature/paper-trading master`):
+| Commit | Subject | Net effect on this branch |
+| --- | --- | --- |
+| `c164192` | Establish free market-data policy and audit provider eligibility | docs + provider registry policy |
+| `ca39eb6` | Remove ineligible feeds and preserve legacy market identities | 17 adapters deleted, `ExchangeId`s preserved |
+| `6450332` | Chart approved ECB daily reference rates | ECB reference chart source |
+| `cb24961` | Enforce provider admission and verify production and legacy workflows | admission enforcement |
+| `a6f46e0` | **Roll back market-data audit and restore the global market terminal** | **restores the pre-audit tree** |
+
+**Current state: `master` (a6f46e0) has a tree identical to the shared base
+`87de86a`.** The audit and its rollback cancel out:
 
 ```
-Auto-merging src/App.svelte
+git diff --name-only 87de86a..master      -> (empty)
+git merge-tree --write-tree feature/paper-trading master
+                                          -> tree, no CONFLICT lines
+```
+
+The merge was then performed for real in a throwaway worktree
+(`heartchart-merge-check`, branch `merge-check/paper-trading`) and verified:
+
+```
+git merge --no-edit feature/paper-trading   -> clean merge (no conflicts)
+npm ci && npm run check                    -> 0 errors, 0 warnings
+npm test                                   -> 32 files, 405 tests passed
+npm run build                              -> clean production build
+```
+
+The throwaway worktree and branch were removed afterwards; `master` was never
+modified. **No manual conflict resolution is required for the current `master`.**
+
+### 4.1 If the market-data audit is re-applied
+
+The audit was rolled back, but it may return. The analysis below is what the
+merge looked like while the audit was on `master`; it remains the checklist if it
+is re-landed.
+
+`git merge-tree --write-tree feature/paper-trading master` (audit state
+`ca39eb6`) reported content conflicts in exactly two files:
+
+```
 CONFLICT (content): Merge conflict in src/App.svelte
-Auto-merging src/lib/backup.ts
-Auto-merging src/lib/desk.ts
-Auto-merging src/lib/storage.ts
 CONFLICT (content): Merge conflict in src/lib/storage.ts
-Auto-merging src/ui/ChartView.svelte
+Auto-merging src/lib/backup.ts / src/lib/desk.ts / src/ui/ChartView.svelte
 ```
 
-So two files conflict textually; three more overlap but auto-merge.
-
-### 4.1 `src/lib/storage.ts` — semantic merge instructions
-
-Sol replaced the old "delete providerCredentials" logic with a
-`retainPreference()` allow-list and added `cleanMarketDataStorage()`, and
-`replaceBackup` now filters storage through it. Resolution:
-
-- Keep `retainPreference`, `cleanMarketDataStorage`, `reusableHistory` and the
-  filtered `preferences()` / `history` export **exactly as on master**.
-- Keep the journal screenshot import and add `screenshots` to the object passed
-  to `download(...)` inside `exportBackup()`.
-- Keep `screenshots?: Record<string, string>` on `replaceBackup` and the
-  `try { await replaceScreenshots(data.screenshots ?? {}) } catch {}` call
-  **after** `await finished` (i.e. after Sol's
-  `cleanMarketDataStorage()` / preference rewrite), so a partial restore never
-  leaves screenshots from another backup.
-- Trading preferences are ordinary `heartchart.v1.*` keys and pass
+- **`src/lib/storage.ts`** — Sol replaced the old "delete providerCredentials"
+  logic with `retainPreference()` / `cleanMarketDataStorage()` and filtered
+  backups through it. Resolution: keep that filtering exactly, then keep the
+  journal-screenshot additions — `screenshots` in the exported object, optional
+  `screenshots` on `replaceBackup`, and the best-effort
+  `replaceScreenshots(...)` call **after** the history/preference restore.
+  Trading preferences are ordinary `heartchart.v1.*` keys and pass
   `retainPreference` unchanged (they are not `markets`, `instruments.*`,
-  `stats.*`, `providerCredentials` or `providerNotes`). Verify this after the
-  merge: `paperTradingAccounts`, `journalEntries`, `backtestStrategies`,
-  `backtestRuns`, `replayPracticeSessions`, `tradingPreferences` must all survive
-  export → restore.
+  `stats.*`, `providerCredentials` or `providerNotes`) — verify this after the
+  merge.
+- **`src/App.svelte`** — Sol's provider/reference changes (`providerFor`,
+  `admittedIds`, `cleanMarketDataStorage`, ECB reference ranges and the
+  `instrument.reference` feed label) must be kept alongside the trading block
+  described in §3.1. Two specifics:
+  - the live paper-feed effect should skip `instrument.reference` instruments
+    (they have no trade/statistics feed); the chart's last completed candle close
+    is the honest price source, and this branch's price-seeding effect already
+    accepts a candle close when no statistics exist;
+  - `globalDefaults` on the audit branch opened a cash FX reference on a daily
+    interval, so keep `TradingDesk.alignDefaultAccount(type)` — it converts the
+    single untouched starter account to the mode matching the first chart so the
+    ticket is not disabled on arrival.
+- **`src/lib/backup.ts`** — keep both `retainPreference` filtering and the new
+  trading-key validations; they are independent.
+- **`src/lib/desk.ts`** — only three appended `commandLabels` entries; auto-merges.
+- **`src/ui/ChartView.svelte`** — additive overlay code; auto-merges (the audit
+  branch only changed the trade-flow capability check).
 
-### 4.2 `src/App.svelte` — semantic merge instructions
-
-Sol's changes in this file: `ReferenceChart` import, `providerFor`/`admittedIds`
-instead of `exchangeIds`, `cleanMarketDataStorage()` at startup, ECB reference
-range handling, a `feedLabel` branch for `instrument?.reference`, and an alerts
-subscription skip for reference instruments. Resolution:
-
-- Keep all of Sol's provider/reference changes.
-- Re-apply the trading block from §3.1. Take care with:
-  - `emptyStates` / `emptyDiscoveries` now iterate `admittedIds` (Sol) — the
-    trading code does not touch them.
-  - The live paper feed effect must skip **reference** instruments
-    (`instrument.reference === true` on master) because they have no trade or
-    statistics feed; the chart's last completed candle close is the honest price
-    source. On this branch the same effect is written defensively (it subscribes
-    through the hub, and the price-seeding effect accepts a candle close when no
-    statistics exist), so the merge only needs to keep the effect and, ideally,
-    add `if (instrument.reference) continue` to the trade/stats subscription
-    loop.
-  - `ChartView` props: Sol's version removed the `flashPane` argument and has the
-    same prop names otherwise; the overlay props are additive.
-- **Default market change:** master's `globalDefaults` now opens
-  `ecb:forex:EUR/USD` on the `1d` interval instead of a Hyperliquid BTC perp.
-  The starter paper account is created before any market is known, so
-  `TradingDesk.alignDefaultAccount(type)` converts that single untouched account
-  to the mode matching the first chart (cash → spot, derivative → perpetual).
-  Without this, a fresh terminal would open with a disabled order ticket.
-  Do not remove that effect when resolving the conflict.
-
-### 4.3 `src/lib/backup.ts` — keep both filters
-
-Sol added `retainPreference(key)` filtering at the start of `parseBackup`, and
-removed the old `markets` validation block. Keep that, and keep the new trading
-key validations added by this branch. They are independent: the trading keys are
-retained by Sol's filter, then validated by the new checks, and finally returned
-alongside `screenshots`.
-
-### 4.4 `src/lib/desk.ts` — trivial
-
-Only three entries were appended to `commandLabels`. Sol changed
-`GlobalOptions.enabled` to `Partial<Record<ExchangeId, boolean>>` and the default
-exchange/market; neither change touches `commandLabels`, so the merge is
-automatic. No action needed beyond re-running the type check.
-
-### 4.5 Provider removals — why this branch is unaffected
+### 4.2 Provider removals — why this branch is unaffected
 
 The trading features were deliberately built against **normalised candles,
 trades and prices**, never against a provider adapter:
