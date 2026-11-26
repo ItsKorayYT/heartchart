@@ -134,6 +134,8 @@
       ...strategy,
       entry: cloneGroup(strategy.entry),
       exit: cloneGroup(strategy.exit),
+      shortEntry: strategy.shortEntry && cloneGroup(strategy.shortEntry),
+      shortExit: strategy.shortExit && cloneGroup(strategy.shortExit),
       positionSizing: { ...strategy.positionSizing },
       session: cloneSession(strategy.session),
     }

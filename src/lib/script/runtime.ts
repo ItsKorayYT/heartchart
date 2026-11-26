@@ -66,7 +66,7 @@ export interface ScriptResult {
   plots: ScriptPlot[]
   alerts: ScriptAlert[]
   drawings?: ScriptDrawing[]
-  /** Bit 1 long, bit 2 short, bit 4 close. */
+  /** Bit 1 long, bit 2 short, bit 4 close, bits 8 and 16 close a matching side. */
   intents?: Uint8Array
   length: number
   confirmedCount: number
@@ -447,7 +447,9 @@ export function execute(
       continue
     }
     if (effect.name.startsWith('strategy.')) {
-      const flag = effect.name === 'strategy.close' ? 4 : args[1] === 'long' ? 1 : 2
+      const flag = effect.name === 'strategy.close'
+        ? args[1] === 'long' ? 8 : args[1] === 'short' ? 16 : 4
+        : args[1] === 'long' ? 1 : 2
       for (let i = begin; i < confirmedCount; i++) if (active(i)) intents![i] |= flag
       continue
     }

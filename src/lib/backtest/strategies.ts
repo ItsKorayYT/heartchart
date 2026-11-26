@@ -174,7 +174,7 @@ export const anchorLabels: Record<NonNullable<IndicatorRef['anchor']>, string> =
 export const directionLabels: Record<StrategyDirection, string> = {
   long: 'Long only',
   short: 'Short only',
-  both: 'Both signals (simulated long-only)',
+  both: 'Long and short',
 }
 
 export const sizingLabels: Record<PositionSizing['mode'], string> = {
@@ -858,6 +858,11 @@ export function validateStrategy(
     errors.push(...exitIssues)
   }
 
+  if (config.direction === 'both' && config.shortEntry && !limits.spot) {
+    if (!groupHasCondition(config.shortEntry)) errors.push('Add a short entry condition.')
+    else groupIssues(config.shortEntry, 'Short entry', errors)
+    if (config.shortExit && !groupIsEmpty(config.shortExit)) groupIssues(config.shortExit, 'Short exit', errors)
+  }
   return { ok: errors.length === 0, errors, fields }
 }
 
@@ -987,6 +992,9 @@ export function parseStrategyConfig(value: unknown, now = Date.now()): StrategyC
     direction,
     entry: parseConditionGroup(value.entry),
     exit: parseConditionGroup(value.exit),
+    shortEntry: record(value.shortEntry) ? parseConditionGroup(value.shortEntry) : undefined,
+    shortExit: record(value.shortExit) ? parseConditionGroup(value.shortExit) : undefined,
+    reversal: oneOf(value.reversal, ['flat', 'reverse'] as const),
     ...(stopLossPct !== undefined ? { stopLossPct } : {}),
     ...(takeProfitPct !== undefined ? { takeProfitPct } : {}),
     positionSizing: parseSizing(value.positionSizing),

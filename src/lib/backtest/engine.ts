@@ -32,6 +32,7 @@ import {
   type BacktestResult,
   type BacktestTrade,
   type IndicatorRef,
+  type StrategyConfig,
   type TradeExitReason,
 } from './types'
 import {
@@ -55,6 +56,7 @@ import {
 /** Optional cancellation / progress hooks for a synchronous run. */
 export interface BacktestControl {
   signal: AbortSignal
+  series?: (bars: Candle[]) => SeriesResolver
   onProgress?: (progress: BacktestProgress) => void
 }
 
@@ -116,9 +118,21 @@ function priceBar(bar: Candle): PriceBar {
   }
 }
 
-type PendingIntent =
-  | { kind: 'entry'; side: 'long' | 'short' }
+type PendingIntent = (
+  | { kind: 'entry' | 'reverse'; side: 'long' | 'short' }
   | { kind: 'exit'; reason: TradeExitReason }
+) & { availableAt?: number }
+
+function ruleGroups(config: StrategyConfig, marketMode: 'spot' | 'perp') {
+  const long = config.direction !== 'short' ? { entry: config.entry, exit: config.exit } : undefined
+  const short = marketMode !== 'perp' || config.direction === 'long' ? undefined
+    : config.direction === 'short' ? { entry: config.shortEntry ?? config.entry, exit: config.shortExit ?? config.exit }
+    : config.shortEntry ? { entry: config.shortEntry, exit: config.shortExit ?? { logic: 'all' as const, conditions: [] } }
+    : undefined
+  return { long, short }
+}
+const strategyRefs = (groups: ReturnType<typeof ruleGroups>) => [groups.long, groups.short].flatMap((side) =>
+  side ? [...collectRefs(side.entry), ...collectRefs(side.exit)] : [])
 
 interface EntryRecord {
   /** Fill time (bar open time). */
@@ -211,7 +225,7 @@ function validateSetup(options: BacktestOptions, bars: Candle[]): string | undef
     return 'Position sizing must be a positive number.'
   if (sizing.mode !== 'fixedNotional' && sizing.mode !== 'percentEquity' && sizing.mode !== 'fixedQty')
     return 'Position sizing mode is not supported.'
-  const refs = [...collectRefs(config.entry), ...collectRefs(config.exit)]
+  const refs = strategyRefs(ruleGroups(config, mode))
   const needsVolume = refs.some((ref) => volumeIndicators.has(ref.id))
   if (needsVolume && !bars.some((bar) => Number.isFinite(bar.volume) && bar.volume > 0))
     return 'This strategy uses volume-based indicators, but the supplied candles carry no volume. Choose a market that reports volume or remove those conditions.'
@@ -311,29 +325,21 @@ export function runBacktest(
   const marketKey = instrument.key
 
   // -- direction ------------------------------------------------------------
-  let entrySide: 'long' | 'short' | undefined
-  if (config.direction === 'long') entrySide = 'long'
-  else if (config.direction === 'short') entrySide = 'short'
-  else {
-    // 'both' has no short-entry contract; be honest instead of guessing.
-    entrySide = 'long'
-    warnings.push(
-      "Direction 'both' is simulated as long-only: short entries need an explicit short strategy.",
-    )
-  }
-  if (entrySide === 'short' && mode === 'spot') {
-    entrySide = undefined
+  const groups = ruleGroups(config, mode)
+  if (config.direction === 'both' && !groups.short) warnings.push(mode === 'spot'
+    ? 'A spot account can only execute the long rules.'
+    : "Direction 'both' is simulated as long-only: this saved strategy has no short entry rules.")
+  if (config.direction === 'short' && mode === 'spot')
     warnings.push('A spot account cannot open short positions; no entries were simulated.')
-  }
 
   const maxPositions = finiteNumber(config.maxPositions, 1)
   if (maxPositions > 1)
     warnings.push('Only one position per instrument is supported; maxPositions > 1 has no additional effect.')
 
   // -- indicator warmup -----------------------------------------------------
-  const cache: SeriesResolver = createSeriesCache(supplied)
+  const cache: SeriesResolver = control?.series?.(supplied) ?? createSeriesCache(supplied)
   const uniqueRefs = new Map<string, IndicatorRef>()
-  for (const ref of [...collectRefs(config.entry), ...collectRefs(config.exit)]) {
+  for (const ref of strategyRefs(groups)) {
     const key = canonicalKey(ref)
     if (!uniqueRefs.has(key)) uniqueRefs.set(key, ref)
   }
@@ -627,6 +633,11 @@ export function runBacktest(
   const executeIntent = (intent: PendingIntent, bar: Candle) => {
     if (!(bar.open > 0)) return
     engine.observePrice(instrument, { time: bar.timestamp, price: bar.open, source: 'last' })
+    if (intent.kind === 'reverse') {
+      executeIntent({ kind: 'exit', reason: 'signal' }, bar)
+      if (!positionFor()) executeIntent({ kind: 'entry', side: intent.side }, bar)
+      return
+    }
     if (intent.kind === 'entry') {
       if (positionFor()) return
       const referencePrice = engine.executionQuote(marketKey)?.price ?? bar.open
@@ -684,8 +695,9 @@ export function runBacktest(
       warn(`Exit order rejected: ${result.error ?? 'unknown reason'}`)
       return
     }
-    lastCloseIntent = intent.reason
-    syncTrade(intent.reason)
+    const reason = intent.kind === 'exit' ? intent.reason : 'signal'
+    lastCloseIntent = reason
+    syncTrade(reason)
   }
 
   // -- simulation -----------------------------------------------------------
@@ -718,6 +730,7 @@ export function runBacktest(
       invalidBarCount += 1
       continue
     }
+    if (options.tradeFrom !== undefined && bar.timestamp < options.tradeFrom) continue
     // Out-of-session candles are not simulated at all: no fill, no stop, no
     // equity sample. The strategy simply waits for the next session candle.
     if (config.session && !sessionAllowed(config.session, bar.timestamp)) {
@@ -731,7 +744,7 @@ export function runBacktest(
     // already see; the close is only observed by `advance` afterwards.
     engine.observePrice(instrument, { time: bar.timestamp, price: bar.open, source: 'last' })
 
-    if (pendingIntent) {
+    if (pendingIntent && bar.timestamp >= (pendingIntent.availableAt ?? -Infinity)) {
       const intent = pendingIntent
       pendingIntent = undefined
       executeIntent(intent, bar)
@@ -752,18 +765,21 @@ export function runBacktest(
     syncTrade('signal')
 
     // Decide for the *next* candle only after this candle is complete.
-    if (index < warmupIndex) continue
-    if (scriptIntents) {
-      const intent = scriptIntents[scriptIndices.get(bar.timestamp) ?? -1] ?? 0
-      const entry = intent & 3
-      if (positionFor()) {
-        if (intent & 4) pendingIntent = { kind: 'exit', reason: 'signal' }
-      } else if (entry === 1 || entry === 2) pendingIntent = { kind: 'entry', side: entry === 1 ? 'long' : 'short' }
-    } else if (positionFor()) {
-      if (evalGroup(config.exit, index, cache)) pendingIntent = { kind: 'exit', reason: 'signal' }
-    } else if (entrySide && evalGroup(config.entry, index, cache)) {
-      pendingIntent = { kind: 'entry', side: entrySide }
-    }
+    if (index < warmupIndex || pendingIntent) continue
+    const current = positionFor()?.side
+    const bits = scriptIntents?.[scriptIndices.get(bar.timestamp) ?? -1] ?? 0
+    const checkEntries = !current || config.reversal === 'reverse'
+    const wantLong = checkEntries && (scriptIntents ? !!(bits & 1) : !!groups.long && evalGroup(groups.long.entry, index, cache))
+    const wantShort = checkEntries && (scriptIntents ? !!(bits & 2) : !!groups.short && evalGroup(groups.short.entry, index, cache))
+    const side = wantLong === wantShort ? undefined : wantLong ? 'long' : 'short'
+    const availableAt = program?.requests.length ? candleEnd(bar.timestamp, interval) : undefined
+    if (current) {
+      const rules = groups[current]
+      const exit = scriptIntents ? !!(bits & (4 | (current === 'long' ? 8 : 16))) : !!rules && evalGroup(rules.exit, index, cache)
+      if (config.reversal === 'reverse' && side && side !== current && mode === 'perp')
+        pendingIntent = { kind: 'reverse', side, availableAt }
+      else if (exit) pendingIntent = { kind: 'exit', reason: 'signal', availableAt }
+    } else if (side) pendingIntent = { kind: 'entry', side, availableAt }
   }
 
   checkAbort()
@@ -833,16 +849,18 @@ export function runBacktest(
     'Market-type fills (entries, discretionary exits, stop-loss fills and end-of-data closes) pay the adverse slippage assumption. Limit and take-profit fills never execute worse than their own price.',
     'A position can lose at most its isolated margin. Any loss beyond it (a gap through the liquidation price) is absorbed by a simulated insurance fund and reported separately instead of overdrawing the account.',
     'Trade PnL is net of entry/exit fees (including liquidation fees) and funding, and reflects what the wallet actually paid. MAE/MFE use the high/low of every candle held and are signed relative to the position (MAE <= 0 <= MFE, percent of entry price).',
-    'Positions are never reversed by an opposing entry signal; the exit rule must flatten the position first.',
+    config.reversal === 'reverse' && mode === 'perp'
+      ? 'An unambiguous opposite entry closes the current position and requests a new entry at the next open. Both fills use existing fees and slippage.'
+      : 'An exit signal flattens the position before any new entry can execute.',
     'Position sizing is capped so a full-equity request still fits after fees and adverse slippage.',
   )
   if (config.session)
     assumptions.push(
       'Candles outside the session filter are skipped entirely; no entry, exit or protective fill can happen on a closed market.',
     )
-  if (config.direction === 'both')
+  if (config.direction === 'both' && !groups.short && mode === 'perp')
     assumptions.push(
-      "Direction 'both' is treated as long-only because the contract has no explicit short-entry payload.",
+      "This saved 'both' strategy uses its legacy long-only rules until a short entry group is configured.",
     )
 
   const metrics = computeMetrics(trades, equityPoints, {

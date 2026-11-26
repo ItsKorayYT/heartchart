@@ -118,6 +118,9 @@ export interface StrategyConfig {
   direction: StrategyDirection
   entry: ConditionGroup
   exit: ConditionGroup
+  shortEntry?: ConditionGroup
+  shortExit?: ConditionGroup
+  reversal?: 'flat' | 'reverse'
   /** Stop-loss distance as a percentage of entry price, 0/undefined disables. */
   stopLossPct?: number
   /** Take-profit distance as a percentage of entry price. */
@@ -150,6 +153,8 @@ export interface BacktestOptions {
   script?: ScriptBacktestSource
   scriptVolumeAvailable?: boolean
   scriptRequested?: import('../script/runtime').ScriptContext['requested']
+  /** Earlier supplied candles warm up indicators without executing any orders. */
+  tradeFrom?: number
   /** Optional inclusive date bounds. */
   from?: number
   to?: number

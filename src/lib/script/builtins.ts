@@ -84,6 +84,7 @@ export const signatures = new Map<string, Signature>([
       scalar('fee_bps', 'number', undefined),
       scalar('slippage_bps', 'number', undefined),
       scalar('leverage', 'number', 1),
+      scalar('reversal', 'string', 'flat'),
     ),
   ],
   ['plot', effect(price, title, color, scalar('kind', 'string', 'line'), width, style, opacity)],
@@ -106,7 +107,7 @@ export const signatures = new Map<string, Signature>([
     effect(bool('condition'), scalar('title', 'string'), scalar('message', 'string', '')),
   ],
   ['strategy.entry', effect(scalar('id', 'string'), scalar('direction', 'string'))],
-  ['strategy.close', effect(scalar('id', 'string'))],
+  ['strategy.close', effect(scalar('id', 'string'), scalar('side', 'string', undefined))],
   ...['correlation', 'covariance', 'beta', 'weighted_mean'].map((name): [string, Signature] =>
     ['ta.' + name, series([number('left'), number('right'), period()])]),
   ...['median', 'mode', 'rank', 'percentile_rank', 'zscore', 'momentum', 'ulcer', 'dema', 'tema', 'zlema', 'trix']

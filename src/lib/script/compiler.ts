@@ -64,6 +64,7 @@ export interface CompiledScript {
     feeBps?: number
     slippageBps?: number
     leverage: number
+    reversal: 'flat' | 'reverse'
   }
   inputs: Input[]
   alertNames: string[]
@@ -353,7 +354,7 @@ export function compile(source: string): CompiledScript {
   if (typeof overlay !== 'boolean') fail(start, 'Overlay requires true or false.')
   const program: CompiledScript = { kind, title, overlay, inputs, alertNames, instructions, effects, requests, cells }
   if (kind === 'strategy') {
-    const [, capital, , size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage] = options
+    const [, capital, , size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage, reversal] = options
     if (
       typeof capital !== 'number' ||
       capital <= 0 ||
@@ -372,10 +373,10 @@ export function compile(source: string): CompiledScript {
         (typeof slippageBps !== 'number' || slippageBps < 0 || slippageBps >= 10_000)) ||
       typeof leverage !== 'number' ||
       leverage < 1 ||
-      leverage > 100
+      leverage > 100 || (reversal !== 'flat' && reversal !== 'reverse')
     )
       fail(start, 'Invalid strategy capital, sizing, risk, fees, slippage or leverage.')
-    program.strategy = { capital, size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage }
+    program.strategy = { capital, size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage, reversal }
   }
   function declareInput(expr: Extract<Expr, { kind: 'call' }>, name: string, scope: Scope) {
     const kind = expr.name.slice('input.'.length) as InputKind
@@ -515,7 +516,11 @@ export function compile(source: string): CompiledScript {
           if (direction !== 'long' && direction !== 'short')
             fail(expr.at, 'Expected direction.long or direction.short.')
           entryIds.add(id)
-        } else closeIds.set(id, expr.at)
+        } else {
+          const side = constant(args[1], expr.at)
+          if (side !== undefined && side !== 'long' && side !== 'short') fail(expr.at, 'Close side must be direction.long or direction.short.')
+          closeIds.set(id, expr.at)
+        }
       }
       effects.push({ id: String(effects.length), name: expr.name, args, guard, at: expr.at })
     }

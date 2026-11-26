@@ -36,6 +36,7 @@ export function scriptConfig(
     takeProfitPct: settings.takeProfit,
     positionSizing: { mode: settings.sizeMode, value: settings.size },
     leverage: settings.leverage,
+    reversal: settings.reversal,
     maxPositions: 1,
     warmup: 0,
     createdAt: 0,

@@ -58,6 +58,8 @@
   } = $props()
 
   /** Deepest nesting level the editor allows (0 = top group). */
+  type RuleSection = 'entry' | 'exit' | 'shortEntry' | 'shortExit'
+  const emptyRules: ConditionGroup = { logic: 'all', conditions: [] }
   const maxDepth = 2
   const leverageCap = $derived(maxLeverage > 0 ? Math.floor(maxLeverage) : 100)
 
@@ -73,8 +75,8 @@
     onchange({ ...config, ...patch, updatedAt: Date.now() })
   }
 
-  function setGroup(section: 'entry' | 'exit', group: ConditionGroup) {
-    emit(section === 'entry' ? { entry: group } : { exit: group })
+  function setGroup(section: RuleSection, group: ConditionGroup) {
+    emit({ [section]: group })
   }
 
   /** Replaces the group addressed by `path`, leaving every sibling untouched. */
@@ -92,14 +94,14 @@
   }
 
   function updateGroup(
-    section: 'entry' | 'exit',
+    section: RuleSection,
     path: number[],
     update: (group: ConditionGroup) => ConditionGroup,
   ) {
-    setGroup(section, mapGroup(config[section], path, update))
+    setGroup(section, mapGroup(config[section] ?? emptyRules, path, update))
   }
 
-  function addCondition(section: 'entry' | 'exit', path: number[]) {
+  function addCondition(section: RuleSection, path: number[]) {
     updateGroup(section, path, (group) => ({
       ...group,
       conditions: [
@@ -113,7 +115,7 @@
     }))
   }
 
-  function removeCondition(section: 'entry' | 'exit', path: number[], index: number) {
+  function removeCondition(section: RuleSection, path: number[], index: number) {
     updateGroup(section, path, (group) => ({
       ...group,
       conditions: (group.conditions ?? []).filter((_, position) => position !== index),
@@ -121,7 +123,7 @@
   }
 
   function updateCondition(
-    section: 'entry' | 'exit',
+    section: RuleSection,
     path: number[],
     index: number,
     patch: Partial<Condition>,
@@ -134,21 +136,21 @@
     }))
   }
 
-  function addGroup(section: 'entry' | 'exit', path: number[]) {
+  function addGroup(section: RuleSection, path: number[]) {
     updateGroup(section, path, (group) => ({
       ...group,
       groups: [...(group.groups ?? []), createGroup('all')],
     }))
   }
 
-  function removeGroup(section: 'entry' | 'exit', path: number[], index: number) {
+  function removeGroup(section: RuleSection, path: number[], index: number) {
     updateGroup(section, path, (group) => ({
       ...group,
       groups: (group.groups ?? []).filter((_, position) => position !== index),
     }))
   }
 
-  function setLogic(section: 'entry' | 'exit', path: number[], logic: ConditionGroup['logic']) {
+  function setLogic(section: RuleSection, path: number[], logic: ConditionGroup['logic']) {
     updateGroup(section, path, (group) => ({ ...group, logic }))
   }
 
@@ -186,19 +188,19 @@
     patchSession({ weekdays: next })
   }
 
-  function setLeft(section: 'entry' | 'exit', path: number[], index: number, rawId: string) {
+  function setLeft(section: RuleSection, path: number[], index: number, rawId: string) {
     const id = indicatorIds.find((candidate) => candidate === rawId)
     if (!id) return
     updateCondition(section, path, index, { left: defaultIndicatorRef(id) })
   }
 
-  function setRightIndicator(section: 'entry' | 'exit', path: number[], index: number, rawId: string) {
+  function setRightIndicator(section: RuleSection, path: number[], index: number, rawId: string) {
     const id = indicatorIds.find((candidate) => candidate === rawId)
     if (!id) return
     updateCondition(section, path, index, { right: defaultIndicatorRef(id) })
   }
 
-  function setRightMode(section: 'entry' | 'exit', path: number[], index: number, mode: string) {
+  function setRightMode(section: RuleSection, path: number[], index: number, mode: string) {
     if (mode === 'indicator') {
       updateCondition(section, path, index, { right: defaultIndicatorRef('price') })
     } else {
@@ -345,7 +347,7 @@
 
 {#snippet conditionRow(
   condition: Condition,
-  section: 'entry' | 'exit',
+  section: RuleSection,
   path: number[],
   index: number,
 )}
@@ -430,7 +432,7 @@
 {/snippet}
 
 {#snippet groupEditor(
-  section: 'entry' | 'exit',
+  section: RuleSection,
   path: number[],
   group: ConditionGroup,
   depth: number,
@@ -495,9 +497,9 @@
     {/each}
 
     {#if (group.conditions ?? []).length === 0 && (group.groups ?? []).length === 0}
-      {#if section === 'entry' && depth === 0}
+      {#if (section === 'entry' || section === 'shortEntry') && depth === 0}
         <p class="flag">Empty entry group — add a condition before running.</p>
-      {:else if section === 'exit' && depth === 0}
+      {:else if (section === 'exit' || section === 'shortExit') && depth === 0}
         <p class="hint">No signal exit: positions close on the stop, target or the end of the data.</p>
       {:else}
         <p class="flag">Empty group — add a condition or remove it.</p>
@@ -534,12 +536,22 @@
         onchange={(event) => emit({ direction: event.currentTarget.value as StrategyConfig['direction'] })}
       >
         {#each Object.entries(directionLabels) as [value, label] (value)}
-          <option {value}>{label}</option>
+          <option {value} disabled={spot && value !== 'long'}>{label}</option>
         {/each}
       </select>
     </label>
   </div>
 
+  {#if config.direction === 'both' && !spot}
+    <label class="field">
+      <span>Opposite signal</span>
+      <select value={config.reversal ?? 'flat'} {disabled}
+        onchange={(event) => emit({ reversal: event.currentTarget.value as StrategyConfig['reversal'] })}>
+        <option value="flat">Require an exit before entry</option>
+        <option value="reverse">Reverse at the next open</option>
+      </select>
+    </label>
+  {/if}
   <label class="field notes">
     <span>Notes</span>
     <textarea
@@ -737,7 +749,7 @@
 
   <section class="groups">
     <header class="section-head">
-      <h3>Entry conditions</h3>
+      <h3>{config.direction === 'both' ? 'Long entry conditions' : 'Entry conditions'}</h3>
       <p class="summary">{entrySummary}</p>
     </header>
     {@render groupEditor('entry', [], config.entry, 0)}
@@ -746,13 +758,21 @@
 
   <section class="groups">
     <header class="section-head">
-      <h3>Exit conditions</h3>
+      <h3>{config.direction === 'both' ? 'Long exit conditions' : 'Exit conditions'}</h3>
       <p class="summary">{exitSummary}</p>
     </header>
     {@render groupEditor('exit', [], config.exit, 0)}
     {#if validation.fields.exit}<b class="error block">{validation.fields.exit}</b>{/if}
   </section>
 
+  {#if config.direction === 'both' && !spot}
+    {#each (['shortEntry', 'shortExit'] as const) as section}
+      <section class="groups">
+        <header class="section-head"><h3>{section === 'shortEntry' ? 'Short entry conditions' : 'Short exit conditions'}</h3></header>
+        {@render groupEditor(section, [], config[section] ?? emptyRules, 0)}
+      </section>
+    {/each}
+  {/if}
   {#if hasErrors}
     <div class="validation" role="alert">
       <strong>Fix before running</strong>
