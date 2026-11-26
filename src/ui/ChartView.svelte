@@ -60,6 +60,23 @@
     Settings2,
   } from '@lucide/svelte'
   import { exportCharts } from '../lib/export-chart'
+  import CustomSeries from './charting/CustomSeries.svelte'
+  import ComparisonOverlay from './charting/ComparisonOverlay.svelte'
+  import ProfilesLayer from './charting/ProfilesLayer.svelte'
+  import FootprintOverlay from './charting/FootprintOverlay.svelte'
+  import { observeTape, type TradeTape } from '../lib/charting/trade-tape'
+  import { defaultProfileSuite, type ProfileSuite } from '../lib/charting/profiles'
+  import { defaultFootprint, type FootprintSettings } from '../lib/charting/footprint'
+  import {
+    capabilityNote,
+    chartTypeLabels,
+    customChartTypes,
+    defaultCharting,
+    emptyCapabilities,
+    transformedChartTypes,
+    type ChartingSettings,
+    type TransformResult,
+  } from '../lib/charting/types'
   let {
     market,
     instrument,
@@ -105,6 +122,11 @@
     onTradeLevelDrag,
     onTradeLevelSelect,
     onTradeMarkerSelect,
+    charting = defaultCharting,
+    comparisons,
+    profiles = defaultProfileSuite,
+    footprint = defaultFootprint,
+    onanchorprofile,
   }: {
     paneId?: string
     previousClose?: number
@@ -132,6 +154,11 @@
     onTradeLevelDrag?: (id: string, price: number) => void
     onTradeLevelSelect?: (id: string) => void
     onTradeMarkerSelect?: (id: string) => void
+    charting?: ChartingSettings
+    comparisons?: import('../lib/charting/comparison').ComparisonSpec[]
+    profiles?: ProfileSuite
+    footprint?: FootprintSettings
+    onanchorprofile?: (time: number, price: number) => void
     changeStudy: (id: string, action: 'visibility' | 'remove') => void
     onstudy?: (id: string) => void
     market: MarketKey
@@ -159,16 +186,35 @@
   const sourceFrame = $derived(timeframeSource(instrument, interval))
   /** Some venues/instruments (cash indices, FX, some commodity references) do not report volume. */
   const volumeAvailable = $derived(supportsVolume(instrument))
-  const enabledStudies = $derived(studies.filter((study) =>
-    // Advanced indicators: data that the current market/replay context cannot supply.
-    !studyUnavailable(study.name, !!instrument.synthetic, !!replay, instrument.exchange === 'binance') &&
-    // Synthetic close-based series still cannot supply real VWAP volume.
-    (!instrument.synthetic || !volumeStudyNames.includes(study.name)) &&
-    // Global markets: no volume-derived studies for venues/instruments that do
-    // not report volume (cash indices, FX, some commodity references).
-    (volumeAvailable || !volumeStudyNames.includes(study.name)) &&
-    (appearance.volume || study.name !== 'VOL'),
-  ))
+  let series = $state.raw<TransformResult>()
+  const effectiveType = $derived(
+    charting.type !== 'candles'
+      ? charting.type
+      : appearance.mode === 'line'
+        ? 'line'
+        : appearance.mode === 'area'
+          ? 'area'
+          : 'candles',
+  )
+  const capabilities = $derived(series?.capabilities ?? emptyCapabilities(effectiveType))
+  const customRenderer = $derived(customChartTypes.includes(charting.type))
+  const observationOrder = $derived(!emptyCapabilities(charting.type).timeAxis)
+  const enabledStudies = $derived(
+    !capabilities.indicators
+      ? []
+      : studies.filter(
+          (study) =>
+            // Advanced indicators: data that the current market/replay context cannot supply.
+            !studyUnavailable(study.name, !!instrument.synthetic, !!replay, instrument.exchange === 'binance') &&
+            // Synthetic close-based series still cannot supply real VWAP volume.
+            (!instrument.synthetic || !volumeStudyNames.includes(study.name)) &&
+            // Global markets: no volume-derived studies for venues/instruments that do
+            // not report volume (cash indices, FX, some commodity references).
+            (volumeAvailable || !volumeStudyNames.includes(study.name)) &&
+            (capabilities.volumeStudies || !volumeStudyNames.includes(study.name)) &&
+            (appearance.volume || study.name !== 'VOL'),
+        ),
+  )
   const needsTradeFlow = $derived(instrument.exchange !== 'binance' &&
     enabledStudies.some((study) => study.visible !== false && advancedStudies[study.name]?.flow))
   let restoreViewport = untrack(() => viewport)
@@ -194,7 +240,12 @@
   let status = $state<HistoryState>({ kind: 'loading' }),
     last = $state.raw<Candle>(),
     hover = $state.raw<KLineData>(),
-    current = $derived(hover ?? last)
+    current = $derived(
+      hover ??
+        (capabilities.transformed
+          ? (series?.bars.at(-1) as KLineData | undefined)
+          : last),
+    )
   const flowAnchor = $derived.by(() => {
     if (!last) return undefined
     if (interval !== '1M') return last.timestamp % durationMs(interval)
@@ -204,8 +255,17 @@
   let flow: TradeFlow | undefined
   let flowRevision = 0
   let flowCovered = $state(false)
+  let tape = $state.raw<TradeTape>()
+  let tapeRevision = $state(0)
+  const wantsTape = $derived(
+    !replay &&
+      !instrument.synthetic &&
+      ((profiles.method === 'trades' && capabilities.profiles) ||
+        (footprint.enabled && capabilities.rawPriceOverlay)),
+  )
   let drawing = $state(''),
-    menu = $state<{ x: number; y: number } | null>(null)
+    menu = $state<{ x: number; y: number } | null>(null),
+    drawMessage = $state('')
   let profilePicking = $state(false)
   let profileStart = $state<number | undefined>()
   let objects = $state.raw<DrawingState>(emptyDraw),
@@ -351,7 +411,7 @@
     const c = init(host, {
       timezone: 'UTC',
       locale: 'en-US',
-      styles: chartStyles(appearance),
+      styles: chartStyles(appearance, charting),
       thousandsSeparator: { sign: ',' },
     })!
     c.subscribeAction('onPaneDrag', () => {
@@ -382,8 +442,14 @@
         last = bar
         onbar(bar)
       },
-      () => { if (scripts.length) scriptRevision++ },
+      () => {
+        if (scripts.length) scriptRevision++
+      },
+      (result) => {
+        series = result
+      },
     )
+    feed.setCharting(charting)
     book = new DrawingBook(c, (state) => {
       objects = state
       drawing = state.active
@@ -443,7 +509,13 @@
     })
   })
   $effect(() => {
-    chart?.setStyles(chartStyles(appearance))
+    chart?.setStyles(chartStyles(appearance, charting))
+    // A representation switch can change the x-axis height (time vs observation
+    // order). Repaint the full canvas so no time-axis pixels remain.
+    chart?.resize()
+  })
+  $effect(() => {
+    feed?.setCharting(charting)
   })
   $effect(() => {
     chart?.setBarSpace(spacing)
@@ -497,6 +569,20 @@
     }
   })
   $effect(() => {
+    if (!wantsTape) return
+    const connection = observeTape(stream, market, { seed: 300 })
+    tape = connection.tape
+    tapeRevision = connection.tape.revision
+    const stop = connection.tape.subscribe(() => {
+      tapeRevision = connection.tape.revision
+    })
+    return () => {
+      stop()
+      tape = undefined
+      connection.close()
+    }
+  })
+  $effect(() => {
     const key = market
     const bounds = analyticsWindow(30, analyticsEnd)
     const included = analyticsMetrics.filter((metric) => analyticsNeeded.split(',').includes(metric) && stream.supportsAnalytics(key, metric))
@@ -531,6 +617,8 @@
     }
   })
   $effect(() => {
+    void series
+    void observationOrder
     chart?.setTimezone(
       appearance.zone === 'local'
         ? Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -539,6 +627,20 @@
     const use12 = appearance.hour12
     chart?.setFormatter({
       formatDate: ({ dateTimeFormat, timestamp, template }) => {
+        if (observationOrder) {
+          const bars = chart?.getDataList() ?? []
+          if (!bars.length) return '#1'
+          let low = 0
+          let high = bars.length - 1
+          while (low < high) {
+            const mid = (low + high) >> 1
+            if (bars[mid].timestamp < timestamp) low = mid + 1
+            else high = mid
+          }
+          return '#' + (low + 1)
+        }
+        const synthetic = series?.xLabels?.get(timestamp)
+        if (synthetic) return synthetic
         const normal = utils.formatDate(dateTimeFormat, timestamp, template)
         if (!use12 || !template.includes('HH')) return normal
         return normal.replace(
@@ -551,6 +653,8 @@
         )
       },
     })
+    // KLineChart caches axis labels; force a redraw after changing the formatter.
+    chart?.resize()
   })
   $effect(() => {
     chart?.overrideYAxis({
@@ -657,6 +761,7 @@
         interval +
         ' · ' +
         exchangeLabel +
+        (capabilities.transformed ? ' · ' + chartTypeLabels[effectiveType] + ' (transformed)' : '') +
         (instrument.synthetic ? ' synthetic' : instrument.type === 'perp' ? ' perpetual' : ' spot'),
       rect,
     }
@@ -677,9 +782,11 @@
   export function csv() {
     if (!chart || status.kind === 'loading') return
     const synthetic = instrument.synthetic
-    const rows = chart
-      .getDataList()
-      .map((b) =>
+    const transformed = capabilities.transformed
+    // Transformed charts export their raw source observations rather than
+    // generated bricks, so the exported prices remain executable market data.
+    const source = transformed ? (feed?.rawCandles ?? []) : chart.getDataList()
+    const rows = source.map((b) =>
         (synthetic ? [new Date(b.timestamp).toISOString(), b.close] : [
           new Date(b.timestamp).toISOString(),
           b.open,
@@ -697,7 +804,11 @@
     const a = document.createElement('a')
     a.href = url
     a.download =
-      instrument.display.replace(/[^a-z0-9]+/gi, '-') + '-' + interval + '.csv'
+      instrument.display.replace(/[^a-z0-9]+/gi, '-') +
+      '-' +
+      interval +
+      (transformed ? '-source' : '') +
+      '.csv'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -736,10 +847,17 @@
     syncing = false
   }
   export function draw(tool: string) {
+    if (!capabilities.drawings) {
+      drawMessage =
+        'Drawings are unavailable on Kagi and Point & Figure: the x-axis is observation order and does not preserve a drawable time coordinate.'
+      return
+    }
+    drawMessage = ''
     book?.draw(tool)
   }
   export function cancel() {
     book?.cancel()
+    drawMessage = ''
     menu = null
   }
   export function undo() {
@@ -779,6 +897,7 @@
     return feed?.nextReplayClose()
   }
   export function pickProfile() {
+    if (!capabilities.profiles) return
     profilePicking = true
     profileStart = undefined
     book?.cancel()
@@ -891,6 +1010,16 @@
       >{exchangeLabel}<em class="market-type"
         >{instrument.synthetic ? 'SYNTHETIC' : instrument.type === 'perp' ? 'PERP' : 'SPOT'}</em
       >
+      {#if effectiveType !== 'candles'}<small
+          class="chart-kind"
+          data-testid="chart-kind"
+          title={capabilityNote(capabilities).join(' ') ||
+            'Advanced chart type' + (capabilities.transformed ? ': transformed prices are not execution prices.' : '')}
+          >{chartTypeLabels[effectiveType]}{capabilities.transformed ? ' · transformed' : ''}</small
+        >{/if}
+      {#if capabilities.transformed}<small class="chart-warning" data-testid="transformed-warning"
+          >Raw prices used for execution</small
+        >{/if}
       {#if instrument.synthetic}<small title="Matched candle closes. Trading volume is unavailable.">Close-based</small>{/if}
       {#if analyticsFailure}<small>{analyticsFailure}</small>{/if}
       {#if needsTradeFlow}<small title="Historical trade-side data is unavailable. Complete live buckets appear after reconciliation.">{flowCovered ? 'Live trade-side buckets available' : 'Waiting for live trade-side coverage'}</small>{/if}
@@ -902,7 +1031,10 @@
     {#if !replay && appearance.countdown && last}<small class="candle-clock"
         >Close in {countdown(last.timestamp, interval, clock)}</small
       >{/if}
-    {#if appearance.ohlc}<div class="ohlc">
+    {#if appearance.ohlc}<div class="ohlc"
+        title={capabilities.transformed
+          ? 'Transformed representation values. Execution and paper fills use the raw market prices shown in the summary.'
+          : undefined}>
         {#each (instrument.synthetic ? [['Value', current?.close]] : [['O', current?.open], ['H', current?.high], ['L', current?.low], ['C', current?.close]]) as item}<span
             >{item[0]}
             <strong
@@ -958,7 +1090,56 @@
     bind:this={host}
     style:visibility={status.kind === 'loading' ? 'hidden' : 'visible'}
   ></div>
-  {#if overlayLevels.length || overlayMarkers.length}
+  {#if chart && (customRenderer || observationOrder) && (status.kind === 'ready' || status.kind === 'cached')}
+    <CustomSeries {chart} {host} result={series} settings={charting} {appearance} latest={last} />
+  {/if}
+  {#if observationOrder}
+    <div class="observation-axis-cover" aria-hidden="true"></div>
+  {/if}
+  {#if chart && capabilities.comparison && comparisons?.length && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
+    <ComparisonOverlay
+      {chart}
+      {host}
+      specs={comparisons}
+      {interval}
+      hub={stream}
+      primary={instrument}
+      primaryMarket={market}
+      revision={refresh}
+    />
+  {/if}
+  {#if chart && capabilities.profiles && (profiles.session.enabled || profiles.anchored.length || profiles.method === 'trades') && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
+    <ProfilesLayer
+      {chart}
+      {host}
+      suite={profiles}
+      latest={last}
+      {appearance}
+      {interval}
+      {places}
+      replayThrough={replay?.through}
+      trades={tape?.trades ?? []}
+      tradeRevision={tapeRevision}
+      instrumentZone={instrument.timezone ?? 'UTC'}
+    />
+  {/if}
+  {#if chart && footprint.enabled && capabilities.rawPriceOverlay && !replay && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
+    <FootprintOverlay
+      {chart}
+      {host}
+      settings={footprint}
+      {interval}
+      trades={tape?.trades ?? []}
+      tradeRevision={tapeRevision}
+      tickSize={instrument.tickSize}
+      {places}
+      anchor={flowAnchor ?? 0}
+    />
+  {/if}
+  {#if series?.note && effectiveType !== 'candles'}<div class="chart-note" role="status">
+      {series.note}
+    </div>{/if}
+  {#if capabilities.rawPriceOverlay && (overlayLevels.length || overlayMarkers.length)}
     <div class="trade-layer" data-testid="chart-trade-overlay">
       {#each overlayLevels as level (level.id)}
         <div
@@ -1003,10 +1184,10 @@
       {/each}
     </div>
   {/if}
-  {#if chart && profile && profile.mode !== 'off' && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
+  {#if chart && profile && profile.mode !== 'off' && capabilities.profiles && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
     <VolumeProfile {chart} {host} settings={profile} latest={last} {appearance} {places} />
   {/if}
-  {#if (selectReplay || profilePicking) && (status.kind === 'ready' || status.kind === 'cached')}
+  {#if (selectReplay || profilePicking) && capabilities.profiles && (status.kind === 'ready' || status.kind === 'cached')}
     <button type="button" class="replay-picker"
       aria-label={selectReplay ? 'Select replay candle in this pane' : 'Select volume profile boundary'}
       title="Select the candle at this position" onclick={chooseChartCandle}></button>
@@ -1018,6 +1199,8 @@
       <CrossIcon size={13} />{toolNames[drawing]}<button onclick={cancel}
         >Cancel</button
       >
+    </div>{:else if drawMessage}<div class="draw-hint draw-unavailable" role="status" title={drawMessage}>
+      {drawMessage}<button onclick={() => (drawMessage = '')}>Dismiss</button>
     </div>{/if}
   {#if status.kind === 'loading' || ((status.kind === 'error' || status.kind === 'empty') && !last)}
     <div class="chart-message">
@@ -1073,8 +1256,11 @@
       <button onclick={fit}>Reset chart view</button>
       <button
         disabled={contextValue.value === undefined}
+        title={capabilities.transformed
+          ? 'Transformed representation value; not an executable market price.'
+          : undefined}
         onclick={() => copy(String(contextValue.value?.toFixed(places)))}
-        >Copy price</button
+        >{capabilities.transformed ? 'Copy transformed price' : 'Copy price'}</button
       >
       <button
         disabled={!contextValue.timestamp}
@@ -1088,19 +1274,24 @@
           menu = null
         }}>Add horizontal line here</button
       >
-      {#if onpricealert}<button disabled={contextValue.value === undefined}
+      {#if onpricealert && capabilities.rawPriceOverlay}<button disabled={contextValue.value === undefined}
         onclick={() => {
           if (contextValue.value !== undefined) onpricealert?.(contextValue.value)
           menu = null
         }}>Create price alert here</button>{/if}
-      {#if !instrument.synthetic}<button onclick={() => {
+      {#if !instrument.synthetic && capabilities.profiles}<button onclick={() => {
         if (contextValue.timestamp) {
           pickProfile()
           profileStart = contextValue.timestamp
         } else pickProfile()
         menu = null
       }}>Select fixed volume profile</button>{/if}
-      {#if onvwapanchor}<button disabled={!contextValue.timestamp} onclick={() => {
+      {#if onanchorprofile && capabilities.profiles}<button disabled={!contextValue.timestamp} onclick={() => {
+        if (contextValue.timestamp)
+          onanchorprofile?.(contextValue.timestamp, contextValue.value ?? 0)
+        menu = null
+      }}>Anchor volume profile here</button>{/if}
+      {#if onvwapanchor && capabilities.timeAxis}<button disabled={!contextValue.timestamp} onclick={() => {
         if (contextValue.timestamp) onvwapanchor?.(contextValue.timestamp)
         menu = null
       }}>Anchor VWAP here</button>{/if}
@@ -1122,6 +1313,18 @@
 
 <style>
   .plot { position: relative; }
+  .observation-axis-cover {
+    position: absolute;
+    z-index: 1;
+    inset-inline: 0;
+    bottom: 0;
+    height: 30px;
+    background: var(--chart-bg);
+    pointer-events: none;
+  }
+  .chart-kind { padding: 1px 5px; border: 1px solid #7b6bb3; border-radius: 3px; color: #c9bdf7; font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .chart-warning { color: #d9b37e; font-size: 9px; }
+  .chart-note { position: absolute; z-index: 4; inset-inline-start: 8px; bottom: 4px; max-width: min(560px, calc(100% - 120px)); padding: 3px 6px; border: 1px solid var(--edge); border-radius: 3px; color: var(--muted); background: color-mix(in srgb, var(--chart-bg) 88%, transparent); font-size: 9px; pointer-events: none; }
   .trade-layer { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
   .trade-level { position: absolute; inset-inline: 0; height: 0; }
   .trade-line { position: absolute; inset-inline: 0; top: 0; border-top: 1px solid var(--level-color); opacity: 0.7; }

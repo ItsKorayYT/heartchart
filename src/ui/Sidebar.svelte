@@ -15,6 +15,7 @@
     Bell,
   } from '@lucide/svelte'
   import { depthRows } from '../lib/depth'
+  import DepthPanel from './charting/DepthPanel.svelte'
   function metricValue(row: MarketStats | undefined, key: string) {
     return key === 'Funding'
       ? row?.fundingRate
@@ -133,7 +134,7 @@
   const depth = $derived(
     maxLevels || Math.max(1, Math.min(20, Math.floor((bookHeight - 34) / 44))),
   )
-  let tab = $state<'trades' | 'details' | 'book'>('trades'),
+  let tab = $state<'trades' | 'details' | 'book' | 'depth'>('trades'),
     book = $state.raw<OrderBook>(),
     config = $state(false),
     collapsed = $state(read('watchCollapsed', false)),
@@ -159,7 +160,7 @@
   const list = $derived(lists.find((l) => l.id === listId) ?? lists[0])
   $effect(() => {
     const key = market
-    const active = tab === 'book'
+    const active = tab === 'book' || tab === 'depth'
     book = undefined
     if (!active) return
     const controller = new AbortController()
@@ -621,6 +622,9 @@
         title="Market details"><SlidersHorizontal size={14} />Details</button
       ><button class:active={tab === 'book'} onclick={() => (tab = 'book')}
         ><BookOpen size={14} />Book</button
+      ><button class:active={tab === 'depth'} onclick={() => (tab = 'depth')}
+        title="Order book depth and live heatmap"
+        ><Layers2 size={14} />Depth</button
       ><button
         class="side-objects"
         title="Drawing object manager"
@@ -685,6 +689,7 @@
                 ><span>{compact(level.total)}</span>
               </div>{/each}{/each}
         </div>{:else}<p class="empty-text">Waiting for order book…</p>{/if}
+    {:else if tab === 'depth'}<DepthPanel {book} instrument={chosen} />
     {:else if details}
       <button type="button" class="analytics-action" onclick={openAnalytics}><Activity size={14} /> Market analytics</button>
       <div class="detail-title">

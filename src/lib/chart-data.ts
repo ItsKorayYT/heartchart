@@ -11,10 +11,20 @@ import type { ExchangeHub } from './exchanges/hub'
 import type { MarketKey } from './exchanges/types'
 import { candleEnd, replayCandles, type ReplayCursor } from './replay'
 import { isSyntheticKey } from './exchanges/identity'
+import { chartingKey, transformCandles } from './charting/transforms'
+import { transformInWorker } from './charting/transform-async'
+import {
+  defaultCharting,
+  transformedChartTypes,
+  type ChartingSettings,
+  type TransformResult,
+} from './charting/types'
 export type HistoryState = {
   kind: 'loading' | 'ready' | 'cached' | 'empty' | 'error'
   detail?: string
 }
+/** Bounded raw history retained for incremental advanced-chart transforms. */
+const MAX_TRANSFORM_SOURCE = 10000
 const units: Record<string, Period['type']> = {
   m: 'minute',
   h: 'hour',
@@ -45,13 +55,20 @@ export class ChartFeed {
   private replayThrough?: number
   private replayRequest?: AbortController
   private replayAhead: Candle[] = []
+  private charting: ChartingSettings = defaultCharting
+  private representation = chartingKey(defaultCharting)
+  private transformedMode = false
+  private result?: TransformResult
+  private seriesListener?: (result: TransformResult | undefined) => void
   constructor(
     private chart: Chart,
     private hub: ExchangeHub,
     private status: (s: HistoryState) => void,
     private latest: (b: Candle | undefined) => void,
     private dataChanged?: () => void,
+    series?: (result: TransformResult | undefined) => void,
   ) {
+    this.seriesListener = series
     const loader: DataLoader = {
       getBars: async ({ symbol, period, type, timestamp, callback }) => {
         if (
@@ -68,7 +85,7 @@ export class ChartFeed {
           type === 'forward' && timestamp
             ? timestamp - 1
             : (replay?.through ?? Math.floor(Date.now() / 1000) * 1000)
-        const start = Math.max(0, end - step * (type === 'init' ? 360 : 400))
+        const start = Math.max(0, end - step * (type === 'init' ? (this.transformedMode ? 1000 : 360) : 400))
         try {
           if (navigator.onLine === false) throw Error('Offline')
           const page = await this.hub.candles(
@@ -92,12 +109,10 @@ export class ChartFeed {
             this.replayThrough = replay?.through
           }
           this.recordRawHistory(rows, type === 'init')
-          callback(
-            rows.map((b) => ({ ...b })),
-            {
-              forward: page.hasMore && rows.length > 0,
-            },
-          )
+          const display = await this.displayRows(rows, type, signal)
+          callback(display.bars, {
+            forward: display.forward && page.hasMore && rows.length > 0,
+          })
           this.dataChanged?.()
         } catch (e) {
           const local = await cached(key)
@@ -105,7 +120,7 @@ export class ChartFeed {
           const available = local?.bars.filter((b) => b.timestamp <= end) ?? []
           const rows = (replay
             ? replayCandles(available, this.interval, replay.through)
-            : available).slice(-400)
+            : available).slice(this.transformedMode ? -1000 : -400)
           if (type === 'init') {
             this.last = rows.at(-1)
             this.latest(this.last)
@@ -124,14 +139,13 @@ export class ChartFeed {
             )
           }
           this.recordRawHistory(rows, type === 'init')
-          callback(
-            rows.map((b) => ({ ...b })),
-            {
-              forward:
-                !!rows.length &&
-                (local?.bars[0].timestamp ?? 0) < rows[0].timestamp,
-            },
-          )
+          const display = await this.displayRows(rows, type, signal)
+          callback(display.bars, {
+            forward:
+              display.forward &&
+              !!rows.length &&
+              (local?.bars[0].timestamp ?? 0) < rows[0].timestamp,
+          })
           this.dataChanged?.()
           if (!replay && type === 'init' && navigator.onLine !== false)
             this.retryTimer = setTimeout(
@@ -175,6 +189,118 @@ export class ChartFeed {
   private key() {
     return this.market + '/' + this.interval
   }
+  /** Applies the active representation to a loader page. */
+  private async displayRows(rows: Candle[], type: string, signal?: AbortSignal) {
+    if (!this.transformedMode)
+      return { bars: rows.map((b) => ({ ...b })), forward: true }
+    if (type !== 'init') return { bars: [], forward: false }
+    const source = this.transformSource()
+    let result: TransformResult
+    try {
+      result =
+        source.length >= 500
+          ? await transformInWorker(source, this.charting, signal)
+          : transformCandles(source, this.charting)
+    } catch {
+      if (signal?.aborted) return { bars: [], forward: false }
+      result = transformCandles(source, this.charting)
+    }
+    if (signal?.aborted) return { bars: [], forward: false }
+    this.result = result
+    this.seriesListener?.(result)
+    return { bars: result.bars.map((b) => ({ ...b })), forward: false }
+  }
+  /** Switches the chart representation without touching cached raw history. */
+  setCharting(settings: ChartingSettings) {
+    const key = chartingKey(settings)
+    this.charting = settings
+    const transformed = transformedChartTypes.includes(settings.type)
+    if (key === this.representation && transformed === this.transformedMode) return
+    this.representation = key
+    this.transformedMode = transformed
+    if (this.market)
+      this.select(this.market, this.interval, this.places, this.size, true, this.replay)
+  }
+  get series() {
+    return this.result
+  }
+  /** Raw source candles retained while a transformed chart is active. */
+  get rawCandles(): readonly Candle[] {
+    return this.raw
+  }
+  /** Human label for a synthetic x coordinate (observation order). */
+  xLabel(timestamp: number) {
+    return this.result?.xLabels?.get(timestamp)
+  }
+  /**
+   * Raw history is shared with Heartchart Script. Transformations read a
+   * bounded tail so a large script history cannot force an O(n) brick rebuild
+   * over an unbounded window.
+   */
+  private transformSource(): Candle[] {
+    return this.raw.length > MAX_TRANSFORM_SOURCE
+      ? this.raw.slice(-MAX_TRANSFORM_SOURCE)
+      : this.raw
+  }
+  /**
+   * Recomputes the representation after a live/replay raw bar and pushes only
+   * changed generated observations. Synthetic types are confirmed-only, so a
+   * retraction only happens after an exchange correction, in which case the
+   * chart reloads instead of keeping a stale brick.
+   */
+  private syncTransform() {
+    if (!this.transformedMode) return
+    const next = transformCandles(this.transformSource(), this.charting)
+    const previous = this.result
+    this.result = next
+    this.seriesListener?.(next)
+    if (!this.push) return
+    const before = new Map((previous?.bars ?? []).map((bar) => [bar.timestamp, bar]))
+    const kept = new Set(next.bars.map((bar) => bar.timestamp))
+    const removed = (previous?.bars ?? []).some((bar) => !kept.has(bar.timestamp))
+    if (removed && previous?.bars.length) {
+      this.chart.resetData()
+      return
+    }
+    for (const bar of next.bars) {
+      const old = before.get(bar.timestamp)
+      if (
+        !old ||
+        old.open !== bar.open ||
+        old.high !== bar.high ||
+        old.low !== bar.low ||
+        old.close !== bar.close ||
+        old.volume !== bar.volume ||
+        old.trades !== bar.trades
+      )
+        this.push({ ...bar })
+    }
+  }
+  private accept(bar: Candle) {
+    if (
+      this.last &&
+      (bar.timestamp < this.last.timestamp ||
+        (bar.timestamp === this.last.timestamp && bar.trades < this.last.trades))
+    )
+      return false
+    if (
+      this.last &&
+      bar.timestamp > this.last.timestamp &&
+      (isSyntheticKey(this.market) || validCandle(this.last))
+    )
+      void remember(this.key(), [this.last])
+    this.last = bar
+    this.liveReceivedAt = Date.now()
+    this.latest(bar)
+    this.recordRawUpdate(bar)
+    if (this.transformedMode) this.syncTransform()
+    else this.push?.({ ...bar })
+    if (Date.now() - this.cacheTime > 15000) {
+      void remember(this.key(), [bar])
+      this.cacheTime = Date.now()
+    }
+    return true
+  }
   select(
     market: MarketKey,
     interval: Interval,
@@ -207,6 +333,10 @@ export class ChartFeed {
     this.interval = interval
     this.places = places
     this.size = size
+    this.transformedMode = transformedChartTypes.includes(this.charting.type)
+    this.raw = []
+    this.result = undefined
+    this.seriesListener?.(undefined)
     this.last = undefined
     this.latest(undefined)
     this.status({ kind: 'loading' })
@@ -294,45 +424,16 @@ export class ChartFeed {
     }
     if (signal.aborted) return
     this.replayThrough = target
-    for (const bar of rows) {
-      this.push?.({ ...bar })
-      this.last = bar
-      this.recordRawUpdate(bar)
-      this.latest(bar)
-    }
-    if (rows.length) {
-      this.status({ kind: 'ready' })
-      this.dataChanged?.()
-    }
+    let changed = false
+    for (const bar of rows) if (this.accept(bar)) changed = true
+    if (rows.length) this.status({ kind: 'ready' })
+    if (changed) this.dataChanged?.()
   }
   private flush() {
     if (!this.push || !this.pending.size) return
     let changed = false
-    for (const bar of mergeCandles([...this.pending.values()])) {
-      if (
-        this.last &&
-        (bar.timestamp < this.last.timestamp ||
-          (bar.timestamp === this.last.timestamp &&
-            bar.trades < this.last.trades))
-      )
-        continue
-      if (
-        this.last &&
-        bar.timestamp > this.last.timestamp &&
-        (isSyntheticKey(this.market) || validCandle(this.last))
-      )
-        void remember(this.key(), [this.last])
-      this.last = bar
-      this.recordRawUpdate(bar)
-      changed = true
-      this.liveReceivedAt = Date.now()
-      this.push({ ...bar })
-      this.latest(bar)
-      if (Date.now() - this.cacheTime > 15000) {
-        void remember(this.key(), [bar])
-        this.cacheTime = Date.now()
-      }
-    }
+    for (const bar of mergeCandles([...this.pending.values()]))
+      if (this.accept(bar)) changed = true
     this.pending.clear()
     if (changed) this.dataChanged?.()
   }

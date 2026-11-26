@@ -52,11 +52,20 @@
   ] as const
   let fly = $state('')
   const families: Record<string, string[]> = {
-    segment: ['straightLine', 'arrow'],
-    rayLine: ['longPosition', 'shortPosition'],
-    fibonacciLine: ['fibonacciExtension'],
-    rectangle: ['circle', 'ellipse', 'triangle', 'note'],
-    priceRange: ['dateRange', 'combinedRange'],
+    segment: ['straightLine', 'arrow', 'brush', 'callout'],
+    rayLine: [
+      'longPosition',
+      'shortPosition',
+      'andrewsPitchfork',
+      'gannFan',
+      'regressionChannel',
+      'priceTimeProjection',
+      'anchoredVwap',
+      'anchoredVolumeProfile',
+    ],
+    fibonacciLine: ['fibonacciExtension', 'fibonacciTimeZones', 'fibonacciFan', 'trendFibExtension'],
+    rectangle: ['circle', 'ellipse', 'triangle', 'note', 'supportResistance', 'elliottWave'],
+    priceRange: ['dateRange', 'combinedRange', 'measure'],
   }
 </script>
 
