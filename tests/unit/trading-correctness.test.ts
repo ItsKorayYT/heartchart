@@ -8,8 +8,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   PaperEngine,
-  feeFor,
-  initialMarginFor,
   liquidationPriceFor,
   roundPrice,
 } from '../../src/lib/trading/engine'
@@ -22,7 +20,6 @@ import {
   simulationEngineVersion,
   type EngineState,
   type InstrumentSnapshot,
-  type Order,
   type TradingConfig,
 } from '../../src/lib/trading/types'
 import { parseEngineState, parseReplayRecord } from '../../src/lib/trading/store'
