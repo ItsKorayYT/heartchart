@@ -81,6 +81,13 @@ export function floorToStep(value: number, step: number) {
   return Number(rounded.toFixed(stepDecimals(step)))
 }
 
+export function ceilToStep(value: number, step: number) {
+  if (!Number.isFinite(value)) return Number.NaN
+  if (!Number.isFinite(step) || step <= 0) return value
+  const rounded = Math.ceil(value / step) * step
+  return Number(rounded.toFixed(stepDecimals(step)))
+}
+
 export function roundQty(instrument: InstrumentSnapshot, qty: number) {
   return floorToStep(qty, instrument.stepSize)
 }
@@ -172,9 +179,18 @@ export interface PlaceRequest {
   leverage?: number
   timeInForce?: TimeInForce
   parentPositionId?: string
+  /**
+   * Policy for the opening portion of a fill that reverses an existing
+   * position. `clamp` (default) fills the affordable part and cancels the
+   * remainder; `reject` refuses the whole reversal without closing the
+   * position. Used by `reversePosition` so an explicit reverse is atomic.
+   */
+  openingPolicy?: OpeningPolicy
   /** Simulation time for the order; defaults to the engine clock. */
   now?: number
 }
+
+export type OpeningPolicy = 'clamp' | 'reject'
 
 export interface ModifyRequest {
   limitPrice?: number
@@ -236,6 +252,8 @@ const inactive = (order: Order) =>
 
 export class PaperEngine {
   state: EngineState
+  /** Order whose fill is currently being applied (never cancelled mid-fill). */
+  private filling?: Order
 
   constructor(state: EngineState) {
     this.state = state
@@ -275,16 +293,25 @@ export class PaperEngine {
   }
 
   private touch(time = this.state.clock) {
-    this.state.updatedAt = Math.max(this.state.updatedAt, time)
+    if (Number.isFinite(time)) this.state.updatedAt = Math.max(this.state.updatedAt, time)
   }
 
   /**
    * Simulation time for an action. Once the clock has been set by a replay or
    * backtest, wall-clock time is never mixed in, which keeps results
-   * bit-for-bit reproducible.
+   * bit-for-bit reproducible. A non-finite explicit time is refused rather
+   * than allowed to poison persisted timestamps.
    */
   private now(explicit?: number) {
-    return explicit ?? (this.state.clock > 0 ? this.state.clock : Date.now())
+    const value = explicit ?? (this.state.clock > 0 ? this.state.clock : Date.now())
+    return Number.isFinite(value) && value > 0 ? value : Number.NaN
+  }
+
+  /** Finite action time, falling back to the simulation clock. */
+  private safeTime(explicit?: number) {
+    const value = this.now(explicit)
+    if (Number.isFinite(value)) return value
+    return Number.isFinite(this.state.clock) && this.state.clock > 0 ? this.state.clock : Date.now()
   }
 
   // -- prices --------------------------------------------------------------
@@ -395,6 +422,12 @@ export class PaperEngine {
   place(request: PlaceRequest): OrderResult {
     const instrument = request.instrument
     const time = this.now(request.now)
+    if (!Number.isFinite(time))
+      return this.fail(
+        request,
+        'A finite simulation time is required for this order.',
+        this.safeTime(request.now),
+      )
     if (!modeAllowsMarket(this.state.mode, instrument.type)) {
       return this.fail(
         request,
@@ -505,7 +538,15 @@ export class PaperEngine {
     this.state.instruments[instrument.key] = instrument
 
     if (type === 'market') {
-      return this.execute(order, reference.price, reference.price, 'taker', time, reference.source)
+      return this.execute(
+        order,
+        reference.price,
+        reference.price,
+        'taker',
+        time,
+        reference.source,
+        request.openingPolicy,
+      )
     }
     if (type === 'limit') {
       const marketable =
@@ -522,11 +563,28 @@ export class PaperEngine {
         const price = request.side === 'buy'
           ? Math.min(limitPrice!, reference.price)
           : Math.max(limitPrice!, reference.price)
-        return this.execute(order, price, price, 'taker', time, reference.source)
+        return this.execute(
+          order,
+          price,
+          price,
+          'taker',
+          time,
+          reference.source,
+          request.openingPolicy,
+        )
       }
     }
 
-    const rejection = this.validateReservation(order, reference.price)
+    // A resting order reserves margin at the price it will trigger or rest at,
+    // so validate against that same price. Validating at the last price would
+    // accept an order whose own reservation then leaves a negative balance.
+    const reservationPrice =
+      type === 'limit' || type === 'stop-limit'
+        ? limitPrice ?? triggerPrice
+        : type === 'stop-market'
+          ? triggerPrice
+          : undefined
+    const rejection = this.validateReservation(order, reservationPrice ?? reference.price)
     if (rejection) {
       order.status = 'rejected'
       order.reason = rejection
@@ -615,11 +673,12 @@ export class PaperEngine {
   cancel(orderId: string, reason = 'Cancelled by user.', time = this.now()): Order | undefined {
     const order = this.state.orders.find((o) => o.id === orderId)
     if (!order || inactive(order)) return undefined
+    const at = this.safeTime(time)
     order.status = 'cancelled'
     order.reason = reason
-    order.closedAt = time
-    order.updatedAt = time
-    this.touch(time)
+    order.closedAt = at
+    order.updatedAt = at
+    this.touch(at)
     return order
   }
 
@@ -637,6 +696,7 @@ export class PaperEngine {
     const order = this.state.orders.find((o) => o.id === orderId)
     if (!order) return undefined
     if (inactive(order)) return { order, ok: false, error: 'Order is no longer active.' }
+    const at = this.safeTime(time)
     const instrument = order.instrument
     const next: Order = { ...order }
     if (patch.qty !== undefined) {
@@ -661,13 +721,13 @@ export class PaperEngine {
       next.triggeredAt = undefined
     }
     if (patch.reduceOnly !== undefined) next.reduceOnly = patch.reduceOnly
-    next.updatedAt = time
+    next.updatedAt = at
     const needed = this.reservedFor(next)
     if (needed > this.availableExcluding(order) + dustEpsilon)
       return { order, ok: false, error: 'Not enough available balance for the modified order.' }
     const index = this.state.orders.findIndex((o) => o.id === order.id)
     this.state.orders[index] = next
-    this.touch(time)
+    this.touch(at)
     return { order: next, ok: true }
   }
 
@@ -693,6 +753,7 @@ export class PaperEngine {
     feeRole: FeeRole,
     time: number,
     priceSource: PriceSource,
+    openingPolicy: OpeningPolicy = 'clamp',
   ): OrderResult {
     if (inactive(order)) return { order, ok: false, error: 'Order is not active.' }
     const instrument = order.instrument
@@ -704,28 +765,33 @@ export class PaperEngine {
       return { order, ok: false, error: order.reason }
     }
     const position = this.positionFor(instrument.key)
-    const opposing = position && sideSign(position.side) === -orderSideSign(order.side)
-    if (order.reduceOnly) {
-      if (!opposing || !(position!.qty > 0)) {
-        order.status = 'cancelled'
-        order.reason = 'Reduce-only order had no position to reduce.'
-        order.closedAt = time
-        this.state.orders.push(order)
-        this.touch(time)
-        return { order, ok: false, error: order.reason }
-      }
+    const opposing = !!position && sideSign(position.side) === -orderSideSign(order.side)
+    // A protective order protects an existing position. It may never open or
+    // increase exposure, even when the bracket was placed while flat.
+    if (order.role !== 'entry') {
+      if (!opposing || !(position!.qty > dustEpsilon))
+        return this.cancelOrder(order, 'No open position for this protective order.', time)
+      if (order.parentPositionId && order.parentPositionId !== position!.id)
+        return this.cancelOrder(order, 'Protective order belonged to a different position.', time)
       qty = Math.min(qty, position!.qty)
+    }
+    if (order.reduceOnly) {
+      if (!opposing || !(position!.qty > dustEpsilon))
+        return this.cancelOrder(order, 'Reduce-only order had no position to reduce.', time)
+      const clamped = Math.min(qty, position!.qty)
+      // A reduce-only order can never fill more than the position. Reconcile the
+      // request too, so a spent order becomes terminal instead of firing again
+      // against a later, unrelated position.
+      if (clamped < qty - dustEpsilon) {
+        order.qty = roundQty(instrument, order.filledQty + clamped)
+        order.reason = 'Reduce-only quantity clipped to the open position.'
+      }
+      qty = clamped
     }
     if (this.state.mode === 'spot' && order.side === 'sell') {
       const held = position?.qty ?? 0
-      if (!(held > 0)) {
-        order.status = 'cancelled'
-        order.reason = 'Spot accounts cannot open short positions.'
-        order.closedAt = time
-        this.state.orders.push(order)
-        this.touch(time)
-        return { order, ok: false, error: order.reason }
-      }
+      if (!(held > 0))
+        return this.cancelOrder(order, 'Spot accounts cannot open short positions.', time)
       qty = Math.min(qty, held)
     }
 
@@ -749,6 +815,59 @@ export class PaperEngine {
       this.touch(time)
       return { order, ok: false, error: order.reason }
     }
+
+    const closingQty = closing ? Math.min(qty, position!.qty) : 0
+    const openingQty = roundQty(instrument, qty - closingQty)
+    // A single fill that both closes and opens settles as two validated legs.
+    // The opening portion may never be funded by margin the account does not
+    // hold; it is clamped (or the whole reversal refused) before any state
+    // changes.
+    if (closingQty > dustEpsilon && openingQty > dustEpsilon)
+      return this.executeReversal(
+        order,
+        position!,
+        closingQty,
+        openingQty,
+        finalPrice,
+        feeRole,
+        time,
+        priceSource,
+        referencePrice,
+        openingPolicy,
+      )
+
+    const leg = this.applyExecutionLeg(
+      order,
+      qty,
+      finalPrice,
+      feeRole,
+      time,
+      priceSource,
+      referencePrice,
+      closingQty > dustEpsilon,
+    )
+    if (!leg.ok) return { order, ok: false, error: leg.error }
+    return this.finishOrder(order, time)
+  }
+
+  /**
+   * Applies one fill leg: cash, position and order aggregation.
+   *
+   * A closing leg needs no margin. An opening leg is validated against the free
+   * balance exactly as it will be reserved, so the caller can settle a closing
+   * leg first and validate the reopening against the post-close balance.
+   */
+  private applyExecutionLeg(
+    order: Order,
+    qty: number,
+    finalPrice: number,
+    feeRole: FeeRole,
+    time: number,
+    priceSource: PriceSource,
+    referencePrice: number,
+    closing: boolean,
+  ): { ok: boolean; error?: string } {
+    const instrument = order.instrument
     const notional = qty * finalPrice
     const feeBps = feeRole === 'maker' ? this.state.config.makerFeeBps : this.state.config.takerFeeBps
     const fee = feeFor(notional, feeBps)
@@ -758,10 +877,15 @@ export class PaperEngine {
     if (!closing) {
       const available = this.availableExcluding(order)
       if (this.state.mode === 'spot') {
-        if (order.side === 'buy' && notional + fee > available + dustEpsilon)
-          return this.rejectFill(order, 'Insufficient available balance for this fill.', time)
+        if (order.side === 'buy' && notional + fee > available + dustEpsilon) {
+          const error = 'Insufficient available balance for this fill.'
+          this.rejectFill(order, error, time)
+          return { ok: false, error }
+        }
       } else if (initialMarginFor(notional, order.leverage) + fee > available + dustEpsilon) {
-        return this.rejectFill(order, 'Insufficient available margin for this fill.', time)
+        const error = 'Insufficient available margin for this fill.'
+        this.rejectFill(order, error, time)
+        return { ok: false, error }
       }
     }
 
@@ -783,7 +907,12 @@ export class PaperEngine {
       realizedPnl: 0,
       kind: 'entry',
     }
-    fill.realizedPnl = this.applyFill(fill, order)
+    this.filling = order
+    try {
+      fill.realizedPnl = this.applyFill(fill, order)
+    } finally {
+      this.filling = undefined
+    }
     this.state.fills.push(fill)
 
     order.filledQty = roundQty(instrument, order.filledQty + qty)
@@ -793,17 +922,124 @@ export class PaperEngine {
     order.fees += fee
     order.realizedPnl += fill.realizedPnl
     order.updatedAt = time
-    if (order.filledQty >= order.qty - dustEpsilon) {
-      order.status = 'filled'
-      order.closedAt = time
-    } else if (order.timeInForce === 'IOC') {
+    return { ok: true }
+  }
+
+  /**
+   * Settles a reversing fill as a closing leg followed by an opening leg.
+   *
+   * The opening portion is valued after the close releases its isolated
+   * collateral and books realised PnL and the closing fee. If it cannot be
+   * margined the fill is either clamped to the affordable quantity (`clamp`) or
+   * refused before anything changes (`reject`). A reversal therefore never
+   * leaves unbacked exposure or a partially updated position.
+   */
+  private executeReversal(
+    order: Order,
+    position: Position,
+    closingQty: number,
+    openingQty: number,
+    price: number,
+    feeRole: FeeRole,
+    time: number,
+    priceSource: PriceSource,
+    referencePrice: number,
+    openingPolicy: OpeningPolicy,
+  ): OrderResult {
+    const instrument = order.instrument
+    const feeBps = feeRole === 'maker' ? this.state.config.makerFeeBps : this.state.config.takerFeeBps
+    const closingFee = feeFor(closingQty * price, feeBps)
+    const gross = (price - position.entryPrice) * closingQty * sideSign(position.side)
+    const releasedMargin = position.initialMargin * Math.min(1, closingQty / position.qty)
+    const projectedWallet = this.state.balance + Math.max(gross - closingFee, -releasedMargin)
+    const projectedPositionMargin = this.positionMargin() - releasedMargin
+    const own = this.state.orders.some((entry) => entry.id === order.id && !inactive(entry))
+      ? this.reservedFor(order)
+      : 0
+    const projectedAvailable =
+      projectedWallet - projectedPositionMargin - (this.orderMargin() - own)
+    const perUnit = price * (1 / order.leverage + feeBps / 10000)
+    const affordable =
+      perUnit > 0 ? roundQty(instrument, Math.max(0, projectedAvailable) / perUnit) : 0
+    const openQty = Math.min(openingQty, affordable)
+    if (openQty < openingQty - dustEpsilon && openingPolicy === 'reject')
+      return this.rejectFill(
+        order,
+        'Insufficient available margin to reopen this position after the close.',
+        time,
+      )
+
+    const closed = this.applyExecutionLeg(
+      order,
+      closingQty,
+      price,
+      feeRole,
+      time,
+      priceSource,
+      referencePrice,
+      true,
+    )
+    if (!closed.ok) return { order, ok: false, error: closed.error }
+    if (openQty > dustEpsilon) {
+      const opened = this.applyExecutionLeg(
+        order,
+        openQty,
+        price,
+        feeRole,
+        time,
+        priceSource,
+        referencePrice,
+        false,
+      )
+      if (!opened.ok) {
+        // Pre-flight and leg validation use identical arithmetic. If they ever
+        // disagree, report the partial state rather than hiding it.
+        this.cancelOrder(order, opened.error ?? 'Reversal opening leg was rejected.', time)
+        return { order, ok: false, error: opened.error }
+      }
+    }
+    const remainder = roundQty(instrument, order.qty - order.filledQty)
+    if (remainder > dustEpsilon) {
       order.status = 'cancelled'
-      order.reason = 'Immediate-or-cancel remainder cancelled.'
+      order.reason =
+        openQty > dustEpsilon
+          ? 'Reversal opening portion was clipped to the available margin.'
+          : 'Reversal executed close-only: the opening portion was unaffordable.'
       order.closedAt = time
+      order.updatedAt = time
+      if (!this.state.orders.includes(order)) this.state.orders.push(order)
+      this.touch(time)
+      return { order, ok: true }
+    }
+    return this.finishOrder(order, time)
+  }
+
+  /** Terminal status for an order whose legs have all been applied. */
+  private finishOrder(order: Order, time: number): OrderResult {
+    if (order.status === 'open') {
+      if (order.filledQty >= order.qty - dustEpsilon) {
+        order.status = 'filled'
+        order.closedAt = time
+      } else if (order.timeInForce === 'IOC') {
+        order.status = 'cancelled'
+        order.reason = 'Immediate-or-cancel remainder cancelled.'
+        order.closedAt = time
+      }
     }
     if (!this.state.orders.includes(order)) this.state.orders.push(order)
     this.touch(time)
     return { order, ok: order.status !== 'rejected' }
+  }
+
+  /** Cancels an order with an explicit reason, recording it if necessary. */
+  private cancelOrder(order: Order, reason: string, time: number): OrderResult {
+    order.status = 'cancelled'
+    order.reason = reason
+    order.closedAt = time
+    order.updatedAt = time
+    if (!this.state.orders.includes(order)) this.state.orders.push(order)
+    this.touch(time)
+    return { order, ok: false, error: reason }
   }
 
   private rejectFill(order: Order, reason: string, time: number): OrderResult {
@@ -953,7 +1189,11 @@ export class PaperEngine {
     // One net position per market: every remaining protective order for it is
     // now meaningless and would otherwise be able to close a future position.
     for (const order of [...this.openOrders()])
-      if (order.instrument.key === market && order.role !== 'entry')
+      if (
+        order !== this.filling &&
+        order.instrument.key === market &&
+        (order.reduceOnly || order.role !== 'entry')
+      )
         this.cancel(order.id, 'Position closed.', this.state.clock)
   }
 
@@ -967,14 +1207,17 @@ export class PaperEngine {
   private clipProtectiveOrders(market: MarketKey) {
     const position = this.positionFor(market)
     const qty = position?.qty ?? 0
+    const protective = (order: Order) =>
+      order !== this.filling &&
+      order.instrument.key === market &&
+      (order.reduceOnly || order.role !== 'entry')
     if (!(qty > dustEpsilon)) {
-      for (const order of [...this.openOrders()])
-        if (order.instrument.key === market && order.role !== 'entry')
-          this.cancel(order.id, 'Position closed.', this.state.clock)
+      for (const order of [...this.openOrders()]) if (protective(order))
+        this.cancel(order.id, 'Position closed.', this.state.clock)
       return
     }
     for (const order of this.openOrders()) {
-      if (order.instrument.key !== market || order.role === 'entry') continue
+      if (!protective(order)) continue
       const remaining = order.qty - order.filledQty
       if (remaining > qty + dustEpsilon) {
         order.qty = roundQty(order.instrument, qty + order.filledQty)
@@ -1012,10 +1255,16 @@ export class PaperEngine {
    *   1. liquidation of positions that were already open
    *   2. entry stop / stop-limit triggers
    *   3. resting entry limit orders
-   *   4. attached stop-loss orders
-   *   5. attached take-profit orders
-   *   6. liquidation sweep for positions opened by this step
-   *   7. equity sample
+   *   4. liquidation of positions opened by steps 2-3
+   *   5. attached stop-loss orders
+   *   6. attached take-profit orders
+   *   7. liquidation sweep for any position a partial protective close left
+   *   8. equity sample
+   *
+   * Steps 4 and 7 apply the documented liquidation-first precedence to a
+   * position created inside this candle, so an ambiguous favourable exit can
+   * never bypass bankruptcy. The order is fixed and deterministic: no tick
+   * sequence is invented.
    *
    * A tick supplies one price for both high and low, so the same sequence is
    * unambiguous there.
@@ -1093,20 +1342,27 @@ export class PaperEngine {
         this.advanceConditional(order, bar, high, low, time)
     for (const order of orders) if (order.role === 'entry' && order.type === 'limit')
       this.advanceLimit(order, bar, high, low, time)
+    // A position created by this step's entry has only existed since phases 2-3,
+    // so it must be tested against the same worst price before any protective
+    // order can claim an ambiguous favourable exit.
+    this.liquidate(instrument, bar, high, low, time)
     for (const order of orders) if (order.role === 'stop-loss')
       this.advanceProtective(order, bar, high, low, time)
     for (const order of orders) if (order.role === 'take-profit')
       this.advanceProtective(order, bar, high, low, time)
-    // Positions opened by an entry on this step are checked once, so a gap that
-    // instantly exhausts their collateral cannot survive until the next candle.
+    // Retained for a remainder a protective order left behind; the position was
+    // already tested above, but its quantity and released margin changed.
     this.liquidate(instrument, bar, high, low, time)
   }
 
   private advanceConditional(order: Order, bar: PriceBar, high: number, low: number, time: number) {
     if (inactive(order)) return
     if (order.triggeredAt !== undefined) {
-      // A triggered stop-limit may only fill from the next simulation step on.
-      if (order.type === 'stop-limit') this.advanceLimit(order, bar, high, low, time)
+      // A triggered stop-limit may only fill from a strictly later simulation
+      // step. Re-applying the same candle is the same step, so the trigger time
+      // itself is not enough.
+      if (order.type === 'stop-limit' && time > order.triggeredAt)
+        this.advanceLimit(order, bar, high, low, time)
       return
     }
     const trigger = order.triggerPrice!
@@ -1166,8 +1422,12 @@ export class PaperEngine {
     for (const position of [...this.state.positions]) {
       if (position.instrument.key !== instrument.key) continue
       if (!(position.liquidationPrice > 0)) continue
-      const markHigh = bar.mark ? Math.max(high, bar.mark.high) : high
-      const markLow = bar.mark ? Math.min(low, bar.mark.low) : low
+      // A malformed mark field must not poison Math.max/min and silently switch
+      // liquidation off for the candle: fall back to the candle range per field.
+      const markHigh =
+        bar.mark && Number.isFinite(bar.mark.high) ? Math.max(high, bar.mark.high) : high
+      const markLow =
+        bar.mark && Number.isFinite(bar.mark.low) ? Math.min(low, bar.mark.low) : low
       const breached =
         position.side === 'long'
           ? markLow <= position.liquidationPrice
@@ -1175,11 +1435,17 @@ export class PaperEngine {
       if (!breached) continue
       const qty = position.qty
       // The documented isolated model closes a breached position at its
-      // liquidation price: that is the bankruptcy price of the reserved
-      // collateral, not a claim that the market traded there. The loss is
-      // floored at the released margin by `applyFill`; any remainder is
-      // absorbed by the simulated insurance fund.
-      const price = roundPrice(position.instrument, position.liquidationPrice)
+      // bankruptcy price: that is the bankruptcy price of the reserved
+      // collateral, not a claim that the market traded there. The fill is
+      // rounded *against* the trader so it is never better than the price that
+      // triggered it, and the loss is floored at the released margin by
+      // `applyFill`; any remainder is absorbed by the simulated insurance fund.
+      const tick = position.instrument.tickSize
+      const aligned =
+        position.side === 'long'
+          ? floorToStep(position.liquidationPrice, tick)
+          : ceilToStep(position.liquidationPrice, tick)
+      const price = aligned > 0 ? aligned : position.liquidationPrice
       const mark = this.markFor(position.instrument.key)
       const fee = feeFor(qty * price, this.state.config.takerFeeBps)
       const order: Order = {
@@ -1261,14 +1527,19 @@ export class PaperEngine {
    */
   applyFunding(point: FundingPoint) {
     if (this.state.mode !== 'perp') return []
-    if (!Number.isFinite(point.rate) || !Number.isFinite(point.time)) return []
+    if (!Number.isFinite(point.rate) || !Number.isFinite(point.time) || point.time <= 0) return []
     const created: FundingEntry[] = []
     for (const position of this.state.positions) {
       const mark = this.markFor(position.instrument.key)
       if (!mark) continue
       const previous = this.state.funding.filter((f) => f.positionId === position.id).at(-1)
       if (previous && previous.time >= point.time) continue
-      const amount = position.qty * mark.price * point.rate * (position.side === 'long' ? 1 : -1)
+      const nominal = position.qty * mark.price * point.rate * (position.side === 'long' ? 1 : -1)
+      // A funding debit is cash and may not overdraw the wallet. Charge at most
+      // the free balance and report the uncollected remainder on the entry
+      // instead of inventing a negative balance or negative free margin.
+      const paid = nominal > 0 ? Math.min(nominal, Math.max(0, this.availableBalance())) : nominal
+      const unpaid = nominal - paid
       const entry: FundingEntry = {
         id: this.nextId('fund'),
         accountId: this.state.accountId,
@@ -1276,15 +1547,16 @@ export class PaperEngine {
         marketKey: position.instrument.key,
         time: point.time,
         rate: point.rate,
-        amount,
+        amount: paid,
         markPrice: mark.price,
         source: point.source ?? 'historical',
       }
+      if (unpaid > dustEpsilon) entry.unpaid = unpaid
       this.state.funding.push(entry)
-      this.state.fundingPaid += amount
+      this.state.fundingPaid += paid
       this.state.paidFundingEntries += 1
-      this.state.balance -= amount
-      position.funding += amount
+      this.state.balance -= paid
+      position.funding += paid
       position.updatedAt = point.time
       created.push(entry)
     }
@@ -1298,6 +1570,7 @@ export class PaperEngine {
   closePosition(positionId: string, fraction = 1, time = this.now()): OrderResult | undefined {
     const position = this.state.positions.find((p) => p.id === positionId)
     if (!position) return undefined
+    const at = this.safeTime(time)
     const qty = roundQty(
       position.instrument,
       Math.abs(position.qty * Math.min(1, Math.max(0, fraction))),
@@ -1311,7 +1584,7 @@ export class PaperEngine {
       reduceOnly: true,
       leverage: position.leverage,
       parentPositionId: position.id,
-      now: time,
+      now: at,
     })
   }
 
@@ -1423,32 +1696,40 @@ export class PaperEngine {
     }
   }
 
-  /** Reverses a position: closes it and opens the same size the other way. */
+  /**
+   * Reverses a position through a single reversing order.
+   *
+   * The order closes the position and opens the same size the other way. The
+   * opening leg is validated after the close settles; if it cannot be margined
+   * the whole reversal is refused and the original position is left untouched
+   * (`openingPolicy: 'reject'`), so a reported failure never closes a position.
+   */
   reversePosition(positionId: string, time = this.now()): OrderResult | undefined {
     const position = this.state.positions.find((p) => p.id === positionId)
-    if (!position) return undefined
-    const qty = position.qty
+    if (!position || !(position.qty > dustEpsilon)) return undefined
+    const at = this.safeTime(time)
     const side: OrderSide = position.side === 'long' ? 'sell' : 'buy'
-    const closing = this.place({
-      instrument: position.instrument,
-      side,
-      type: 'market',
-      qty,
-      reduceOnly: true,
-      leverage: position.leverage,
-      parentPositionId: position.id,
-      now: time,
-    })
-    if (!closing?.ok) return closing
-    // Re-open the same direction as the closing order, this time without
-    // reduce-only, so the position flips instead of closing twice.
+    if (this.state.mode !== 'perp')
+      return this.fail(
+        {
+          instrument: position.instrument,
+          side,
+          type: 'market',
+          qty: position.qty,
+          leverage: position.leverage,
+          now: at,
+        },
+        'Spot accounts cannot open short positions.',
+        at,
+      )
     return this.place({
       instrument: position.instrument,
       side,
       type: 'market',
-      qty,
+      qty: roundQty(position.instrument, position.qty * 2),
       leverage: position.leverage,
-      now: time,
+      openingPolicy: 'reject',
+      now: at,
     })
   }
 

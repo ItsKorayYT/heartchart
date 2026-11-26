@@ -256,6 +256,7 @@ function parseFundingEntry(value: unknown): FundingEntry | undefined {
   const markPrice = positive(value.markPrice)
   if (!id || !positionId || !marketKey || time === undefined) return undefined
   if (rate === undefined || amount === undefined || markPrice === undefined) return undefined
+  const unpaid = nonNegative(value.unpaid)
   return {
     id,
     accountId: text(value.accountId),
@@ -266,6 +267,7 @@ function parseFundingEntry(value: unknown): FundingEntry | undefined {
     amount,
     markPrice,
     source: value.source === 'current' ? 'current' : 'historical',
+    ...(unpaid !== undefined && unpaid > 0 ? { unpaid } : {}),
   }
 }
 

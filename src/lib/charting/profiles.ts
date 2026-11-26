@@ -286,6 +286,8 @@ export function anchoredProfile(
   area: number,
   through?: number,
 ): ProfileBins | undefined {
+  // `through` is the latest bar timestamp (or replay cursor) that is eligible
+  // for the profile; later bars are never included.
   const rows = bars.filter(
     (bar) => bar.timestamp >= anchor && (through === undefined || bar.timestamp <= through),
   )

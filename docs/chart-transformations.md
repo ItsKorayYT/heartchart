@@ -175,15 +175,18 @@ be interpreted against observation order, not elapsed wall-clock time.
 
 ## 8. Capability matrix
 
-| Type | Time axis | Indicators | Volume studies | Profiles | Comparisons | Replay | Raw trade overlay |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Candles / hollow / OHLC | yes | yes | yes | yes | yes | yes | yes |
-| Line / area / baseline / step / high-low | yes | yes | yes | yes | yes | yes | yes |
-| Heikin Ashi | yes | yes (transformed) | yes | no | no | yes | no |
-| Renko | no | yes (transformed) | no | no | no | no | no |
-| Range bars | no | yes (transformed) | no | no | no | no | no |
-| Kagi | no | no | no | no | no | no | no |
-| Point & Figure | no | no | no | no | no | no | no |
+| Type | Time axis | Indicators | Volume studies | Profiles | Comparisons | Replay | Raw trade overlay | Scripts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Candles / hollow / OHLC | yes | yes | yes | yes | yes | yes | yes | yes (raw) |
+| Line / area / baseline / step / high-low | yes | yes | yes | yes | yes | yes | yes | yes (raw) |
+| Heikin Ashi | yes | yes (transformed) | yes | no | no | yes | no | yes (raw) |
+| Renko | no | yes (transformed) | no | no | no | no | no | no |
+| Range bars | no | yes (transformed) | no | no | no | no | no | no |
+| Kagi | no | no | no | no | no | no | no | no |
+| Point & Figure | no | no | no | no | no | no | no | no |
+
+Scripts always read raw market candles; the column only says whether a script
+can be displayed on that x axis. See `docs/script-integration.md`.
 
 The UI displays the reason whenever a combination is disabled. Nothing is
 silently approximated across an unsupported boundary.

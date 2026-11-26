@@ -98,9 +98,22 @@ All values are in the account currency.
 - Partial closes release margin proportionally: `released = margin × closedQty/qty`,
   and the same cap applies to that slice. Remaining protective orders are clipped
   to the remaining quantity; when the position closes they are cancelled.
-- Position **reversal** (an order larger than the opposing position) closes the
-  existing position, books its realised PnL, then opens the remainder at the same
-  fill price.
+- Position **reversal** (an order larger than the opposing position) settles as
+  two independently priced legs at the same fill price. The closing leg releases
+  its isolated collateral and books realised PnL and its own fee; the opening leg
+  is then validated against the *post-close* free balance and pays its own fee.
+  If the account cannot margin the full remainder, the opening portion is
+  **clamped to the largest affordable step-aligned quantity** and the unused
+  remainder is cancelled with an explicit reason. When nothing is affordable the
+  fill executes **close-only** and says so. A reversal therefore never opens
+  unbacked exposure, never consumes another position's isolated collateral and
+  never leaves a partially updated position. The explicit **Reverse** action
+  (`reversePosition`) is atomic instead: it refuses the whole operation, leaving
+  the position untouched, when the reopening leg cannot be margined.
+- Simulated executions and every strategy path (visual, script, optimizer,
+  walk-forward) use the same `PaperEngine`, so the same reversal rule applies
+  everywhere. A next-open strategy reversal is two explicit orders; the second
+  may be rejected, leaving the account flat (never short of collateral).
 - A single net position per market per account.
 
 ### Bankruptcy assumption (simplified)
@@ -149,6 +162,13 @@ longs, high for shorts), including the mark series when a provider supplies one.
   observation. The engine never estimates, scales or interpolates a rate.
 - Payment = `qty × markPrice × rate × (long ? +1 : −1)`. Positive amounts are
   charged to the position and deducted from the wallet.
+- A **debit is capped at the account's free balance** (`available`). Any part of
+  the payment the wallet cannot cover is recorded as `unpaid` on the funding
+  entry and is never charged: a funding event cannot produce a negative balance,
+  negative free margin or negative equity. The funding total reports what was
+  actually paid, so a partial payment is visible rather than hidden. The
+  simulation does not liquidate solely because funding was unaffordable; that
+  remaining shortfall is a documented limitation.
 - A given timestamp is never booked twice for the same position.
 - If no verified funding data exists for a market, funding is **zero** and the
   UI says so instead of displaying a guess.
@@ -201,8 +221,15 @@ another:
 - A long take-profit at 105 therefore does **not** fill on a candle whose high is
   101; the previous implementation compared it with the candle low and fabricated
   the exit.
-- **Reduce-only** orders are clipped to the open position. If no opposing
-  position exists they are cancelled with an explicit reason.
+- **Reduce-only** orders are clipped to the open position and the clip is
+  written back to the order, which then terminates instead of firing again. If
+  no opposing position exists they are cancelled with an explicit reason.
+- **Protective** orders (`take-profit`, `stop-loss`) never open or increase
+  exposure. At execution they require an opposing position of the correct
+  direction, are clipped to the remaining quantity, and are cancelled with a
+  reason when no compatible position exists (including a bracket whose entry
+  never filled). An attached protective order also carries the position id it
+  was created for, so it cannot act on a later unrelated position.
 - **Post-only** limit orders that would cross are cancelled instead of taking
   liquidity. The order ticket exposes a post-only toggle for limit orders.
 - **GTC** (default) and **IOC** are supported per order, and the ticket exposes
@@ -245,9 +272,14 @@ short: entry × (1 + 1/L) / (1 + mmr)
 
 - Liquidation is evaluated against the **worst mark price** of the step: the low
   for longs, the high for shorts (mark high/low when the provider supplies a mark
-  series, otherwise candle high/low).
-- A liquidated position closes at the liquidation price, pays a taker fee, and
-  its loss is **capped at the isolated margin**. The remainder is treated as
+  series, otherwise candle high/low). A non-finite mark field is ignored for that
+  field and the candle range is used, so malformed mark data can never disable
+  liquidation for the candle.
+- A liquidated position closes at its **bankruptcy (liquidation) price, rounded
+  against the trader to the instrument tick** — down for a long, up for a short —
+  so the fill is never better than the price that triggered it and never claims a
+  price the trader could not have been liquidated through. It pays a taker fee,
+  and its loss is **capped at the isolated margin**. The remainder is treated as
   covered by a hypothetical insurance fund; the account can never go below zero
   because of one position.
 - Spot positions have no liquidation price (`0`) and no maintenance margin.
@@ -263,14 +295,19 @@ documents them in the UI:
 3. When a candle touches **both** an attached stop-loss and an attached
    take-profit, the **stop-loss is assumed to fill first** (the conservative,
    worse outcome).
-4. A triggered stop-limit may only fill from the **next** candle onward, so it can
-   never be triggered and filled optimistically inside one candle.
+4. A triggered stop-limit may only fill from the **next** simulation step, so it
+   can never be triggered and filled optimistically inside one candle. Re-applying
+   the same candle (the same timestamp) is the same step and never fills it.
 5. **Execution precedence** is: liquidation of positions already open → entry
-   stop triggers → resting entry limits → stop-loss → take-profit → a final
-   liquidation sweep for positions opened by this step. When a candle touches the
+   stop triggers → resting entry limits → **liquidation of positions opened by
+   those entries** → stop-loss → take-profit → a final liquidation sweep for any
+   remainder left by a partial protective close. When a candle touches the
    liquidation price and a take-profit (or a stop-loss), **liquidation wins** and
    the position closes at its bankruptcy price; the protective order is
-   cancelled. A protective order can never close the same position a second time.
+   cancelled. This applies identically to a position opened *inside* the candle:
+   its own liquidation check runs before its protective orders, so an ambiguous
+   favourable exit can never rescue a bankrupt position. A protective order can
+   never close the same position a second time.
 6. Gap fills use the open when it is worse than the trigger/limit and the
    trigger/limit when the open is worse for a resting limit (price improvement is
    honoured for limits, not for stops).
@@ -381,8 +418,11 @@ covered by determinism tests.
 - **Reversal**: With next-open reversal enabled, an unambiguous opposing signal
   schedules a reduce-only close followed by the opposite entry at the next
   eligible open. Collateral is released before the new position is sized.
-  Fees and slippage apply to both fills. Conflicting entries leave the position
-  unchanged unless an explicit exit is also triggered.
+  Fees and slippage apply to both fills. If the reopened position cannot be
+  margined the entry is rejected and the account stays flat solvent; it never
+  opens unbacked exposure. Conflicting entries leave the position unchanged
+  unless an explicit exit is also triggered. Optimizer and walk-forward runs use
+  the same path, so every candidate and window inherits the same rule.
 - End of data closes any open position at the last close so the reported ending
   equity matches realised results; the exit reason is `end-of-data`.
 - **Engine version**: every result carries `engineVersion`. Results produced by
@@ -498,7 +538,8 @@ never rewritten.
 | Version | Rules |
 | --- | --- |
 | **1** (implicit, no field) | Original engine: take-profit triggers used the stop-loss comparison, gapped protective exits could overdraw the wallet, liquidation ran after take-profit, crossing limits could slip past their limit, the display price source influenced execution, and timestamps were not validated. |
-| **2** (current) | Role-aware protective triggers, isolated-margin loss cap with an insurance ledger, liquidation-first precedence, limit-price-bounded fills, execution/display price separation, validated timestamps, live equity sampling, instrument/config validation and field-level persistence checks. |
+| **2** | Role-aware protective triggers, isolated-margin loss cap with an insurance ledger, liquidation-first precedence, limit-price-bounded fills, execution/display price separation, validated timestamps, live equity sampling, instrument/config validation and field-level persistence checks. |
+| **3** (current) | Independent validation of a reversal's opening portion (clamped, or refused atomically by Reverse), liquidation of same-step entries before protective orders, protective orders that can never open exposure, terminal reduce-only clipping, reservation priced at the trigger/limit, strict later-step stop-limit fills, funding capped at the free balance with a reported `unpaid` remainder, finite action times, and liquidation fills tick-rounded against the trader. |
 
 Every `EngineState` and every `BacktestResult` records `engineVersion`. Records
 without one are treated as version 1 (`isLegacySimulation`). Legacy backtest
@@ -564,16 +605,25 @@ ever silently used.
 - Funding is only simulated where verified historical funding data exists. Live
   paper trading receives no funding observations, so its funding figure is
   `0 = not simulated` and the UI says so.
+- A funding debit larger than the free balance is only partly collected; the
+  uncollected part is recorded on the funding entry as `unpaid` and does not by
+  itself liquidate the position. Real venues would draw it from margin or
+  liquidate; this simulation reports the shortfall instead of inventing a
+  negative balance.
 - Backtests over very long ranges hold the candle array in memory; the UI caps a
   run at 60,000 bars and the worker keeps the result bounded.
 - Legacy Both configurations with no short entry group run long-only and report
   that configuration (see §9).
 - Saved runs are trimmed (metrics + capped equity/trades), not byte-identical to
   the live result.
-- Results produced before simulation engine v2 may be unreliable: their
-  take-profit triggers, isolated-margin accounting, liquidation precedence, limit
-  bounds and price provenance are known to be wrong. They are labelled **legacy**
-  in the report and saved-run list, never rewritten, and can be rerun.
+- Results produced before simulation engine v3 may be unreliable: their
+  take-profit triggers, isolated-margin accounting, liquidation precedence and
+  rounding, reversal collateral validation, protective-order semantics,
+  reduce-only lifecycle, reservation pricing, funding debit cap, limit bounds and
+  price provenance are known to be wrong. They are labelled **legacy** in the
+  report and saved-run list, never rewritten, and can be rerun. Version-2
+  histories keep their stored ledger but are labelled as produced by the earlier
+  rules once the current engine differs.
 - IndexedDB may be unavailable in private browsing; screenshots and the candle
   cache then degrade gracefully.
 

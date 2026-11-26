@@ -991,7 +991,7 @@
     oncross?.(undefined)
   }}
 >
-  {#if chart && scripts.length}
+  {#if chart && scripts.length && capabilities.scripts}
     {#await import('./ScriptLayer.svelte') then layer}
       <layer.default {chart} hub={stream} rawData={() => feed?.rawBars() ?? []} instances={scripts} {instrument} timeframe={interval} {replay}
         revision={scriptRevision} now={clock} connected={online} ready={status.kind === 'ready' || status.kind === 'cached'}
@@ -1021,6 +1021,12 @@
           >Raw prices used for execution</small
         >{/if}
       {#if instrument.synthetic}<small title="Matched candle closes. Trading volume is unavailable.">Close-based</small>{/if}
+      {#if scripts.length && !capabilities.scripts}<small
+          class="chart-warning"
+          data-testid="scripts-unsupported"
+          title="Heartchart Script plots are timestamp-aligned. This representation uses observation order, so script output would be misplaced. The script remains saved and runs on a time-based chart."
+          >Scripts disabled on this chart type</small
+        >{/if}
       {#if analyticsFailure}<small>{analyticsFailure}</small>{/if}
       {#if needsTradeFlow}<small title="Historical trade-side data is unavailable. Complete live buckets appear after reconciliation.">{flowCovered ? 'Live trade-side buckets available' : 'Waiting for live trade-side coverage'}</small>{/if}
       {#if sourceFrame && sourceFrame !== interval}<small title="Missing source bars leave chart gaps">From {sourceFrame}</small>{/if}
@@ -1117,7 +1123,7 @@
       {appearance}
       {interval}
       {places}
-      replayThrough={replay?.through}
+      replayThrough={replay ? (last?.timestamp ?? replay.through) : undefined}
       trades={tape?.trades ?? []}
       tradeRevision={tapeRevision}
       instrumentZone={instrument.timezone ?? 'UTC'}

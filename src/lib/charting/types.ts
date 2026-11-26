@@ -178,6 +178,12 @@ export interface ChartCapabilities {
   profiles: boolean
   comparison: boolean
   replay: boolean
+  /**
+   * Heartchart Script may run on this representation. Scripts always read raw
+   * market candles, but their plots are timestamp-aligned, which is only
+   * meaningful when the x axis preserves source candle timestamps.
+   */
+  scripts: boolean
   /** Trading levels projected from raw prices remain accurate. */
   rawPriceOverlay: boolean
   /** Rendered by the custom canvas layer instead of KLineChart candles. */
@@ -331,6 +337,7 @@ export function emptyCapabilities(type: ChartType): ChartCapabilities {
     profiles: !transformed,
     comparison: !transformed,
     replay: type === 'heikinAshi' || !transformed,
+    scripts: !synthetic && !structural,
     rawPriceOverlay: !transformed,
     customRenderer: custom,
     transformed,
@@ -345,6 +352,7 @@ export function capabilityNote(capabilities: ChartCapabilities): string[] {
   else if (!capabilities.volumeStudies) notes.push('Volume studies are disabled; generated observations do not own source volume.')
   if (!capabilities.profiles) notes.push('Volume profiles require raw candles and are hidden.')
   if (!capabilities.comparison) notes.push('Comparison overlays require raw, time-aligned candles and are hidden.')
+  if (!capabilities.scripts) notes.push('Scripts are disabled on this representation: script output is timestamp-aligned and this x axis is observation order.')
   if (!capabilities.replay) notes.push('Replay is unavailable on this non-time representation.')
   if (!capabilities.rawPriceOverlay) notes.push('Simulated trade levels are hidden: transformed prices are not execution prices.')
   if (!capabilities.timeAxis) notes.push('X axis is observation order, not elapsed time.')

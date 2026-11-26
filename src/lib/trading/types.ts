@@ -231,6 +231,12 @@ export interface FundingEntry {
   rate: number
   /** Positive = charged to the position, negative = credited. */
   amount: number
+  /**
+   * Part of a debit the free balance could not cover. It is reported here and
+   * never charged to the wallet, so a funding event can never make the balance
+   * or free margin negative.
+   */
+  unpaid?: number
   /** Mark price used to value the position for the payment. */
   markPrice: number
   source: 'historical' | 'current'
@@ -406,7 +412,7 @@ export const dustEpsilon = 1e-9
  *   explicit insurance ledger, liquidation precedence, limit-price-bounded
  *   fills, execution/display price separation and validated timestamps.
  */
-export const simulationEngineVersion = 2
+export const simulationEngineVersion = 3
 
 /** Version of a persisted state, with pre-versioning states treated as legacy. */
 export function engineVersionOf(value: { engineVersion?: number } | undefined) {

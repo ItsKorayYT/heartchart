@@ -268,7 +268,8 @@ describe('liquidation precedes protective orders and respects isolated collatera
     const fills = exitFills(engine)
     expect(fills).toHaveLength(1)
     expect(fills[0].kind).toBe('liquidation')
-    expect(fills[0].price).toBe(90.5)
+    // Bankruptcy price 90.4523 rounded down to the 0.1 tick (never better).
+    expect(fills[0].price).toBe(90.4)
     expect(stop.order.status).toBe('cancelled')
   })
 
@@ -283,9 +284,9 @@ describe('liquidation precedes protective orders and respects isolated collatera
     expect(snapshot.balance).toBeGreaterThanOrEqual(0)
     expect(snapshot.available).toBeGreaterThanOrEqual(-dustEpsilon)
     expect(snapshot.equity).toBeGreaterThanOrEqual(0)
-    // Liquidation closes at the tick-rounded bankruptcy price (90.5), so the
-    // wallet pays 9.5 of its 10 reserved.
-    expect(snapshot.balance).toBeCloseTo(5.5, 6)
+    // Liquidation closes at the tick-rounded bankruptcy price (90.4, rounded
+    // against the trader), so the wallet pays 9.6 of its 10 reserved.
+    expect(snapshot.balance).toBeCloseTo(5.4, 6)
   })
 
   it('caps a discretionary close that gaps far beyond the liquidation price', () => {
@@ -328,8 +329,8 @@ describe('liquidation precedes protective orders and respects isolated collatera
     expect(remaining).toHaveLength(1)
     expect(remaining[0].instrument.key).toBe(eth.key)
     expect(remaining[0].initialMargin).toBeCloseTo(10, 6)
-    expect(engine.snapshot().balance).toBeCloseTo(30.5, 6)
-    expect(engine.snapshot().available).toBeCloseTo(20.5, 6)
+    expect(engine.snapshot().balance).toBeCloseTo(30.4, 6)
+    expect(engine.snapshot().available).toBeCloseTo(20.4, 6)
   })
 
   it('refuses an entry whose fee would leave a negative free balance', () => {
@@ -1087,7 +1088,7 @@ describe('accounting reference cases', () => {
     longAt(engine, 1, 10)
     engine.advance(instrument(), bar(T0 + HOUR, 95, 95, 85, 86))
     const fill = engine.state.fills.find((entry) => entry.kind === 'liquidation')!
-    expect(fill.price).toBe(90.5)
+    expect(fill.price).toBe(90.4)
     expect(engine.snapshot().balance).toBeGreaterThan(1_000 - 10.01)
   })
 

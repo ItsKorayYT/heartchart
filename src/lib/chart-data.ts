@@ -189,23 +189,45 @@ export class ChartFeed {
   private key() {
     return this.market + '/' + this.interval
   }
+  /**
+   * Representation settings for the current source series.
+   *
+   * Every candle revealed by a replay cursor is complete, so Heikin Ashi must
+   * keep the final revealed bar instead of treating it as a forming candle that
+   * could be dropped by "show provisional candle".
+   */
+  private transformSettings(): ChartingSettings {
+    if (!this.replay || this.charting.type !== 'heikinAshi') return this.charting
+    return { ...this.charting, heikinAshi: { ...this.charting.heikinAshi, provisional: true } }
+  }
+  /** Marks a replay result as confirmed: no revealed source bar is provisional. */
+  private settled(result: TransformResult): TransformResult {
+    if (!this.replay) return result
+    return {
+      ...result,
+      provisional: false,
+      bars: result.bars.map((bar) => (bar.provisional ? { ...bar, provisional: false } : bar)),
+    }
+  }
   /** Applies the active representation to a loader page. */
   private async displayRows(rows: Candle[], type: string, signal?: AbortSignal) {
     if (!this.transformedMode)
       return { bars: rows.map((b) => ({ ...b })), forward: true }
     if (type !== 'init') return { bars: [], forward: false }
     const source = this.transformSource()
+    const settings = this.transformSettings()
     let result: TransformResult
     try {
       result =
         source.length >= 500
-          ? await transformInWorker(source, this.charting, signal)
-          : transformCandles(source, this.charting)
+          ? await transformInWorker(source, settings, signal)
+          : transformCandles(source, settings)
     } catch {
       if (signal?.aborted) return { bars: [], forward: false }
-      result = transformCandles(source, this.charting)
+      result = transformCandles(source, settings)
     }
     if (signal?.aborted) return { bars: [], forward: false }
+    result = this.settled(result)
     this.result = result
     this.seriesListener?.(result)
     return { bars: result.bars.map((b) => ({ ...b })), forward: false }
@@ -250,7 +272,7 @@ export class ChartFeed {
    */
   private syncTransform() {
     if (!this.transformedMode) return
-    const next = transformCandles(this.transformSource(), this.charting)
+    const next = this.settled(transformCandles(this.transformSource(), this.transformSettings()))
     const previous = this.result
     this.result = next
     this.seriesListener?.(next)
