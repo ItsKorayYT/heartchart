@@ -1,0 +1,1282 @@
+/**
+ * Paper trading simulation engine.
+ *
+ * Pure, deterministic accounting for a single simulated account. The engine has
+ * no network access and no exchange-specific behaviour: it consumes normalised
+ * `PriceBar`s (completed candles) or single price points, which is why the same
+ * code can drive live paper trading, historical replay and backtesting.
+ *
+ * Invariants:
+ *  - `state.balance` is the wallet balance. Margin is *reserved* against it, not
+ *    moved out of it, so `available = balance - positionMargin - orderMargin`.
+ *  - Spot accounts keep cash in `balance` and holdings in `positions`; equity is
+ *    `balance + holdingsValue`.
+ *  - Perp accounts mark positions to market; equity is `balance + unrealizedPnl`.
+ *  - Every fee and funding payment is booked exactly once, in `applyFill`,
+ *    `liquidate` or `applyFunding`.
+ *
+ * See `docs/paper-trading.md` for the documented execution rules.
+ */
+import { durationMs, type Interval } from '../market'
+import type { MarketKey } from '../exchanges/types'
+import {
+  dustEpsilon,
+  emptyState,
+  settlesInto,
+  type AccountCurrency,
+  type AccountMode,
+  type AccountSnapshot,
+  type EngineState,
+  type FeeRole,
+  type Fill,
+  type FundingEntry,
+  type InstrumentSnapshot,
+  type Order,
+  type OrderRole,
+  type OrderSide,
+  type OrderType,
+  type PaperAccount,
+  type Position,
+  type PositionSide,
+  type PositionView,
+  type PriceBar,
+  type PricePoint,
+  type PriceSource,
+  type TimeInForce,
+  type TradingConfig,
+} from './types'
+
+// ---------------------------------------------------------------------------
+// Rounding helpers
+// ---------------------------------------------------------------------------
+
+/** Decimal places implied by a step size, capped at 12. */
+export function stepDecimals(step: number) {
+  if (!Number.isFinite(step) || step <= 0) return 0
+  const text = step.toFixed(12).replace(/0+$/, '')
+  const dot = text.indexOf('.')
+  return dot < 0 ? 0 : Math.min(12, text.length - dot - 1)
+}
+
+export function roundToStep(value: number, step: number) {
+  if (!Number.isFinite(value)) return Number.NaN
+  if (!Number.isFinite(step) || step <= 0) return value
+  const rounded = Math.round(value / step) * step
+  return Number(rounded.toFixed(stepDecimals(step)))
+}
+
+export function floorToStep(value: number, step: number) {
+  if (!Number.isFinite(value)) return Number.NaN
+  if (!Number.isFinite(step) || step <= 0) return value
+  const rounded = Math.floor(value / step) * step
+  return Number(rounded.toFixed(stepDecimals(step)))
+}
+
+export function roundQty(instrument: InstrumentSnapshot, qty: number) {
+  return floorToStep(qty, instrument.stepSize)
+}
+
+export function roundPrice(instrument: InstrumentSnapshot, value: number) {
+  return roundToStep(value, instrument.tickSize)
+}
+
+// ---------------------------------------------------------------------------
+// Margin, fee and liquidation formulas (documented in docs/paper-trading.md)
+// ---------------------------------------------------------------------------
+
+/** Isolated initial margin for `notional` at `leverage`. */
+export function initialMarginFor(notional: number, leverage: number) {
+  const l = Number.isFinite(leverage) && leverage >= 1 ? leverage : 1
+  return notional / l
+}
+
+/**
+ * Isolated liquidation price.
+ *
+ * Equity of an isolated position is `margin + qty * (mark - entry)` for longs,
+ * and the position is liquidated once equity falls to the maintenance
+ * requirement `qty * mark * mmr`:
+ *
+ *   long:  (qty*entry - margin) / (qty * (1 - mmr))
+ *   short: (qty*entry + margin) / (qty * (1 + mmr))
+ */
+export function liquidationPriceFor(
+  side: PositionSide,
+  qty: number,
+  entry: number,
+  margin: number,
+  maintenanceMarginRate: number,
+) {
+  if (!(qty > 0) || !(entry > 0)) return 0
+  const mmr = Math.max(0, Math.min(0.9, maintenanceMarginRate))
+  return side === 'long'
+    ? Math.max(0, (qty * entry - margin) / (qty * (1 - mmr)))
+    : (qty * entry + margin) / (qty * (1 + mmr))
+}
+
+/** Fee charged on a notional amount, in account currency. */
+export function feeFor(notional: number, bps: number) {
+  if (!Number.isFinite(notional) || !Number.isFinite(bps)) return 0
+  return (notional * bps) / 10000
+}
+
+/**
+ * Applies an adverse slippage assumption. Buys fill higher, sells fill lower.
+ * Only market-type fills may slip; limit fills are protected by their limit.
+ */
+export function applySlippage(
+  price: number,
+  bps: number,
+  side: OrderSide,
+  enabled = true,
+) {
+  if (!enabled || !Number.isFinite(bps) || bps === 0) return price
+  const factor = bps / 10000
+  return side === 'buy' ? price * (1 + factor) : price * (1 - factor)
+}
+
+/** Signed position direction: +1 for long, -1 for short. */
+export const sideSign = (side: PositionSide) => (side === 'long' ? 1 : -1)
+
+const orderSideSign = (side: OrderSide) => (side === 'buy' ? 1 : -1)
+
+/** Bars between funding timestamps for a timeframe. */
+export function fundingBarCount(interval: Interval, fundingIntervalHours = 8) {
+  const hours = fundingIntervalHours > 0 ? fundingIntervalHours : 8
+  return Math.max(1, Math.round((hours * 3600000) / durationMs(interval)))
+}
+
+// ---------------------------------------------------------------------------
+// Engine
+// ---------------------------------------------------------------------------
+
+export interface PlaceRequest {
+  instrument: InstrumentSnapshot
+  side: OrderSide
+  type: OrderType
+  role?: OrderRole
+  qty: number
+  limitPrice?: number
+  triggerPrice?: number
+  reduceOnly?: boolean
+  postOnly?: boolean
+  leverage?: number
+  timeInForce?: TimeInForce
+  parentPositionId?: string
+  /** Simulation time for the order; defaults to the engine clock. */
+  now?: number
+}
+
+export interface ModifyRequest {
+  limitPrice?: number
+  triggerPrice?: number
+  qty?: number
+  reduceOnly?: boolean
+}
+
+export interface FundingPoint {
+  time: number
+  rate: number
+  source?: FundingEntry['source']
+}
+
+/** Result of placing an order; rejected orders carry a human-readable reason. */
+export interface OrderResult {
+  order: Order
+  ok: boolean
+  error?: string
+}
+
+const inactive = (order: Order) =>
+  order.status === 'filled' || order.status === 'cancelled' || order.status === 'rejected'
+
+export class PaperEngine {
+  state: EngineState
+
+  constructor(state: EngineState) {
+    this.state = state
+  }
+
+  static create(
+    accountId: string,
+    mode: AccountMode,
+    currency: AccountCurrency,
+    startingBalance: number,
+    config?: TradingConfig,
+  ) {
+    return new PaperEngine(emptyState(accountId, mode, currency, startingBalance, config))
+  }
+
+  static fromAccount(account: PaperAccount) {
+    return new PaperEngine(account.state)
+  }
+
+  get mode() {
+    return this.state.mode
+  }
+
+  get currency() {
+    return this.state.currency
+  }
+
+  get configuration() {
+    return this.state.config
+  }
+
+  // -- ids -----------------------------------------------------------------
+
+  private nextId(prefix: string) {
+    this.state.sequence += 1
+    return `${prefix}-${String(this.state.sequence).padStart(5, '0')}`
+  }
+
+  private touch(time = this.state.clock) {
+    this.state.updatedAt = Math.max(this.state.updatedAt, time)
+  }
+
+  /**
+   * Simulation time for an action. Once the clock has been set by a replay or
+   * backtest, wall-clock time is never mixed in, which keeps results
+   * bit-for-bit reproducible.
+   */
+  private now(explicit?: number) {
+    return explicit ?? (this.state.clock > 0 ? this.state.clock : Date.now())
+  }
+
+  // -- prices --------------------------------------------------------------
+
+  observePrice(instrument: InstrumentSnapshot, point: PricePoint) {
+    if (!Number.isFinite(point.price) || point.price <= 0) return
+    const previous = this.state.lastPrices[instrument.key]
+    if (previous && previous.time > point.time) return
+    this.state.lastPrices[instrument.key] = { ...point }
+  }
+
+  observeMark(instrument: InstrumentSnapshot, point: PricePoint) {
+    if (!Number.isFinite(point.price) || point.price <= 0) return
+    const previous = this.state.markPrices[instrument.key]
+    if (previous && previous.time > point.time) return
+    this.state.markPrices[instrument.key] = { ...point }
+  }
+
+  /** Best available trade price for `market`. */
+  priceFor(market: MarketKey): PricePoint | undefined {
+    const last = this.state.lastPrices[market]
+    const mark = this.state.markPrices[market]
+    return this.state.config.priceSource === 'last' ? last ?? mark : mark ?? last
+  }
+
+  /** Mark price used for margin, liquidation and unrealised PnL. */
+  markFor(market: MarketKey): PricePoint | undefined {
+    return this.state.markPrices[market] ?? this.state.lastPrices[market]
+  }
+
+  private settleable(instrument: InstrumentSnapshot) {
+    return settlesInto(instrument.quote, this.state.currency)
+  }
+
+  // -- positions -----------------------------------------------------------
+
+  positionFor(market: MarketKey) {
+    return this.state.positions.find((p) => p.instrument.key === market)
+  }
+
+  openOrders() {
+    return this.state.orders.filter((order) => !inactive(order))
+  }
+
+  positionMargin() {
+    return this.state.positions.reduce(
+      (total, p) => total + (this.state.mode === 'perp' ? p.initialMargin : 0),
+      0,
+    )
+  }
+
+  orderMargin() {
+    return this.openOrders().reduce((total, order) => total + this.reservedFor(order), 0)
+  }
+
+  /** Wallet balance minus margin reserved by positions and resting orders. */
+  availableBalance() {
+    return this.state.balance - this.positionMargin() - this.orderMargin()
+  }
+
+  /** Base quantity already committed to resting sell orders for a market. */
+  reservedBase(market: MarketKey) {
+    return this.openOrders()
+      .filter((order) => order.instrument.key === market && order.side === 'sell')
+      .reduce((total, order) => total + (order.qty - order.filledQty), 0)
+  }
+
+  /** Margin or cash a resting order holds, in account currency. */
+  reservedFor(order: Order) {
+    if (inactive(order)) return 0
+    if (order.reduceOnly) return 0
+    if (this.state.mode === 'spot' && order.side === 'sell') return 0
+    const reference =
+      order.type === 'limit'
+        ? order.limitPrice
+        : order.type === 'stop-limit'
+          ? order.limitPrice ?? order.triggerPrice
+          : order.triggerPrice
+    const price = reference ?? this.priceFor(order.instrument.key)?.price
+    if (price === undefined || !(price > 0)) return 0
+    const notional = (order.qty - order.filledQty) * price
+    if (this.state.mode === 'spot') return notional + feeFor(notional, this.state.config.takerFeeBps)
+    return initialMarginFor(notional, order.leverage)
+  }
+
+  /** Free balance with this order's own reservation excluded. */
+  private availableExcluding(order: Order) {
+    const tracked = this.state.orders.some((o) => o.id === order.id && !inactive(o))
+    const own = tracked ? this.reservedFor(order) : 0
+    return this.state.balance - this.positionMargin() - (this.orderMargin() - own)
+  }
+
+  // -- placing orders ------------------------------------------------------
+
+  place(request: PlaceRequest): OrderResult {
+    const instrument = request.instrument
+    const time = this.now(request.now)
+    if (this.state.mode === 'spot' && instrument.type !== 'spot') {
+      return this.fail(
+        request,
+        `This is a spot paper account. Switch to a perpetual account to trade ${instrument.type} markets.`,
+        time,
+      )
+    }
+    if (this.state.mode === 'perp' && instrument.type === 'spot') {
+      return this.fail(
+        request,
+        'This is a perpetual paper account. Switch to a spot account to trade spot markets.',
+        time,
+      )
+    }
+    if (!this.settleable(instrument)) {
+      return this.fail(
+        request,
+        `Cannot simulate settlement of ${instrument.quote} into ${this.state.currency} without an invented exchange rate.`,
+        time,
+      )
+    }
+    const qty = roundQty(instrument, request.qty)
+    if (!Number.isFinite(qty) || qty <= 0) {
+      return this.fail(request, 'Quantity must be greater than zero.', time)
+    }
+    const leverage = this.normaliseLeverage(request.leverage ?? this.state.config.defaultLeverage, instrument)
+    if (leverage === undefined) {
+      return this.fail(request, 'Leverage must be between 1 and the instrument maximum.', time)
+    }
+    const type = request.type
+    const limitPrice =
+      request.limitPrice === undefined ? undefined : roundPrice(instrument, request.limitPrice)
+    const triggerPrice =
+      request.triggerPrice === undefined ? undefined : roundPrice(instrument, request.triggerPrice)
+    if ((type === 'limit' || type === 'stop-limit') && !(limitPrice! > 0)) {
+      return this.fail(request, 'A limit price is required for limit orders.', time)
+    }
+    if ((type === 'stop-market' || type === 'stop-limit') && !(triggerPrice! > 0)) {
+      return this.fail(request, 'A trigger price is required for stop orders.', time)
+    }
+    const reference = this.priceFor(instrument.key)
+    if (!reference) {
+      return this.fail(request, `No simulated price is available for ${instrument.display} yet.`, time)
+    }
+    const role: OrderRole = request.role ?? 'entry'
+    const position = this.positionFor(instrument.key)
+    if (!request.reduceOnly && this.state.mode === 'spot' && request.side === 'sell') {
+      const held = position?.qty ?? 0
+      if (held <= 0) return this.fail(request, 'Spot accounts cannot open short positions.', time)
+      const reserved = this.reservedBase(instrument.key)
+      if (qty > held - reserved + dustEpsilon) {
+        return this.fail(
+          request,
+          `Only ${this.trim(held - reserved)} ${instrument.base} is available to sell.`,
+          time,
+        )
+      }
+    }
+    if (type === 'stop-market' || type === 'stop-limit') {
+      // An entry stop sits on the adverse side of the market (a buy-stop above
+      // the last price); a take-profit sits on the favourable side. A trigger on
+      // the wrong side would fire instantly, so reject it instead.
+      const wrongSide =
+        role === 'take-profit'
+          ? request.side === 'buy'
+            ? triggerPrice! >= reference.price
+            : triggerPrice! <= reference.price
+          : request.side === 'buy'
+            ? triggerPrice! <= reference.price
+            : triggerPrice! >= reference.price
+      if (wrongSide) {
+        const label =
+          role === 'take-profit' ? 'Take-profit' : role === 'stop-loss' ? 'Stop-loss' : 'Stop'
+        const relation =
+          role === 'take-profit'
+            ? request.side === 'buy'
+              ? 'below'
+              : 'above'
+            : request.side === 'buy'
+              ? 'above'
+              : 'below'
+        return this.fail(
+          request,
+          `${label} trigger must be ${relation} the last price (${this.trim(reference.price)}).`,
+          time,
+        )
+      }
+    }
+
+    const order: Order = {
+      id: this.nextId('ord'),
+      accountId: this.state.accountId,
+      instrument,
+      side: request.side,
+      type,
+      role,
+      qty,
+      limitPrice: type === 'stop-market' ? undefined : limitPrice,
+      triggerPrice: type === 'market' || type === 'limit' ? undefined : triggerPrice,
+      reduceOnly: request.reduceOnly === true,
+      postOnly: request.postOnly === true,
+      leverage,
+      timeInForce: request.timeInForce ?? 'GTC',
+      status: 'open',
+      filledQty: 0,
+      avgFillPrice: 0,
+      fees: 0,
+      realizedPnl: 0,
+      parentPositionId: request.parentPositionId,
+      createdAt: time,
+      updatedAt: time,
+    }
+    this.state.instruments[instrument.key] = instrument
+
+    if (type === 'market') {
+      return this.execute(order, reference.price, reference.price, 'taker', time, reference.source)
+    }
+    if (type === 'limit') {
+      const marketable =
+        request.side === 'buy' ? limitPrice! >= reference.price : limitPrice! <= reference.price
+      if (marketable) {
+        if (order.postOnly) {
+          order.status = 'cancelled'
+          order.reason = 'Post-only order would take liquidity and was cancelled.'
+          order.closedAt = time
+          this.state.orders.push(order)
+          this.touch(time)
+          return { order, ok: false, error: order.reason }
+        }
+        const price = request.side === 'buy'
+          ? Math.min(limitPrice!, reference.price)
+          : Math.max(limitPrice!, reference.price)
+        return this.execute(order, price, price, 'taker', time, reference.source)
+      }
+    }
+
+    const rejection = this.validateReservation(order, reference.price)
+    if (rejection) {
+      order.status = 'rejected'
+      order.reason = rejection
+      order.closedAt = time
+      this.state.orders.push(order)
+      this.touch(time)
+      return { order, ok: false, error: rejection }
+    }
+    if (order.timeInForce === 'IOC') {
+      order.status = 'cancelled'
+      order.reason = 'Immediate-or-cancel order did not fill immediately.'
+      order.closedAt = time
+      this.state.orders.push(order)
+      this.touch(time)
+      return { order, ok: false, error: order.reason }
+    }
+    this.state.orders.push(order)
+    this.touch(time)
+    return { order, ok: true }
+  }
+
+  private fail(request: PlaceRequest, reason: string, time: number): OrderResult {
+    const order: Order = {
+      id: this.nextId('ord'),
+      accountId: this.state.accountId,
+      instrument: request.instrument,
+      side: request.side,
+      type: request.type,
+      role: request.role ?? 'entry',
+      qty: request.qty,
+      limitPrice: request.limitPrice,
+      triggerPrice: request.triggerPrice,
+      reduceOnly: request.reduceOnly === true,
+      leverage: request.leverage ?? this.state.config.defaultLeverage,
+      timeInForce: request.timeInForce ?? 'GTC',
+      status: 'rejected',
+      reason,
+      filledQty: 0,
+      avgFillPrice: 0,
+      fees: 0,
+      realizedPnl: 0,
+      parentPositionId: request.parentPositionId,
+      createdAt: time,
+      updatedAt: time,
+      closedAt: time,
+    }
+    this.state.orders.push(order)
+    this.touch(time)
+    return { order, ok: false, error: reason }
+  }
+
+  private normaliseLeverage(value: number, instrument: InstrumentSnapshot) {
+    if (this.state.mode === 'spot') return 1
+    const max = instrument.maxLeverage && instrument.maxLeverage > 0 ? instrument.maxLeverage : 100
+    if (!Number.isFinite(value) || value < 1) return undefined
+    return Math.min(max, Math.max(1, value))
+  }
+
+  private trim(value: number) {
+    return Number.isFinite(value) ? Number(value.toFixed(8)).toString() : '0'
+  }
+
+  private validateReservation(order: Order, price: number) {
+    const notional = order.qty * price
+    if (this.state.mode === 'spot') {
+      if (order.side === 'buy') {
+        const cost = notional + feeFor(notional, this.state.config.takerFeeBps)
+        if (cost > this.availableBalance() + dustEpsilon)
+          return 'Insufficient available balance for this order.'
+      }
+      return undefined
+    }
+    if (order.reduceOnly) return undefined
+    const margin = initialMarginFor(notional, order.leverage)
+    if (margin > this.availableBalance() + dustEpsilon)
+      return 'Insufficient available margin for this order.'
+    return undefined
+  }
+
+  // -- cancel / modify -----------------------------------------------------
+
+  cancel(orderId: string, reason = 'Cancelled by user.', time = this.now()): Order | undefined {
+    const order = this.state.orders.find((o) => o.id === orderId)
+    if (!order || inactive(order)) return undefined
+    order.status = 'cancelled'
+    order.reason = reason
+    order.closedAt = time
+    order.updatedAt = time
+    this.touch(time)
+    return order
+  }
+
+  cancelAll(marketKey?: MarketKey, reason = 'Cancelled by user.', time = this.now()) {
+    const cancelled: Order[] = []
+    for (const order of [...this.openOrders()])
+      if (!marketKey || order.instrument.key === marketKey) {
+        const done = this.cancel(order.id, reason, time)
+        if (done) cancelled.push(done)
+      }
+    return cancelled
+  }
+
+  modify(orderId: string, patch: ModifyRequest, time = this.now()): OrderResult | undefined {
+    const order = this.state.orders.find((o) => o.id === orderId)
+    if (!order) return undefined
+    if (inactive(order)) return { order, ok: false, error: 'Order is no longer active.' }
+    const instrument = order.instrument
+    const next: Order = { ...order }
+    if (patch.qty !== undefined) {
+      const qty = roundQty(instrument, patch.qty)
+      if (!(qty > 0)) return { order, ok: false, error: 'Quantity must be greater than zero.' }
+      if (qty < order.filledQty) return { order, ok: false, error: 'Quantity is below the filled quantity.' }
+      next.qty = qty
+    }
+    if (patch.limitPrice !== undefined) {
+      if (order.type !== 'limit' && order.type !== 'stop-limit')
+        return { order, ok: false, error: 'This order type has no limit price.' }
+      const price = roundPrice(instrument, patch.limitPrice)
+      if (!(price > 0)) return { order, ok: false, error: 'Limit price must be greater than zero.' }
+      next.limitPrice = price
+    }
+    if (patch.triggerPrice !== undefined) {
+      if (order.type !== 'stop-market' && order.type !== 'stop-limit')
+        return { order, ok: false, error: 'This order type has no trigger price.' }
+      const price = roundPrice(instrument, patch.triggerPrice)
+      if (!(price > 0)) return { order, ok: false, error: 'Trigger price must be greater than zero.' }
+      next.triggerPrice = price
+      next.triggeredAt = undefined
+    }
+    if (patch.reduceOnly !== undefined) next.reduceOnly = patch.reduceOnly
+    next.updatedAt = time
+    const needed = this.reservedFor(next)
+    if (needed > this.availableExcluding(order) + dustEpsilon)
+      return { order, ok: false, error: 'Not enough available balance for the modified order.' }
+    const index = this.state.orders.findIndex((o) => o.id === order.id)
+    this.state.orders[index] = next
+    this.touch(time)
+    return { order: next, ok: true }
+  }
+
+  // -- execution -----------------------------------------------------------
+
+  private execute(
+    order: Order,
+    referencePrice: number,
+    fillPrice: number,
+    feeRole: FeeRole,
+    time: number,
+    priceSource: PriceSource,
+  ): OrderResult {
+    if (inactive(order)) return { order, ok: false, error: 'Order is not active.' }
+    const instrument = order.instrument
+    let qty = roundQty(instrument, order.qty - order.filledQty)
+    if (!(qty > 0)) {
+      order.status = 'cancelled'
+      order.reason = 'Nothing left to fill.'
+      order.closedAt = time
+      return { order, ok: false, error: order.reason }
+    }
+    const position = this.positionFor(instrument.key)
+    const opposing = position && sideSign(position.side) === -orderSideSign(order.side)
+    if (order.reduceOnly) {
+      if (!opposing || !(position!.qty > 0)) {
+        order.status = 'cancelled'
+        order.reason = 'Reduce-only order had no position to reduce.'
+        order.closedAt = time
+        this.state.orders.push(order)
+        this.touch(time)
+        return { order, ok: false, error: order.reason }
+      }
+      qty = Math.min(qty, position!.qty)
+    }
+    if (this.state.mode === 'spot' && order.side === 'sell') {
+      const held = position?.qty ?? 0
+      if (!(held > 0)) {
+        order.status = 'cancelled'
+        order.reason = 'Spot accounts cannot open short positions.'
+        order.closedAt = time
+        this.state.orders.push(order)
+        this.touch(time)
+        return { order, ok: false, error: order.reason }
+      }
+      qty = Math.min(qty, held)
+    }
+
+    const closing = !!opposing
+    const slipped =
+      !closing && feeRole === 'taker'
+        ? applySlippage(fillPrice, this.state.config.slippageBps, order.side, this.state.config.slippageEnabled)
+        : fillPrice
+    const finalPrice = roundPrice(instrument, slipped)
+    if (!(finalPrice > 0)) {
+      order.status = 'rejected'
+      order.reason = 'Slippage assumption produced an invalid price.'
+      order.closedAt = time
+      this.state.orders.push(order)
+      this.touch(time)
+      return { order, ok: false, error: order.reason }
+    }
+    const notional = qty * finalPrice
+    const feeBps = feeRole === 'maker' ? this.state.config.makerFeeBps : this.state.config.takerFeeBps
+    const fee = feeFor(notional, feeBps)
+
+    // Keep the accounting honest: a fill may never overdraw the free balance.
+    // `availableExcluding` already adds this order's own reservation back.
+    if (!closing) {
+      const available = this.availableExcluding(order)
+      if (this.state.mode === 'spot') {
+        if (order.side === 'buy' && notional + fee > available + dustEpsilon)
+          return this.rejectFill(order, 'Insufficient available balance for this fill.', time)
+      } else if (initialMarginFor(notional, order.leverage) + fee > available + dustEpsilon) {
+        return this.rejectFill(order, 'Insufficient available margin for this fill.', time)
+      }
+    }
+
+    const fill: Fill = {
+      id: this.nextId('fill'),
+      accountId: this.state.accountId,
+      orderId: order.id,
+      marketKey: instrument.key,
+      time,
+      side: order.side,
+      price: finalPrice,
+      qty,
+      notional,
+      fee,
+      feeRole,
+      slippageBps: referencePrice > 0 ? Math.abs((finalPrice / referencePrice - 1) * 10000) : 0,
+      referencePrice,
+      priceSource,
+      realizedPnl: 0,
+      kind: 'entry',
+    }
+    fill.realizedPnl = this.applyFill(fill, order)
+    this.state.fills.push(fill)
+
+    order.filledQty = roundQty(instrument, order.filledQty + qty)
+    order.avgFillPrice = order.filledQty > 0
+      ? (order.avgFillPrice * (order.filledQty - fill.qty) + finalPrice * fill.qty) / order.filledQty
+      : finalPrice
+    order.fees += fee
+    order.realizedPnl += fill.realizedPnl
+    order.updatedAt = time
+    if (order.filledQty >= order.qty - dustEpsilon) {
+      order.status = 'filled'
+      order.closedAt = time
+    } else if (order.timeInForce === 'IOC') {
+      order.status = 'cancelled'
+      order.reason = 'Immediate-or-cancel remainder cancelled.'
+      order.closedAt = time
+    }
+    if (!this.state.orders.includes(order)) this.state.orders.push(order)
+    this.touch(time)
+    return { order, ok: order.status !== 'rejected' }
+  }
+
+  private rejectFill(order: Order, reason: string, time: number): OrderResult {
+    order.status = 'rejected'
+    order.reason = reason
+    order.closedAt = time
+    if (!this.state.orders.includes(order)) this.state.orders.push(order)
+    this.touch(time)
+    return { order, ok: false, error: reason }
+  }
+
+  /**
+   * Applies one fill to the position book and the wallet.
+   *
+   * The only place cash moves. Returns realised PnL booked by this fill.
+   */
+  private applyFill(fill: Fill, order: Order): number {
+    const instrument = order.instrument
+    const existing = this.positionFor(fill.marketKey)
+    const existingSign = existing ? sideSign(existing.side) : 0
+    const fillSign = orderSideSign(fill.side)
+    let remaining = fill.qty
+    let realized = 0
+    let closedQty = 0
+    let releasedMargin = 0
+
+    if (existing && existingSign !== fillSign) {
+      const closingQty = Math.min(remaining, existing.qty)
+      const result = this.reducePosition(existing, closingQty, fill.price, fill.time, fill.kind)
+      realized = result.gross
+      closedQty = closingQty
+      releasedMargin = result.releasedMargin
+      remaining = roundQty(instrument, remaining - closingQty)
+      fill.kind = closedQty > 0 && remaining > dustEpsilon ? 'reverse' : 'reduce'
+      if (existing.qty <= dustEpsilon) this.removePosition(existing.id)
+    }
+
+    // Cash movements: spot trades move notional; perpetual trades only move fees
+    // and realised PnL (margin is reserved against the wallet, never removed).
+    if (this.state.mode === 'spot') {
+      if (fill.side === 'buy') this.state.balance -= fill.notional
+      else this.state.balance += fill.notional
+    } else if (realized !== 0) {
+      const capped =
+        fill.kind === 'liquidation' && realized < -releasedMargin ? -releasedMargin : realized
+      const net = capped - (fill.kind === 'liquidation' ? fill.fee : 0)
+      this.state.balance += net
+      if (this.state.mode === 'perp' && fill.kind === 'liquidation') {
+        this.state.realizedPnl += net
+        this.state.feesPaid += fill.fee
+        return net
+      }
+      realized = capped
+    }
+    this.state.balance -= fill.fee
+    this.state.feesPaid += fill.fee
+    this.state.realizedPnl += realized
+
+    if (remaining > dustEpsilon) {
+      const current = this.positionFor(fill.marketKey)
+      if (current) this.increasePosition(current, remaining, fill.price, fill.time, order)
+      else this.openPosition(instrument, fillSign > 0 ? 'long' : 'short', remaining, fill.price, fill.time, order)
+    }
+    return realized
+  }
+
+  private openPosition(
+    instrument: InstrumentSnapshot,
+    side: PositionSide,
+    qty: number,
+    price: number,
+    time: number,
+    order: Order,
+  ) {
+    const margin = this.state.mode === 'perp' ? initialMarginFor(qty * price, order.leverage) : 0
+    const position: Position = {
+      id: this.nextId('pos'),
+      accountId: this.state.accountId,
+      instrument,
+      side,
+      qty,
+      entryPrice: price,
+      leverage: this.state.mode === 'perp' ? order.leverage : 1,
+      marginMode: 'isolated',
+      initialMargin: margin,
+      maintenanceMargin: 0,
+      liquidationPrice: 0,
+      realizedPnl: 0,
+      fees: 0,
+      funding: 0,
+      openedAt: time,
+      updatedAt: time,
+    }
+    this.refreshPosition(position, price)
+    this.state.positions.push(position)
+    if (!order.parentPositionId && order.role === 'entry') order.parentPositionId = position.id
+    return position
+  }
+
+  private increasePosition(position: Position, qty: number, price: number, time: number, order: Order) {
+    const addedMargin = this.state.mode === 'perp' ? initialMarginFor(qty * price, order.leverage) : 0
+    const total = position.qty + qty
+    position.entryPrice = (position.entryPrice * position.qty + price * qty) / total
+    position.qty = roundQty(position.instrument, total)
+    position.initialMargin += addedMargin
+    position.updatedAt = time
+    this.refreshPosition(position, price)
+  }
+
+  /** Reduces a position; returns gross PnL and the margin released. */
+  private reducePosition(
+    position: Position,
+    qty: number,
+    price: number,
+    time: number,
+    kind: Fill['kind'],
+  ) {
+    const sign = sideSign(position.side)
+    const gross = (price - position.entryPrice) * qty * sign
+    const closedFraction = Math.min(1, qty / position.qty)
+    const releasedMargin = position.initialMargin * closedFraction
+    position.realizedPnl += gross
+    position.qty = roundQty(position.instrument, position.qty - qty)
+    position.initialMargin = Math.max(0, position.initialMargin - releasedMargin)
+    position.updatedAt = time
+    if (kind !== 'liquidation') this.refreshPosition(position, price)
+    return { gross, releasedMargin }
+  }
+
+  private removePosition(id: string) {
+    const had = this.state.positions.some((p) => p.id === id)
+    this.state.positions = this.state.positions.filter((p) => p.id !== id)
+    if (!had) return
+    for (const order of [...this.openOrders()])
+      if (order.parentPositionId === id && order.role !== 'entry')
+        this.cancel(order.id, 'Position closed.', this.state.clock)
+  }
+
+  private refreshPosition(position: Position, reference: number) {
+    if (this.state.mode !== 'perp') {
+      position.maintenanceMargin = 0
+      position.liquidationPrice = 0
+      return
+    }
+    const price = this.markFor(position.instrument.key)?.price ?? reference
+    position.maintenanceMargin = position.qty * price * this.state.config.maintenanceMarginRate
+    position.liquidationPrice = liquidationPriceFor(
+      position.side,
+      position.qty,
+      position.entryPrice,
+      position.initialMargin,
+      this.state.config.maintenanceMarginRate,
+    )
+  }
+
+  // -- simulation clock ----------------------------------------------------
+
+  /**
+   * Advances the simulation by one completed candle.
+   *
+   * Every price available for execution comes from the supplied bar, so a replay
+   * can never see the future. Processing order:
+   *
+   *   1. entry stop / stop-limit triggers    4. attached take-profit orders
+   *   2. resting entry limit orders          5. liquidation check
+   *   3. attached stop-loss orders           6. equity sample
+   */
+  advance(instrument: InstrumentSnapshot, bar: PriceBar) {
+    if (!Number.isFinite(bar.timestamp) || bar.timestamp < this.state.clock) return false
+    if (![bar.open, bar.high, bar.low, bar.close].every((v) => Number.isFinite(v) && v > 0)) return false
+    const high = Math.max(bar.high, bar.open, bar.close)
+    const low = Math.min(bar.low, bar.open, bar.close)
+    const time = bar.timestamp
+    this.state.clock = Math.max(this.state.clock, time)
+    this.state.instruments[instrument.key] = instrument
+    this.observePrice(instrument, { time, price: bar.close, source: 'last' })
+    if (bar.mark) this.observeMark(instrument, { time, price: bar.mark.close, source: 'mark' })
+    this.runPhases(instrument, bar, high, low, time)
+    this.sampleEquity(time)
+    this.touch(time)
+    return true
+  }
+
+  /** Applies a single trade/price observation (live paper trading). */
+  tick(instrument: InstrumentSnapshot, point: PricePoint) {
+    if (!Number.isFinite(point.price) || point.price <= 0) return false
+    if (point.time < this.state.clock) return false
+    this.state.instruments[instrument.key] = instrument
+    this.observePrice(instrument, point)
+    if (point.source === 'mark' || point.source === 'mid') this.observeMark(instrument, point)
+    this.state.clock = Math.max(this.state.clock, point.time)
+    const bar: PriceBar = {
+      timestamp: point.time,
+      open: point.price,
+      high: point.price,
+      low: point.price,
+      close: point.price,
+    }
+    this.runPhases(instrument, bar, point.price, point.price, point.time)
+    this.touch(point.time)
+    return true
+  }
+
+  private runPhases(
+    instrument: InstrumentSnapshot,
+    bar: PriceBar,
+    high: number,
+    low: number,
+    time: number,
+  ) {
+    const orders = this.openOrders().filter((order) => order.instrument.key === instrument.key)
+    for (const order of orders)
+      if (order.role === 'entry' && (order.type === 'stop-market' || order.type === 'stop-limit'))
+        this.advanceConditional(order, bar, high, low, time)
+    for (const order of orders) if (order.role === 'entry' && order.type === 'limit')
+      this.advanceLimit(order, bar, high, low, time)
+    for (const order of orders) if (order.role === 'stop-loss')
+      this.advanceProtective(order, bar, high, low, time)
+    for (const order of orders) if (order.role === 'take-profit')
+      this.advanceProtective(order, bar, high, low, time)
+    this.liquidate(instrument, bar, high, low, time)
+  }
+
+  private advanceConditional(order: Order, bar: PriceBar, high: number, low: number, time: number) {
+    if (inactive(order)) return
+    if (order.triggeredAt !== undefined) {
+      // A triggered stop-limit may only fill from the next simulation step on.
+      if (order.type === 'stop-limit') this.advanceLimit(order, bar, high, low, time)
+      return
+    }
+    const trigger = order.triggerPrice!
+    if (!(trigger > 0)) return
+    const triggered = order.side === 'buy' ? high >= trigger : low <= trigger
+    if (!triggered) return
+    order.triggeredAt = time
+    order.updatedAt = time
+    if (order.type === 'stop-market') {
+      const reference = order.side === 'buy' ? Math.max(trigger, bar.open) : Math.min(trigger, bar.open)
+      this.execute(order, reference, reference, 'taker', time, 'last')
+    }
+  }
+
+  private advanceLimit(order: Order, bar: PriceBar, high: number, low: number, time: number) {
+    if (inactive(order)) return
+    const limit = order.limitPrice!
+    if (!(limit > 0)) return
+    let reference: number | undefined
+    if (order.side === 'buy') {
+      if (low <= limit) reference = Math.min(limit, bar.open)
+    } else if (high >= limit) {
+      reference = Math.max(limit, bar.open)
+    }
+    if (reference === undefined) return
+    const price = roundPrice(order.instrument, reference)
+    this.execute(order, price, price, 'maker', time, 'last')
+  }
+
+  private advanceProtective(order: Order, bar: PriceBar, high: number, low: number, time: number) {
+    if (inactive(order)) return
+    if (order.type === 'limit') {
+      this.advanceLimit(order, bar, high, low, time)
+      return
+    }
+    if (order.type === 'stop-limit') {
+      this.advanceConditional(order, bar, high, low, time)
+      return
+    }
+    const trigger = order.triggerPrice
+    if (!trigger || !(trigger > 0)) return
+    const triggered = order.side === 'buy' ? high >= trigger : low <= trigger
+    if (!triggered) return
+    // A take-profit is protected like a limit: a favourable gap pays no worse.
+    // A stop-loss behaves like a stop-market and takes the gapped price.
+    const reference =
+      order.role === 'take-profit'
+        ? order.side === 'buy'
+          ? Math.min(trigger, bar.open)
+          : Math.max(trigger, bar.open)
+        : order.side === 'buy'
+          ? Math.max(trigger, bar.open)
+          : Math.min(trigger, bar.open)
+    this.execute(order, reference, reference, 'taker', time, 'last')
+  }
+
+  private liquidate(instrument: InstrumentSnapshot, bar: PriceBar, high: number, low: number, time: number) {
+    if (this.state.mode !== 'perp') return
+    for (const position of [...this.state.positions]) {
+      if (position.instrument.key !== instrument.key) continue
+      if (!(position.liquidationPrice > 0)) continue
+      const markHigh = bar.mark ? Math.max(high, bar.mark.high) : high
+      const markLow = bar.mark ? Math.min(low, bar.mark.low) : low
+      const breached =
+        position.side === 'long'
+          ? markLow <= position.liquidationPrice
+          : markHigh >= position.liquidationPrice
+      if (!breached) continue
+      const qty = position.qty
+      const price = roundPrice(position.instrument, position.liquidationPrice)
+      const fee = feeFor(qty * price, this.state.config.takerFeeBps)
+      const fill: Fill = {
+        id: this.nextId('fill'),
+        accountId: this.state.accountId,
+        orderId: 'liquidation',
+        positionId: position.id,
+        marketKey: position.instrument.key,
+        time,
+        side: position.side === 'long' ? 'sell' : 'buy',
+        price,
+        qty,
+        notional: qty * price,
+        fee,
+        feeRole: 'taker',
+        slippageBps: 0,
+        referencePrice: price,
+        priceSource: 'mark',
+        realizedPnl: 0,
+        kind: 'liquidation',
+      }
+      const result = this.reducePosition(position, qty, price, time, 'liquidation')
+      const net = Math.max(result.gross - fee, -result.releasedMargin)
+      fill.realizedPnl = net
+      fill.kind = 'liquidation'
+      this.state.fills.push(fill)
+      this.state.balance += net
+      this.state.realizedPnl += net
+      this.state.feesPaid += fee
+      this.state.fundingPaid += 0
+      this.removePosition(position.id)
+    }
+  }
+
+  private sampleEquity(time: number) {
+    const equity = this.equityAt()
+    const points = this.state.equity
+    const last = points.at(-1)
+    if (last && last.time === time) {
+      last.equity = equity
+      last.balance = this.state.balance
+      return
+    }
+    points.push({ time, equity, balance: this.state.balance })
+    if (points.length > 4000) {
+      const kept = points.filter((_, index) => index % 2 === 0)
+      if (kept.at(-1) !== points.at(-1)) kept.push(points.at(-1)!)
+      this.state.equity = kept
+    }
+  }
+
+  // -- funding -------------------------------------------------------------
+
+  /**
+   * Books a funding payment for every open perpetual position.
+   *
+   * Only called when the caller has a verified funding-rate point, so the engine
+   * never invents funding. Returns the entries it created.
+   */
+  applyFunding(point: FundingPoint) {
+    if (this.state.mode !== 'perp') return []
+    if (!Number.isFinite(point.rate) || !Number.isFinite(point.time)) return []
+    const created: FundingEntry[] = []
+    for (const position of this.state.positions) {
+      const mark = this.markFor(position.instrument.key)
+      if (!mark) continue
+      const previous = this.state.funding.filter((f) => f.positionId === position.id).at(-1)
+      if (previous && previous.time >= point.time) continue
+      const amount = position.qty * mark.price * point.rate * (position.side === 'long' ? 1 : -1)
+      const entry: FundingEntry = {
+        id: this.nextId('fund'),
+        accountId: this.state.accountId,
+        positionId: position.id,
+        marketKey: position.instrument.key,
+        time: point.time,
+        rate: point.rate,
+        amount,
+        markPrice: mark.price,
+        source: point.source ?? 'historical',
+      }
+      this.state.funding.push(entry)
+      this.state.fundingPaid += amount
+      this.state.paidFundingEntries += 1
+      this.state.balance -= amount
+      position.funding += amount
+      position.updatedAt = point.time
+      created.push(entry)
+    }
+    if (created.length) this.touch(point.time)
+    return created
+  }
+
+  // -- position controls ---------------------------------------------------
+
+  /** Closes (part of) a position with a market order at the last trade price. */
+  closePosition(positionId: string, fraction = 1, time = this.now()): OrderResult | undefined {
+    const position = this.state.positions.find((p) => p.id === positionId)
+    if (!position) return undefined
+    const qty = roundQty(
+      position.instrument,
+      Math.abs(position.qty * Math.min(1, Math.max(0, fraction))),
+    )
+    if (!(qty > 0)) return undefined
+    return this.place({
+      instrument: position.instrument,
+      side: position.side === 'long' ? 'sell' : 'buy',
+      type: 'market',
+      qty,
+      reduceOnly: true,
+      leverage: position.leverage,
+      parentPositionId: position.id,
+      now: time,
+    })
+  }
+
+  /** Reverses a position: closes it and opens the same size the other way. */
+  reversePosition(positionId: string, time = this.now()): OrderResult | undefined {
+    const position = this.state.positions.find((p) => p.id === positionId)
+    if (!position) return undefined
+    const qty = position.qty
+    const side: OrderSide = position.side === 'long' ? 'sell' : 'buy'
+    const closing = this.place({
+      instrument: position.instrument,
+      side,
+      type: 'market',
+      qty,
+      reduceOnly: true,
+      leverage: position.leverage,
+      parentPositionId: position.id,
+      now: time,
+    })
+    if (!closing?.ok) return closing
+    // Re-open the same direction as the closing order, this time without
+    // reduce-only, so the position flips instead of closing twice.
+    return this.place({
+      instrument: position.instrument,
+      side,
+      type: 'market',
+      qty,
+      leverage: position.leverage,
+      now: time,
+    })
+  }
+
+  // -- views ---------------------------------------------------------------
+
+  positionViews(): PositionView[] {
+    return this.state.positions.map((position) => {
+      const mark = this.markFor(position.instrument.key)
+      const price = mark?.price ?? position.entryPrice
+      const sign = sideSign(position.side)
+      const notional = position.qty * price
+      const unrealized = (price - position.entryPrice) * position.qty * (this.state.mode === 'spot' ? 1 : sign)
+      const margin = this.state.mode === 'spot' ? position.entryPrice * position.qty : position.initialMargin
+      return {
+        position,
+        markPrice: price,
+        priceSource: mark?.source ?? 'last',
+        notional,
+        unrealizedPnl: unrealized,
+        returnOnMargin: margin > 0 ? unrealized / margin : 0,
+        equity: this.state.mode === 'spot' ? notional : position.initialMargin + unrealized,
+        liquidationDistancePct:
+          position.liquidationPrice > 0 && price > 0
+            ? ((position.liquidationPrice - price) / price) * 100
+            : 0,
+      }
+    })
+  }
+
+  holdingsValue() {
+    let value = 0
+    for (const position of this.state.positions) {
+      const price = this.markFor(position.instrument.key)?.price ?? position.entryPrice
+      value += position.qty * price
+    }
+    return value
+  }
+
+  unrealizedPnl() {
+    let total = 0
+    for (const position of this.state.positions) {
+      const price = this.markFor(position.instrument.key)?.price ?? position.entryPrice
+      total +=
+        (price - position.entryPrice) *
+        position.qty *
+        (this.state.mode === 'spot' ? 1 : sideSign(position.side))
+    }
+    return total
+  }
+
+  equityAt() {
+    return this.state.mode === 'spot'
+      ? this.state.balance + this.holdingsValue()
+      : this.state.balance + this.unrealizedPnl()
+  }
+
+  snapshot(): AccountSnapshot {
+    const positions = this.positionViews()
+    const unrealized = positions.reduce((total, view) => total + view.unrealizedPnl, 0)
+    const holdingsValue = this.state.mode === 'spot' ? this.holdingsValue() : 0
+    const positionMargin = this.positionMargin()
+    const orderMargin = this.orderMargin()
+    const reserved = positionMargin + orderMargin
+    const equity = this.equityAt()
+    return {
+      balance: this.state.balance,
+      positionMargin,
+      orderMargin,
+      reservedMargin: reserved,
+      available: this.state.balance - reserved,
+      equity,
+      unrealizedPnl: unrealized,
+      realizedPnl: this.state.realizedPnl,
+      fees: this.state.feesPaid,
+      funding: this.state.fundingPaid,
+      netPnl: equity - this.state.startingBalance,
+      netPnlPct:
+        this.state.startingBalance > 0
+          ? ((equity - this.state.startingBalance) / this.state.startingBalance) * 100
+          : 0,
+      holdingsValue,
+      positions,
+      openOrders: this.openOrders(),
+      marginCall: reserved > 0 && equity <= reserved * 0.5,
+      marginRatio: equity > 0 ? Math.max(0, Math.min(1, 1 - reserved / equity)) : 0,
+    }
+  }
+
+  /** Replaces the account with a fresh simulation while keeping its settings. */
+  reset(startingBalance = this.state.startingBalance) {
+    const previous = this.state
+    this.state = emptyState(
+      previous.accountId,
+      previous.mode,
+      previous.currency,
+      startingBalance,
+      previous.config,
+    )
+    this.state.sequence = previous.sequence
+    this.state.instruments = { ...previous.instruments }
+    this.state.lastPrices = { ...previous.lastPrices }
+    this.state.markPrices = { ...previous.markPrices }
+  }
+
+  toJSON(): EngineState {
+    return this.state
+  }
+}
+
+/** Fills for one market, used by the journal importer. */
+export function fillsForMarket(state: EngineState, market: MarketKey) {
+  return state.fills.filter((fill) => fill.marketKey === market)
+}
