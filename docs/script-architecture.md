@@ -46,6 +46,12 @@ The 1.1 streaming benchmark replaces the provisional candle of an eight-output s
 | 20,000 | 0.026 ms | 46.79 ms |
 | 50,000 | 0.025 ms | 115.19 ms |
 
+After the Advanced Charting integration the same benchmark measured 0.0137 /
+0.0127 / 0.0125 ms for provisional replacement and 4.57 / 22.15 / 91.58 ms for a
+full evaluation; the EMA strategy with simulation measured 164.3 ms on 50,000
+bars and editor recompilation 0.13 ms. The integrated numbers are recorded in
+`docs/final-integration-report.md`.
+
 The same benchmark measured 118 ms for a 16-candidate search on 2,000 bars and 158 ms for four walk-forward windows with 16 candidates each. These are single-process figures. The browser runs the search independently of the chart thread.
 
 The Chrome inspector fixture measured 29.8 ms elapsed for the first worker reply, including 2.9 ms compiling and 2.1 ms executing. A repeat measured 6.3 ms elapsed, including 1.6 ms executing and a compilation cache hit. The remaining 24.8 ms and 4.7 ms include message transfer, scheduling and other worker overhead.

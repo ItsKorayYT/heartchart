@@ -1,5 +1,12 @@
 # Advanced Charting — Integration Guide
 
+> **Status: integrated.** This document was written while the feature lived on
+> an isolated branch and is retained as the branch-era integration guide. The
+> branch was merged into `master` at commit `2b92e6b` (three-way merge from
+> shared checkpoint `6b4f108`), with `src/lib/chart-data.ts` and
+> `src/ui/ChartView.svelte` resolved by hand. The canonical preview is port
+> **4173**; see `docs/final-integration-report.md` for the final state.
+
 ## 1. Branch and worktree
 
 | Item | Value |
@@ -116,7 +123,11 @@ calculation files.
    them remain valid; no migration is required.
 4. In `chart-data.ts`, preserve the original raw feed path for
    non-transformed types; the transformed path is only activated when
-   `ChartingSettings.type` is one of the transformed types.
+   `ChartingSettings.type` is one of the transformed types. **Resolved:** the
+   merge keeps one raw history array (50,000 bars for scripts) that
+   transformations read through a bounded 10,000-bar tail, plus both the script
+   post-update hook and the charting series listener. `displayRows` no longer
+   overwrites the raw array.
 5. Keep the indicator source policy explicit. Do not silently route raw
    execution prices through transformed bars or vice versa.
 6. Re-run the integration tests below after resolving conflicts.

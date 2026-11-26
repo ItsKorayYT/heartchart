@@ -1,9 +1,11 @@
 # Advanced Charting
 
-Branch `feature/advanced-charting` in the isolated worktree
-`C:/Users/koray/Documents/heartchart-charting`, preview port **4176**. The
-canonical checkout (`master`, port 4173) is untouched and is being developed in
-parallel by Sol for Heartchart Script.
+Advanced Charting is part of the canonical Heartchart application (branch
+`master`, production preview port **4173**). It was developed on
+`feature/advanced-charting` in an isolated worktree and integrated at merge
+commit `2b92e6b`; the worktree is retained only until the final integration is
+verified. Heartchart Script 1.1 is developed in the same canonical checkout, so
+the capabilities below are additive to the script feature set.
 
 ## 1. Feature map
 
@@ -43,11 +45,20 @@ one pane never changes another pane's representation.
 The full transformation contract is in `docs/chart-transformations.md`. The
 essential rules are:
 
-* ChartFeed stores raw candles and applies the representation only to the data
-  fed into KLineChart. Large initial transformations run in a cancellable Web
-  Worker with a synchronous fallback.
+* `ChartFeed` keeps **one raw history array** shared by Heartchart Script and the
+  transformation pipeline. Scripts read the raw array (up to 50,000 bars);
+  transformations read a bounded 10,000-bar tail of the same array. Live and
+  replay bars update it through one `accept()` path, so the raw history, the
+  displayed representation and script invalidation can never disagree.
+* Large initial transformations run in a cancellable Web Worker with a
+  synchronous fallback.
 * `App.svelte` receives the raw latest candle from `ChartView` and uses it for
   paper trading, alerts and the trading overlay.
+* Heartchart Script always reads raw market candles. Time-axis representations
+  (including Heikin Ashi, which keeps source timestamps) may display script
+  output; Renko, range bars, Kagi and Point & Figure disable scripts with a
+  visible note because their x axis is observation order. See
+  `docs/script-integration.md`.
 * Trade levels and simulated fills are hidden on transformed charts because the
   price axis is transformed. The paper-trading panel still shows and executes
   at raw mark prices.
@@ -163,12 +174,16 @@ in memory (20,000 observations) and is rebuilt from the live subscription.
 
 * Unit tests: `chart-transforms.test.ts`, `comparison.test.ts`,
   `profiles.test.ts`, `footprint.test.ts`, `depth-heatmap.test.ts`,
-  `charting-performance.test.ts` (49 new tests).
+  `charting-performance.test.ts` (49 charting tests), plus the integrated
+  `replay-integration.test.ts`, `charting-resources.test.ts` and
+  `feature-inventory.test.ts` suites.
 * Browser tests: `advanced-charting.spec.ts`, `advanced-analysis.spec.ts`,
   `advanced-drawings.spec.ts`, `charting-performance.spec.ts`,
-  `mobile-charting.spec.ts` (5 new tests).
-* Existing 475 unit tests and 43 Playwright tests remain in place (524 unit and
-  48 browser tests total).
+  `mobile-charting.spec.ts` (5 charting scenarios), plus `integration.spec.ts`
+  for script/chart/paper-trading combinations.
+* The combined application has **650 unit tests** (54 files) and **59 browser
+  scenarios**, all passing after integration. See
+  `docs/final-integration-report.md` for the final verification run.
 
 See `docs/advanced-charting-integration.md` for the exact commands, measured
 results and integration risks.

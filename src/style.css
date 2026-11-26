@@ -2077,3 +2077,40 @@ kbd {
     padding-inline: 4px;
   }
 }
+
+/*
+ * Integrated toolbar layout.
+ *
+ * Heartchart Script and Advanced Charting each added toolbar controls. At
+ * desktop widths with the sidebar open their combined width exceeds the chart
+ * area, so the right-hand actions were drawn underneath the sidebar resize
+ * handle and could not be clicked. Let the bar wrap onto a second row instead;
+ * it grows only when needed and keeps every control reachable at any width.
+ */
+.controls {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 45px;
+  align-content: center;
+  row-gap: 2px;
+}
+@media (min-width: 721px) and (max-height: 690px) {
+  .controls {
+    height: auto;
+    min-height: 38px;
+  }
+}
+@media (min-width: 721px) and (max-height: 520px) and (orientation: landscape) {
+  .controls {
+    height: auto;
+    min-height: 34px;
+  }
+}
+@media (max-width: 720px) {
+  .controls {
+    flex-wrap: nowrap;
+    height: 42px;
+    min-height: 0;
+    padding-block: 0;
+  }
+}

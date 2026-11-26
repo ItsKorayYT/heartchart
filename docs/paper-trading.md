@@ -667,7 +667,8 @@ with a documented main-thread fallback for environments without workers.
 
 ## 15. Verification
 
-Automated coverage (`tests/unit/`, 33 files / 475 tests at the time of writing):
+Automated coverage (`tests/unit/`, 54 files / 650 tests at the time of writing,
+including the integrated charting, script and replay suites):
 
 - `trading-correctness.test.ts` — the correction suite. Independent expected
   numbers and invariants for: take-profit triggers (never reached, exactly
@@ -680,6 +681,20 @@ Automated coverage (`tests/unit/`, 33 files / 475 tests at the time of writing):
   isolation, and a 400-operation randomized invariant sweep (unique fills,
   finite values, non-negative available, limit bounds). 27 of these fail against
   the pre-fix engine.
+- `trading-engine-review.test.ts` — independent regressions for the eleven
+  findings of `docs/trading-engine-independent-review.md`: reversal opening-leg
+  collateral, same-candle entry liquidation precedence, protective orders that
+  must not open exposure, terminal reduce-only clips, atomic `reversePosition`,
+  reservation-price validation, repeated-candle stop-limits, capped funding with
+  a recorded shortfall, malformed mark data, non-finite action times, and
+  tick-adverse liquidation rounding. 25 of its 34 tests fail against the
+  reviewed engine.
+- `replay-integration.test.ts` — replay boundary across transforms, anchored and
+  developing profiles, script evaluation and higher-timeframe requests.
+- `charting-resources.test.ts` — reference-counted trade tapes, bounded buffers
+  and terminated transformation workers.
+- `feature-inventory.test.ts` — guards the 17 providers, 62 indicators, 62
+  script functions, 23 examples, 13 chart types and drawing tools.
 - `paper-trading.test.ts` — order execution, balance accounting, position maths,
   margin accounting, fees, slippage, partial closes, reversal, reduce-only,
   stop-loss/take-profit execution (including the conservative same-candle rule),
@@ -702,7 +717,7 @@ Automated coverage (`tests/unit/`, 33 files / 475 tests at the time of writing):
   auto-import, the strategy tester, mobile paper trading, mobile navigation to the
   strategy tester and journal, and post-only/time-in-force gating.
 
-The full browser suite is 43 scenarios across 15 spec files.
+The full browser suite is 59 scenarios across 24 spec files.
 
 ---
 
