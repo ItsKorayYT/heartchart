@@ -55,7 +55,9 @@ export function parseBackup(input: unknown) {
       record(input.history),
     'file format',
   )
-  const prefs = input.preferences
+  const prefs = { ...input.preferences }
+  delete prefs.providerCredentials
+  delete prefs.providerNotes
   if ('desk' in prefs) validateDesk(prefs.desk)
   if ('appearance' in prefs) parseAppearance(prefs.appearance)
   if ('named' in prefs) {

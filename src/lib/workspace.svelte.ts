@@ -4,7 +4,6 @@ import {
   type DiscoveryState,
 } from './exchanges/hub'
 import {
-  exchangeIds,
   type ExchangeId,
   type FeedState,
   type Instrument,
@@ -12,16 +11,17 @@ import {
   type MarketStats,
   type Trade,
 } from './exchanges/types'
+import { admittedIds, providerFor } from './exchanges'
 import { isSyntheticKey, parseMarketKey } from './exchanges/identity'
 
 export interface SessionOptions {
   market: MarketKey
-  enabled: Record<ExchangeId, boolean>
+  enabled: Partial<Record<ExchangeId, boolean>>
   batch: number
 }
 
 const enabledList = (options: SessionOptions): ExchangeId[] =>
-  exchangeIds.filter((id) => options.enabled[id] !== false)
+  admittedIds.filter((id) => options.enabled[id] !== false)
 
 export const EMPTY_DISCOVERY: DiscoveryState = {
   loading: false,
@@ -40,12 +40,12 @@ export class MarketSession {
   stats = $state.raw<Record<MarketKey, MarketStats>>({})
   states = $state.raw<Record<ExchangeId, FeedState>>(
     Object.fromEntries(
-      exchangeIds.map((id) => [id, 'Idle' as FeedState]),
+      admittedIds.map((id) => [id, 'Idle' as FeedState]),
     ) as Record<ExchangeId, FeedState>,
   )
   discoveries = $state.raw<Record<ExchangeId, DiscoveryState>>(
     Object.fromEntries(
-      exchangeIds.map((id) => [id, EMPTY_DISCOVERY]),
+      admittedIds.map((id) => [id, EMPTY_DISCOVERY]),
     ) as Record<ExchangeId, DiscoveryState>,
   )
   activeKey = $state('')
@@ -53,7 +53,7 @@ export class MarketSession {
   trades = $state.raw<Trade[]>([])
   updated = $state(0)
   revisions = $state<Record<ExchangeId, number>>(
-    Object.fromEntries(exchangeIds.map((id) => [id, 0])) as Record<
+    Object.fromEntries(admittedIds.map((id) => [id, 0])) as Record<
       ExchangeId,
       number
     >,
@@ -94,9 +94,11 @@ export class MarketSession {
       for (const exchange of this.touched) void this.hub.discover(exchange)
     }, 300000)
     const preferred = parseMarketKey(options.market)?.exchange
-    const initial = preferred && this.hub.enabled.has(preferred) ? preferred : 'hyperliquid'
-    this.touched.add(initial)
-    void this.hub.discover(initial)
+    const initial = preferred && this.hub.enabled.has(preferred) ? preferred : this.hub.enabled.values().next().value
+    if (initial) {
+      this.touched.add(initial)
+      void this.hub.discover(initial)
+    }
     if (options.market) this.select(options.market)
   }
 
@@ -110,7 +112,7 @@ export class MarketSession {
 
   get state(): FeedState {
     const exchange = this.activeExchange
-    return exchange ? (this.states[exchange] ?? 'Idle') : 'Idle'
+    return exchange ? this.stateFor(exchange) : 'Idle'
   }
 
   get connected() {
@@ -118,7 +120,7 @@ export class MarketSession {
   }
 
   stateFor(exchange: ExchangeId): FeedState {
-    return this.states[exchange] ?? 'Idle'
+    return providerFor(exchange) ? this.states[exchange] ?? 'Idle' : 'Disabled'
   }
 
   statsFor(key: MarketKey): MarketStats | undefined {
@@ -145,7 +147,7 @@ export class MarketSession {
       this.markets = this.hub.instrumentList
       this.stats = this.hub.allStats()
       this.syncStates()
-      for (const id of exchangeIds)
+      for (const id of admittedIds)
         if (options.enabled[id] !== false) void this.hub.discover(id)
       if (this.activeExchange && !this.hub.enabled.has(this.activeExchange))
         this.select(this.activeKey, true)
@@ -154,10 +156,11 @@ export class MarketSession {
 
   ensureDiscovery(exchange?: ExchangeId) {
     if (exchange) {
+      if (!this.hub.enabled.has(exchange)) return
       this.touched.add(exchange)
       void this.hub.discover(exchange)
     } else {
-      for (const id of exchangeIds)
+      for (const id of admittedIds)
         if (this.hub.enabled.has(id)) this.touched.add(id)
       void this.hub.discoverEnabled()
     }
@@ -206,7 +209,7 @@ export class MarketSession {
     )
     void this.hub.refreshStats([key], true)
     const provider = this.hub.providers[instrument.exchange]
-    if (provider.capabilities.trades)
+    if (provider?.capabilities.trades)
       void this.hub.trades(key, 40).then((rows) => {
         if (this.activeKey === key && rows.length) this.nextTrades.push(...rows)
       })
@@ -244,11 +247,11 @@ export class MarketSession {
 
   private syncStates() {
     this.states = Object.fromEntries(
-      exchangeIds.map((id) => [id, this.hub.state(id)]),
+      admittedIds.map((id) => [id, this.hub.state(id)]),
     ) as Record<ExchangeId, FeedState>
-    for (const id of exchangeIds) this.lastStates.set(id, this.hub.state(id))
+    for (const id of admittedIds) this.lastStates.set(id, this.hub.state(id))
     this.discoveries = Object.fromEntries(
-      exchangeIds.map((id) => [id, this.hub.discoveryState(id)]),
+      admittedIds.map((id) => [id, this.hub.discoveryState(id)]),
     ) as Record<ExchangeId, DiscoveryState>
   }
 

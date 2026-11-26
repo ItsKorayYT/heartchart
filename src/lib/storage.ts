@@ -1,10 +1,27 @@
 import { mergeCandles, type Candle } from './market'
 import { migrateDrawingKey, parseMarketKey } from './exchanges/identity'
+import { providerFor } from './exchanges'
 export const prefix = 'heartchart.v1.'
+function retainPreference(key: string) {
+  if (key === 'providerCredentials' || key === 'providerNotes' || key === 'markets') return false
+  const catalog = /^(?:instruments|stats)\.(.+)$/.exec(key)
+  return !catalog || !!providerFor(catalog[1])
+}
+
+export function cleanMarketDataStorage() {
+  try {
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith(prefix) && !retainPreference(key.slice(prefix.length)))
+        localStorage.removeItem(key)
+  } catch {
+    /* Storage may be unavailable in private browsing. */
+  }
+}
+
 export function preferences() {
   return Object.fromEntries(
     Object.keys(localStorage)
-      .filter((k) => k.startsWith(prefix))
+      .filter((k) => k.startsWith(prefix) && retainPreference(k.slice(prefix.length)))
       .map((k) => [
         k.slice(prefix.length),
         JSON.parse(localStorage.getItem(k)!),
@@ -57,7 +74,13 @@ function legacyCacheKey(key: string): string | undefined {
     return undefined
   return market.symbol + key.slice(slash)
 }
+function reusableHistory(key: string) {
+  const market = parseMarketKey(key.slice(0, key.lastIndexOf('/')))
+  return !!providerFor(market?.exchange)
+}
+
 export async function cached(key: string): Promise<SavedBars | undefined> {
+  if (!reusableHistory(key)) return undefined
   try {
     const d = await database()
     const readKey = (name: string) =>
@@ -105,7 +128,7 @@ export async function remember(
   bars: Candle[],
   receivedAt = Date.now(),
 ) {
-  if (!bars.length) return
+  if (!bars.length || !reusableHistory(key)) return
   try {
     const d = await database()
     const store = d.transaction('history', 'readwrite').objectStore('history')
@@ -133,14 +156,13 @@ export async function exportBackup() {
     tx.onerror = () => reject(tx.error)
   })
   const stored = preferences()
-  // Never export provider credentials, even locally-scoped ones: a backup file
-  // is easy to share and localStorage is not secret storage.
-  delete stored.providerCredentials
   download('heartchart-backup.json', {
     format: 'heartchart/1',
     preferences: stored,
     history: Object.fromEntries(
-      keys.result.map((k, i) => [String(k), values.result[i]]),
+      keys.result.flatMap((k, i) =>
+        typeof k === 'string' && reusableHistory(k) ? [[k, values.result[i]]] : [],
+      ),
     ),
   })
 }
@@ -148,6 +170,7 @@ export async function replaceBackup(data: {
   preferences: Record<string, unknown>
   history: Record<string, SavedBars>
 }) {
+  cleanMarketDataStorage()
   const before = preferences(),
     d = await database(),
     tx = d.transaction('history', 'readwrite'),
@@ -159,17 +182,11 @@ export async function replaceBackup(data: {
   })
   try {
     st.clear()
-    for (const [k, v] of Object.entries(data.history)) st.put(v, k)
-    // Provider credentials are intentionally not part of backups; keep any
-    // credentials the user already configured in this browser.
-    const preserved = localStorage.getItem(prefix + 'providerCredentials')
-    for (const k of Object.keys(before))
-      if (k !== 'providerCredentials') localStorage.removeItem(prefix + k)
+    for (const [k, v] of Object.entries(data.history))
+      if (reusableHistory(k)) st.put(v, k)
+    for (const k of Object.keys(before)) localStorage.removeItem(prefix + k)
     for (const [k, v] of Object.entries(data.preferences))
-      if (k !== 'providerCredentials')
-        localStorage.setItem(prefix + k, JSON.stringify(v))
-    if (preserved && !localStorage.getItem(prefix + 'providerCredentials'))
-      localStorage.setItem(prefix + 'providerCredentials', preserved)
+      if (retainPreference(k)) localStorage.setItem(prefix + k, JSON.stringify(v))
     await finished
   } catch (e) {
     try {

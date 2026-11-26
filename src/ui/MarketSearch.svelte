@@ -17,18 +17,16 @@
     MarketKey,
     MarketStats,
   } from '../lib/exchanges/types'
-  import { exchangeIds } from '../lib/exchanges/types'
-  import type { ExchangeHub, DiscoveryState } from '../lib/exchanges/hub'
+  import { admittedIds } from '../lib/exchanges'
+  import type { DiscoveryState } from '../lib/exchanges/hub'
   import {
     emptyFilters,
     filterInstruments,
     latencyOf,
-    mergeSearchResults,
     searchFacets,
     sessionHint,
     type SearchFilters,
   } from '../lib/global-search'
-  import { providerSearch } from '../lib/provider-settings'
 
   let {
     markets,
@@ -42,7 +40,6 @@
     enabled,
     discovery,
     discover,
-    hub,
     loadSecondary,
   }: {
     markets: Instrument[]
@@ -53,10 +50,9 @@
     close: () => void
     recent: MarketKey[]
     current: MarketKey
-    enabled: Record<ExchangeId, boolean>
+    enabled: Partial<Record<ExchangeId, boolean>>
     discovery: Record<ExchangeId, DiscoveryState>
     discover: () => void
-    hub?: ExchangeHub
     loadSecondary?: () => void
   } = $props()
 
@@ -92,8 +88,6 @@
     latency = $state<'all' | SearchFilters['latency']>('all'),
     showFilters = $state(false),
     limit = $state(120),
-    remote = $state.raw<Instrument[]>([]),
-    remotePending = $state(false),
     input: HTMLInputElement
   onMount(() => {
     input.focus()
@@ -133,14 +127,14 @@
           (a, b) => visible.indexOf(a.key) - visible.indexOf(b.key),
         )
       : local
-    return mergeSearchResults(base, untrack(() => remote), { limit })
+    return base.slice(0, limit)
   })
   const available = $derived(enabledMarkets.length)
   const loading = $derived(
-    exchangeIds.some((id) => enabled[id] !== false && discovery[id]?.loading),
+    admittedIds.some((id) => enabled[id] !== false && discovery[id]?.loading),
   )
   const failures = $derived(
-    exchangeIds
+    admittedIds
       .filter(
         (id) =>
           enabled[id] !== false &&
@@ -159,49 +153,6 @@
     if (needle.length >= 2 || category === 'perp') loadSecondary?.()
   })
 
-  // Provider-side search for large catalogues (Twelve Data, EODHD). Results are
-  // debounced, cancellable and merged with the locally discovered instruments.
-  let remoteTimer: ReturnType<typeof setTimeout> | undefined
-  let remoteController: AbortController | undefined
-  $effect(() => {
-    const needle = query.trim()
-    untrack(() => {
-      clearTimeout(remoteTimer)
-      remoteController?.abort()
-      remote = []
-      remotePending = false
-      if (!hub || needle.length < 2) return
-      const providers = exchangeIds.filter(
-        (id) =>
-          enabled[id] !== false &&
-          (venue === 'all' || venue === id) &&
-          hub?.providers[id]?.search !== undefined,
-      )
-      if (!providers.length) return
-      remoteTimer = setTimeout(() => {
-        const controller = new AbortController()
-        remoteController = controller
-        remotePending = true
-        void Promise.all(
-          providers.map(async (id) => {
-            try {
-              const page = await providerSearch(hub!, id, needle, 30, controller.signal)
-              return page.instruments
-            } catch {
-              return []
-            }
-          }),
-        )
-          .then((groups) => {
-            if (controller.signal.aborted) return
-            remote = groups.flat()
-          })
-          .finally(() => {
-            if (!controller.signal.aborted) remotePending = false
-          })
-      }, 260)
-    })
-  })
   $effect(() => {
     void query
     void venue
@@ -300,7 +251,7 @@
   <button class:active={venue === 'all'} onclick={() => (venue = 'all')}
     >All exchanges</button
   >
-  {#each exchangeIds as id}<button
+  {#each admittedIds as id}<button
       class:active={venue === id}
       disabled={enabled[id] === false}
       onclick={() => (venue = id)}
@@ -322,7 +273,7 @@
           venue = e.currentTarget.value as 'all' | ExchangeId
           cursor = 0
         }}
-        ><option value="all">All providers</option>{#each exchangeIds as id}<option
+        ><option value="all">All providers</option>{#each admittedIds as id}<option
             value={id}
             disabled={enabled[id] === false}
             >{exchangeMeta[id].label}</option
@@ -366,9 +317,6 @@
 {/if}
 {#if loading}
   <p class="search-note">Discovering markets from enabled providers...</p>
-{/if}
-{#if remotePending}
-  <p class="search-note"><RefreshCw size={12} /> Searching provider catalogues...</p>
 {/if}
 {#each failures as failure}<p class="search-note error">
     {exchangeMeta[failure.id].label}: {failure.error}

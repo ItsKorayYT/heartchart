@@ -4,7 +4,8 @@
   import { compact, price, priceDecimals } from '../lib/market'
   import { candleEnd } from '../lib/replay'
   import { exchangeLabel } from '../lib/exchanges/identity'
-  import { exchangeIds, type Instrument, type MarketStats } from '../lib/exchanges/types'
+  import { admittedIds } from '../lib/exchanges'
+  import type { Instrument, MarketStats } from '../lib/exchanges/types'
   import type { ExchangeHub } from '../lib/exchanges/hub'
   import { read, save } from '../lib/storage'
   import type { Watchlist } from '../lib/desk'
@@ -133,7 +134,7 @@
     <input type="search" aria-label="Filter symbols" placeholder="Search symbols" bind:value={filters.query} />
     <select aria-label="Screener exchange" bind:value={filters.exchange}>
       <option value="">All exchanges</option>
-      {#each exchangeIds as venue}<option value={venue}>{exchangeLabel(venue)}</option>{/each}
+      {#each admittedIds as venue}<option value={venue}>{exchangeLabel(venue)}</option>{/each}
     </select>
     <select aria-label="Screener market type" bind:value={filters.type}>
       <option value="">All market types</option><option value="spot">Spot</option><option value="perp">Perpetual</option>

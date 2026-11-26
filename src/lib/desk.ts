@@ -15,11 +15,10 @@ import {
   migrateMarketKey,
   migrateDrawingKey,
   hyperliquidPerpKey,
-  exchangeMeta,
   marketLabel,
 } from './exchanges/identity'
 import type { ExchangeId, MarketKey } from './exchanges/types'
-import { defaultEnabled } from './exchanges'
+import { admittedIds, defaultEnabled, providerFor } from './exchanges'
 export type Layout = 'single' | 'horizontal' | 'vertical' | 'grid'
 export const layouts: Record<Layout, string> = {
   single: 'Single chart',
@@ -83,7 +82,7 @@ export interface GlobalOptions {
   startup: string
   batch: number
   defaultExchange: ExchangeId
-  enabled: Record<ExchangeId, boolean>
+  enabled: Partial<Record<ExchangeId, boolean>>
 }
 export const defaultExchange: ExchangeId = 'hyperliquid'
 export const globalDefaults: GlobalOptions = {
@@ -118,18 +117,17 @@ export function parseOptions(value: unknown): GlobalOptions {
     globalDefaults.market
   const enabled = { ...defaultEnabled }
   if (input.enabled && typeof input.enabled === 'object')
-    for (const id of Object.keys(defaultEnabled) as ExchangeId[])
+    for (const id of admittedIds)
       if (typeof input.enabled[id] === 'boolean')
         enabled[id] = input.enabled[id] as boolean
-  if (!Object.values(enabled).some(Boolean)) enabled.hyperliquid = true
+  if (!Object.values(enabled).some(Boolean) && admittedIds.length) enabled[admittedIds[0]] = true
   const preferred =
-    input.defaultExchange && input.defaultExchange in exchangeMeta
+    input.defaultExchange && providerFor(input.defaultExchange)
       ? input.defaultExchange
       : 'hyperliquid'
-  const defaultExchange = enabled[preferred]
+  const selectedProvider = enabled[preferred]
     ? preferred
-    : ((Object.keys(enabled) as ExchangeId[]).find((id) => enabled[id]) ??
-      'hyperliquid')
+    : (admittedIds.find((id) => enabled[id]) ?? defaultExchange)
   return {
     accent:
       typeof input.accent === 'string' && /^#[0-9a-f]{6}$/i.test(input.accent)
@@ -168,9 +166,7 @@ export function parseLists(value: unknown): Watchlist[] {
     {
       id: 'favorites',
       name: 'Favorites',
-      symbols: ['BTC', 'ETH', 'SOL', 'HYPE', 'XRP', 'DOGE', 'AVAX', 'LINK'].map(
-        hyperliquidPerpKey,
-      ),
+      symbols: [],
     },
   ]
   if (!Array.isArray(value)) return fallback

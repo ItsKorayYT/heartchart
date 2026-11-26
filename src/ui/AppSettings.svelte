@@ -27,22 +27,13 @@
     type SavedDesk,
   } from '../lib/desk'
   import type {
-    Capabilities,
     ExchangeId,
     FeedState,
     Instrument,
   } from '../lib/exchanges/types'
-  import { exchangeIds } from '../lib/exchanges/types'
-  import { providerGroups, providers } from '../lib/exchanges'
+  import { admittedIds, providerFor } from '../lib/exchanges'
   import { exchangeMeta } from '../lib/exchanges/identity'
   import type { DiscoveryState } from '../lib/exchanges/hub'
-  import type { ExchangeHub } from '../lib/exchanges/hub'
-  import {
-    applyStoredCredentials,
-    readCredentials,
-    saveCredentials,
-  } from '../lib/provider-settings'
-  import type { ProviderCredentials } from '../lib/exchanges/types'
   import { assetClassLabel } from '../lib/exchanges/identity'
   import { parseBackup } from '../lib/backup'
   import { exportBackup, replaceBackup, type SavedBars } from '../lib/storage'
@@ -65,7 +56,6 @@
     onDefaultExchange,
     onReconnect,
     onReconnectAll,
-    hub,
   }: {
     options: GlobalOptions
     update: (v: GlobalOptions) => void
@@ -85,7 +75,6 @@
     onDefaultExchange: (id: ExchangeId) => void
     onReconnect: (id: ExchangeId) => void
     onReconnectAll: () => void
-    hub?: ExchangeHub
   } = $props()
   const groups = [
     ['Appearance', Palette],
@@ -131,11 +120,11 @@
   const stateLabel = (state: FeedState) =>
     state === 'Connected' ? 'Live' : state === 'Idle' ? 'Idle' : state
   const enabledExchanges = $derived(
-    exchangeIds.filter((id) => options.enabled[id] !== false),
+    admittedIds.filter((id) => options.enabled[id] !== false),
   )
   const marketGroups = $derived.by(() => {
     const groups = new Map<ExchangeId, Instrument[]>()
-    for (const id of exchangeIds)
+    for (const id of admittedIds)
       groups.set(
         id,
         markets
@@ -145,27 +134,12 @@
     return groups
   })
   const totalMarkets = $derived(markets.length)
-  let credentials = $state<Record<string, ProviderCredentials>>(
-    untrack(() => readCredentials()),
-  )
-  let providerMessage = $state('')
-  const hip3Namespaces = $derived.by(() => {
-    const counts = new Map<string, number>()
-    for (const market of markets) {
-      if (market.exchange !== 'hyperliquid' || market.type !== 'perp') continue
-      const colon = market.symbol.indexOf(':')
-      if (colon <= 0) continue
-      const dex = market.symbol.slice(0, colon)
-      counts.set(dex, (counts.get(dex) ?? 0) + 1)
-    }
-    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))
-  })
   const latencyCounts = $derived.by(() => {
     const counts = new Map<string, number>()
     for (const market of markets) {
       const latency =
         market.latency ??
-        providers[market.exchange]?.capabilities.latency ??
+        providerFor(market.exchange)?.capabilities.latency ??
         'unknown'
       const label =
         latency === 'realtime'
@@ -181,47 +155,6 @@
     }
     return [...counts.entries()]
   })
-  function saveProviderCredentials(id: ExchangeId) {
-    saveCredentials(credentials)
-    if (hub) applyStoredCredentials(hub)
-    providerMessage = exchangeMeta[id].label + ' credentials saved in this browser.'
-    onReconnect(id)
-  }
-  function clearProviderCredentials(id: ExchangeId) {
-    const next = { ...credentials }
-    delete next[id]
-    credentials = next
-    saveCredentials(next)
-    if (hub) applyStoredCredentials(hub)
-    providerMessage = exchangeMeta[id].label + ' credentials removed.'
-    onReconnect(id)
-  }
-  async function testProvider(id: ExchangeId) {
-    if (!hub) {
-      providerMessage =
-        'Open settings from the running terminal to test a provider.'
-      return
-    }
-    saveProviderCredentials(id)
-    providerMessage = 'Testing ' + exchangeMeta[id].label + '…'
-    await hub.discover(id, true)
-    const state = hub.discoveryState(id)
-    providerMessage = state.error
-      ? exchangeMeta[id].label + ': ' + state.error
-      : exchangeMeta[id].label +
-        ': discovered ' +
-        hub.instrumentsFor(id).length +
-        ' instruments.'
-  }
-  const capabilitiesText = (capabilities: Capabilities) =>
-    [
-      capabilities.funding ? 'funding' : '',
-      capabilities.openInterest ? 'open interest' : '',
-      capabilities.book ? 'order book' : '',
-      capabilities.trades ? 'REST trades' : 'live trades',
-    ]
-      .filter(Boolean)
-      .join(' · ')
   async function importFile(f?: File) {
     if (!f) return
     confirm = ''
@@ -323,7 +256,7 @@
         >New chart market<select
           value={options.market}
           onchange={(e) => pickMarket(e.currentTarget.value)}
-          >{#each exchangeIds as id}{#if marketGroups.get(id)?.length}<optgroup
+          >{#each admittedIds as id}{#if marketGroups.get(id)?.length}<optgroup
                 label={exchangeMeta[id].label}
                 >{#each marketGroups.get(id) as market}<option
                     value={market.key}
@@ -390,10 +323,7 @@
         >Restore shortcut defaults</button
       >
     {:else if group === 'Exchanges'}<p class="subtext">
-        Market data providers: enable public feeds and configure optional
-        browser credentials. Crypto exchanges use keyless public APIs;
-        traditional-market aggregators need a free API key and stay disabled
-        until you configure them.
+        Approved public data feeds are available without an account.
       </p>
       <label class="setting-row"
         >Default exchange<select
@@ -405,12 +335,11 @@
             >{/each}</select
         ></label
       >
-      {#each providerGroups as groupInfo (groupInfo.id)}
-        <h4 class="provider-group-title">{groupInfo.label}</h4>
-        <p class="subtext">{groupInfo.description}</p>
-        <div class="exchange-list">
-          {#each groupInfo.providers as id}{@const provider = providers[id]}{@const info =
-              discovery[id]}{@const enabled = options.enabled[id] !== false}
+      <div class="exchange-list">
+        {#each admittedIds as id}
+          {@const provider = providerFor(id)!}
+          {@const info = discovery[id]}
+          {@const enabled = options.enabled[id] !== false}
           <article class="exchange-card" class:off={!enabled}>
             <header>
               <span class="exchange-name"
@@ -441,9 +370,6 @@
                   provider.capabilities.pageSize +
                   ' candles/request'}
             </p>
-            <p class="exchange-caps">
-              {capabilitiesText(provider.capabilities)}
-            </p>
             <p class="exchange-meta">
               <span
                 class="latency-tag"
@@ -459,72 +385,12 @@
               {#if provider.capabilities.exchangeCoverage?.length}
                 · {provider.capabilities.exchangeCoverage.length} venues
               {/if}
-              {#if provider.capabilities.credentials === 'required-key'}
-                · API key required
-              {:else if provider.capabilities.credentials === 'optional-key'}
-                · optional API key
-              {:else if provider.capabilities.browserAccess === 'restricted'}
-                · browser access restricted
-              {/if}
             </p>
             {#if info?.error}<p class="exchange-error">{info.error}</p>{/if}
             {#if provider.capabilities.notes}
               <p class="exchange-caps provider-note">
                 {provider.capabilities.notes}
               </p>
-            {/if}
-            {#if (provider.capabilities.credentialFields ?? []).length}
-              <div class="credential-form">
-                {#each provider.capabilities.credentialFields ?? [] as field (field.key)}
-                  <label
-                    >{field.label}
-                    <input
-                      type={field.secret ? 'password' : 'text'}
-                      placeholder={field.placeholder ?? ''}
-                      autocomplete="off"
-                      spellcheck="false"
-                      value={credentials[id]?.[field.key] ?? ''}
-                      oninput={(e) => {
-                        credentials = {
-                          ...credentials,
-                          [id]: {
-                            ...(credentials[id] ?? {}),
-                            [field.key]: e.currentTarget.value,
-                          },
-                        }
-                      }}
-                    />
-                    {#if field.help}<small>{field.help}</small>{/if}
-                    {#if field.docs}<a
-                        class="text-action"
-                        href={field.docs}
-                        target="_blank"
-                        rel="noreferrer">Get a key</a
-                      >{/if}
-                  </label>
-                {/each}
-                <div class="credential-actions">
-                  <button
-                    class="text-action"
-                    onclick={() => saveProviderCredentials(id)}
-                    >Save key</button
-                  ><button
-                    class="text-action"
-                    disabled={!credentials[id]}
-                    onclick={() => clearProviderCredentials(id)}
-                    >Remove key</button
-                  ><button
-                    class="text-action"
-                    onclick={() => void testProvider(id)}
-                    >Test connection</button
-                  >
-                </div>
-                <p class="subtext small-note">
-                  Keys are stored in this browser's localStorage. That is not
-                  secure secret storage: use free-tier keys you can revoke, and
-                  never enter confidential server credentials.
-                </p>
-              </div>
             {/if}
             <div class="exchange-actions">
               <button
@@ -538,39 +404,16 @@
                 target="_blank"
                 rel="noreferrer">API docs <ExternalLink size={12} /></a
               >
-              {#if (provider.capabilities.credentials ?? 'none') !== 'none'}
-                <button
-                  class="text-action"
-                  onclick={() => void testProvider(id)}
-                  >Test key</button
-                >
-              {/if}
+
             </div>
           </article>
-          {/each}
-        </div>
-      {/each}
-      {#if hip3Namespaces.length}
-        <h4 class="provider-group-title">Hyperliquid HIP-3 namespaces</h4>
-        <p class="subtext">
-          Builder-deployed perpetual DEXs discovered dynamically. HIP-3 markets
-          are derivatives linked to the named underlying; they are not the
-          listed share, futures contract or spot commodity.
-        </p>
-        <ul class="hip3-list">
-          {#each hip3Namespaces as [dex, count] (dex)}<li>
-              <b>{dex}</b><span>{count} markets</span>
-            </li>{/each}
-        </ul>
-      {/if}
-      <button class="text-action" onclick={onReconnectAll}
-        ><RefreshCw size={13} />Reconnect all providers</button
-      >
+        {/each}
+      </div>
     {:else if group === 'Data quality'}<p class="subtext">
         Public market data only. No wallet or trading connection. Data is
         labelled by freshness and provider attribution everywhere it is shown.
       </p>
-      {#each exchangeIds as id}{#if options.enabled[id] !== false}<div
+      {#each admittedIds as id}{#if options.enabled[id] !== false}<div
             class="setting-row"
           >
             {exchangeMeta[id].label}<b>{stateLabel(states[id])}</b>
@@ -596,7 +439,7 @@
           <tr><th>Provider</th><th>State</th><th>Markets</th><th>Latency</th></tr>
         </thead>
         <tbody>
-          {#each exchangeIds as id}{#if options.enabled[id] !== false}<tr>
+          {#each admittedIds as id}{#if options.enabled[id] !== false}<tr>
                 <td>{exchangeMeta[id].label}</td>
                 <td>{stateLabel(states[id])}</td>
                 <td
@@ -604,7 +447,7 @@
                 >
                 <td
                   >{(
-                    providers[id].capabilities.latency ?? 'unknown'
+                    providerFor(id)?.capabilities.latency ?? 'unknown'
                   ).toUpperCase()}</td
                 >
               </tr>{/if}{/each}
@@ -679,10 +522,7 @@
           rel="noreferrer">Open-source licenses</a
         >{#if worker}<button onclick={worker}>Install available update</button
           >{/if}
-      </div>{/if}{#if msg}<p role="status" class="form-message">{msg}</p>{/if}{#if providerMessage}<p
-        role="status"
-        class="form-message">{providerMessage}</p
-      >{/if}
+      </div>{/if}{#if msg}<p role="status" class="form-message">{msg}</p>{/if}
   </section>
 </div>
 
@@ -762,13 +602,6 @@
     gap: 5px;
     text-decoration: none;
   }
-  .provider-group-title {
-    margin: 18px 0 4px;
-    font-size: 13px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    opacity: 0.75;
-  }
   .provider-note {
     opacity: 0.55;
   }
@@ -784,58 +617,6 @@
   }
   .latency-tag.delayed {
     color: #f7b955;
-  }
-  .credential-form {
-    margin-top: 8px;
-    display: grid;
-    gap: 7px;
-    padding: 8px;
-    border: 1px dashed var(--line, #2b2833);
-    border-radius: 7px;
-  }
-  .credential-form label {
-    display: grid;
-    gap: 3px;
-    font-size: 11px;
-  }
-  .credential-form input {
-    background: var(--panel);
-    color: inherit;
-    border: 1px solid var(--line, #2b2833);
-    border-radius: 4px;
-    padding: 5px 7px;
-    font-size: 12px;
-  }
-  .credential-form small {
-    opacity: 0.6;
-  }
-  .credential-actions {
-    display: flex;
-    gap: 14px;
-  }
-  .small-note {
-    font-size: 10px;
-    opacity: 0.6;
-    margin: 0;
-  }
-  .hip3-list {
-    list-style: none;
-    padding: 0;
-    margin: 6px 0;
-    display: grid;
-    gap: 4px;
-  }
-  .hip3-list li {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    font-size: 12px;
-    padding: 4px 8px;
-    border: 1px solid var(--line, #2b2833);
-    border-radius: 5px;
-  }
-  .hip3-list span {
-    opacity: 0.65;
   }
   .latency-legend {
     display: flex;

@@ -5,15 +5,8 @@ import type { AnalyticsPoint, AnalyticsWindow } from '../analytics'
 /**
  * A market-data provider identity.
  *
- * The original release used one id per crypto exchange (`hyperliquid`,
- * `binance`, `bybit`, `okx`). The global-markets expansion keeps that idea but
- * widens it: some ids are single exchanges, others (Twelve Data, EODHD) are
- * aggregators that expose many listing venues through one adapter. Every
- * instrument therefore also carries `listingExchange` / `mic` metadata that is
- * independent from the provider id.
- *
- * IMPORTANT: existing crypto ids and their market keys are frozen for
- * persistence compatibility. Never rename or remove an id.
+ * Provider IDs remain valid in persisted identities after feed removal.
+ * Production admission is defined independently in the provider registry.
  */
 export type ExchangeId =
   | 'hyperliquid'
@@ -303,35 +296,6 @@ export interface CandlePage {
   pageSize: number
 }
 
-/** Credential handling mode for a provider. */
-export type CredentialMode =
-  /** No credentials of any kind are needed. */
-  | 'none'
-  /** Works without a key; an optional key raises limits/coverage. */
-  | 'optional-key'
-  /** A user-supplied key is required for the browser adapter. */
-  | 'required-key'
-  /** Needs a confidential server-side credential; never expose it client-side. */
-  | 'server-side'
-
-/** A provider setting the user may supply locally. Never ship secrets. */
-export interface CredentialField {
-  key: string
-  label: string
-  placeholder?: string
-  required?: boolean
-  /** Hint shown under the field. */
-  help?: string
-  /** Official page where the user obtains the credential. */
-  docs?: string
-  /** True when the value must be treated as sensitive (still stored locally). */
-  secret?: boolean
-}
-
-export interface ProviderCredentials {
-  [key: string]: string
-}
-
 export interface Capabilities {
   discovery: boolean
   candles: boolean
@@ -364,10 +328,6 @@ export interface Capabilities {
   latency?: DataLatency
   /** How the browser obtains data from this provider. */
   browserAccess?: 'direct' | 'restricted'
-  /** Credential requirement description. */
-  credentials?: CredentialMode
-  /** Fields the user can configure locally (shown in Market data settings). */
-  credentialFields?: CredentialField[]
   /** True when data is delayed and the UI must say so. */
   delayed?: boolean
   /** Known provider limitation or licensing note for the settings panel. */
@@ -414,8 +374,6 @@ export interface ExchangeProvider {
   trades(instrument: Instrument, limit: number, signal: AbortSignal): Promise<Trade[]>
   book(instrument: Instrument, limit: number, signal: AbortSignal): Promise<OrderBook>
   createFeed(handlers: FeedHandlers): ExchangeFeed
-  /** Applies user-supplied provider credentials at runtime. */
-  configure?(credentials: ProviderCredentials): void
   /** Provider-side symbol search for large catalogs. */
   search?(
     query: string,

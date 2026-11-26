@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { providerFor } from '../lib/exchanges'
   import {
     Plus,
     ChevronDown,
@@ -85,7 +86,7 @@
     search: () => void
     live: boolean
     mobile?: boolean
-    enabled: Record<ExchangeId, boolean>
+    enabled: Partial<Record<ExchangeId, boolean>>
   } = $props()
   let multiplier = $state(read('bookGrouping', 1)),
     maxLevels = $state(read('bookLevels', 0)),
@@ -513,7 +514,9 @@
               : enabled[parseMarketKey(key)?.exchange ?? 'hyperliquid'] ===
                   false
                 ? 'Enable this exchange in Application settings'
-                : 'Discovering this market'}
+                : providerFor(parseMarketKey(key)?.exchange)
+                  ? 'Discovering this market'
+                  : 'Market unavailable. Select to choose a replacement.'}
             disabled={enabled[
               parseMarketKey(key)?.exchange ?? 'hyperliquid'
             ] === false}

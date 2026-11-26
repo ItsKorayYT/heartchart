@@ -51,7 +51,7 @@
   import ChartView from './ui/ChartView.svelte'
   import ReplayControls from './ui/ReplayControls.svelte'
   import MarketStatusBadge from './ui/MarketStatusBadge.svelte'
-  import { applyStoredCredentials } from './lib/provider-settings'
+  import { admittedIds, providerFor } from './lib/exchanges'
   import { candleEnd, type ReplayCursor } from './lib/replay'
   import DrawingTools from './ui/DrawingTools.svelte'
   import { MarketSession } from './lib/workspace.svelte'
@@ -110,7 +110,6 @@
   } from './lib/desk'
   import { emptyDraw, type DrawingState } from './lib/drawings'
   import {
-    exchangeIds,
     type ExchangeId,
     type FeedState,
     type MarketKey,
@@ -125,7 +124,7 @@
     parseMarketKey,
     isSyntheticKey,
   } from './lib/exchanges/identity'
-  import { migrateDrawingStorage } from './lib/storage'
+  import { cleanMarketDataStorage, migrateDrawingStorage } from './lib/storage'
   type Modal =
     | 'layouts'
     | 'workspaces'
@@ -368,10 +367,10 @@
           : session.state,
   )
   const emptyStates = Object.fromEntries(
-    exchangeIds.map((id) => [id, 'Idle' as FeedState]),
+    admittedIds.map((id) => [id, 'Idle' as FeedState]),
   ) as Record<ExchangeId, FeedState>
   const emptyDiscoveries = Object.fromEntries(
-    exchangeIds.map((id) => [
+    admittedIds.map((id) => [
       id,
       { loading: false, loaded: false, error: '', updatedAt: 0 },
     ]),
@@ -664,6 +663,7 @@
     }
   })
   onMount(() => {
+    cleanMarketDataStorage()
     migrateDrawingStorage()
     if (launch) savedId = launch.id
     const s = new MarketSession({
@@ -672,7 +672,6 @@
       batch: options.batch,
     })
     s.hub.configureSynthetics(synthetics)
-    applyStoredCredentials(s.hub)
     session = s
     const timer = setInterval(() => (now = Date.now()), 1000)
     window.addEventListener('pagehide', persistAlertMemory)
@@ -701,7 +700,7 @@
     }
     if (import.meta.env.PROD && 'serviceWorker' in navigator) {
       navigator.serviceWorker
-        .register('/sw.js')
+        .register('/sw.js', { updateViaCache: 'none' })
         .then((r) => {
           reg = r
           updateWorker = r.waiting ?? undefined
@@ -821,8 +820,9 @@
     rangeRequest = { seq: Date.now(), bars: r[2] }
   }
   function setExchange(id: ExchangeId, enabled: boolean) {
+    if (!providerFor(id)) return
     if (!enabled) {
-      const remaining = exchangeIds.filter(
+      const remaining = admittedIds.filter(
         (other) => other !== id && options.enabled[other] !== false,
       )
       if (!remaining.length) {
@@ -834,7 +834,7 @@
         const replacement =
           session?.markets.find((m) => m.exchange === remaining[0])?.key ??
           session?.markets.find((m) => m.exchange !== id)?.key ??
-          'hyperliquid:perp:BTC'
+          options.market
         options.market = replacement
       }
     }
@@ -842,7 +842,7 @@
     if (enabled) session?.ensureDiscovery(id)
   }
   function setDefaultExchange(id: ExchangeId) {
-    if (options.enabled[id] === false) return
+    if (!providerFor(id) || options.enabled[id] === false) return
     options.defaultExchange = id
     const candidates = session?.markets ?? []
     const preferred =
@@ -1634,20 +1634,25 @@
                       }}
                     />
                   {:else}
+                    {@const unavailable = target && !providerFor(target)}
                     <div class="chart-message">
                       <b
-                        >{isSyntheticKey(p.market) ? 'Synthetic series unavailable' : target && options.enabled[target] === false
+                        >{isSyntheticKey(p.market) ? 'Synthetic series unavailable' : unavailable
+                          ? exchangeLabel(target) + ' market unavailable' : target && options.enabled[target] === false
                           ? exchangeLabel(target) + ' is disabled'
                           : discovery?.error ? exchangeLabel(target) + ' market unavailable' : 'Loading ' +
                             (target ? exchangeLabel(target) : 'market') +
                             ' market'}</b
                       >
                       <span
-                        >{isSyntheticKey(p.market) ? 'Both component markets must be available.' : target && options.enabled[target] === false
+                        >{isSyntheticKey(p.market) ? 'Both component markets must support price candles.' : unavailable
+                          ? marketLabel(p.market) + ' is saved. Choose a market to load in this pane.' : target && options.enabled[target] === false
                           ? 'Enable the exchange in Application settings to load this chart.'
                           : discovery?.error || 'Discovering instrument metadata…'}</span
                       >
-                      {#if target && discovery?.error && options.enabled[target] !== false}
+                      {#if unavailable || isSyntheticKey(p.market)}
+                        <button onclick={() => { desk.active = index; void open('markets') }}>Choose market</button>
+                      {:else if target && discovery?.error && options.enabled[target] !== false}
                         <button onclick={() => void session?.hub.discover(target, true)}>Retry discovery</button>
                       {/if}
                     </div>
@@ -1818,7 +1823,6 @@
                 discovery={session?.discoveries ?? emptyDiscoveries}
                 discover={() => session?.ensureDiscovery()}
                 loadSecondary={() => void session?.hub.ensureSecondary()}
-                hub={session?.hub}
                 toggle={toggleWatch}
                 {close}
               />{/if}{/await}
@@ -1907,7 +1911,6 @@
                   onDefaultExchange={setDefaultExchange}
                   onReconnect={(id) => session?.reconnect(id)}
                   onReconnectAll={() => session?.reconnectAll()}
-                  hub={session?.hub}
                   worker={updateWorker
                     ? () => {
                         updateEnabled = true

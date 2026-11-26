@@ -1,5 +1,7 @@
 # Supported exchanges
 
+> Historical integration record. Provider availability and permissions have since changed. See [the current policy](market-data-policy.md) and [provider audit](provider-audit.md).
+
 Heartchart reads public market data directly from four venues in the browser. No
 API keys, account authentication, wallet connection or order execution are used.
 

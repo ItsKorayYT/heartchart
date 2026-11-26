@@ -1,5 +1,7 @@
 # Heartchart analysis tools
 
+> Historical integration record. Provider availability and permissions have since changed. See [the current policy](market-data-policy.md) and [provider audit](provider-audit.md).
+
 ## Historical bar replay
 
 Open **Replay** in the chart toolbar or search for it in the command palette. Click a finished candle in any pane, or enter a date and time in your browser's local timezone. The cursor displays UTC and represents the instant through which candles have finished.
