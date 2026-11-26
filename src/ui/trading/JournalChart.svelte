@@ -141,6 +141,10 @@
         />
         <path class:negative={kind === 'drawdown'} class="area" d={areaPath} />
         <path class:negative={kind === 'drawdown'} class="line" d={linePath} vector-effect="non-scaling-stroke" />
+        {#if points.length === 1}
+          <!-- A single trade has no line segment; mark the value instead. -->
+          <circle class:negative={kind === 'drawdown'} class="point" cx={points[0].x} cy={points[0].y} r="2.5" />
+        {/if}
       {:else}
         <line
           class="grid"
@@ -163,7 +167,7 @@
     </svg>
 
     {#if kind === 'distribution'}
-      <figcaption class="legend">
+      <figcaption class="chart-legend">
         {#each series as value, index}
           <span>
             <i class={`dot ${barTone(index, value)}`}></i>
@@ -215,6 +219,12 @@
   .area.negative {
     fill: color-mix(in srgb, var(--down) 14%, transparent);
   }
+  .point {
+    fill: var(--purple);
+  }
+  .point.negative {
+    fill: var(--down);
+  }
   .bar {
     stroke: none;
   }
@@ -233,7 +243,7 @@
     fill: var(--muted);
     background: var(--muted);
   }
-  .legend,
+  .chart-legend,
   .scale {
     display: flex;
     align-items: center;
@@ -244,7 +254,7 @@
     font-size: 10px;
     font-variant-numeric: tabular-nums;
   }
-  .legend span {
+  .chart-legend span {
     display: inline-flex;
     align-items: center;
     gap: 4px;

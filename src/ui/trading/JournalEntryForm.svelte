@@ -418,7 +418,7 @@
       <button type="button" onclick={cancel}>
         <X size={13} /> Cancel
       </button>
-      <button type="submit" class="primary" data-testid="journal-save" disabled={!valid}>
+      <button type="submit" class="journal-primary" data-testid="journal-save" disabled={!valid}>
         <Check size={13} /> {editing ? 'Save changes' : 'Add trade'}
       </button>
     </div>
@@ -743,7 +743,7 @@
 
   <footer class="form-foot">
     <span class="hint">Save is disabled while the form is invalid.</span>
-    <button type="submit" class="primary" disabled={!valid}>
+    <button type="submit" class="journal-primary" disabled={!valid}>
       <Check size={13} /> {editing ? 'Save changes' : 'Add trade'}
     </button>
   </footer>
@@ -818,7 +818,7 @@
     color: var(--purple);
     border-color: var(--purple);
   }
-  button.primary {
+  button.journal-primary {
     border-color: rgba(182, 167, 255, 0.5);
     background: var(--purple-bg);
     color: var(--purple);

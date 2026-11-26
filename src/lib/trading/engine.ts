@@ -204,6 +204,27 @@ export interface OrderEstimate {
   error?: string
 }
 
+/** Contract types a spot account can hold (delivered assets). */
+export const spotMarketTypes = ['spot', 'stock', 'etf', 'index', 'forex', 'commodity'] as const
+
+/**
+ * True when an account mode can simulate this market type.
+ *
+ * A spot account holds delivered assets, so it trades spot and cash markets
+ * long-only. A perpetual account only simulates leveraged derivatives; letting
+ * it trade a cash FX reference would invent margin behaviour the market does not
+ * have.
+ */
+export function modeAllowsMarket(mode: AccountMode, type: InstrumentSnapshot['type']) {
+  const cash = (spotMarketTypes as readonly string[]).includes(type)
+  return mode === 'spot' ? cash : !cash
+}
+
+/** Account mode that can simulate a market type. */
+export function modeForMarketType(type: InstrumentSnapshot['type']): AccountMode {
+  return (spotMarketTypes as readonly string[]).includes(type) ? 'spot' : 'perp'
+}
+
 const inactive = (order: Order) =>
   order.status === 'filled' || order.status === 'cancelled' || order.status === 'rejected'
 
@@ -355,17 +376,12 @@ export class PaperEngine {
   place(request: PlaceRequest): OrderResult {
     const instrument = request.instrument
     const time = this.now(request.now)
-    if (this.state.mode === 'spot' && instrument.type !== 'spot') {
+    if (!modeAllowsMarket(this.state.mode, instrument.type)) {
       return this.fail(
         request,
-        `This is a spot paper account. Switch to a perpetual account to trade ${instrument.type} markets.`,
-        time,
-      )
-    }
-    if (this.state.mode === 'perp' && instrument.type === 'spot') {
-      return this.fail(
-        request,
-        'This is a perpetual paper account. Switch to a spot account to trade spot markets.',
+        this.state.mode === 'spot'
+          ? `This is a spot paper account. Switch to a perpetual account to trade ${instrument.type} markets.`
+          : `This is a perpetual paper account. Switch to a spot account to trade ${instrument.type} markets.`,
         time,
       )
     }
@@ -1178,10 +1194,14 @@ export class PaperEngine {
     }
     if (!this.settleable(instrument))
       return { ...empty, error: `Cannot settle ${instrument.quote} into ${this.state.currency}.` }
-    if (this.state.mode === 'spot' && instrument.type !== 'spot')
-      return { ...empty, error: 'Spot account cannot trade this market.' }
-    if (this.state.mode === 'perp' && instrument.type === 'spot')
-      return { ...empty, error: 'Perpetual account cannot trade spot markets.' }
+    if (!modeAllowsMarket(this.state.mode, instrument.type))
+      return {
+        ...empty,
+        error:
+          this.state.mode === 'spot'
+            ? 'Spot account cannot trade this market.'
+            : 'Perpetual account cannot trade cash markets.',
+      }
     const reference = this.priceFor(instrument.key)
     if (!reference) return { ...empty, error: 'No simulated price available yet.' }
     const qty = roundQty(instrument, Math.max(0, request.qty))

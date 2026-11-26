@@ -181,11 +181,18 @@
   })
 
   onMount(() => {
-    entries = loadJournal()
     const storedSuppressed = read<unknown>(suppressedKey, [])
     suppressed = Array.isArray(storedSuppressed)
       ? storedSuppressed.filter((id): id is string => typeof id === 'string').slice(-500)
       : []
+    // The app also auto-imports on startup; keep entries the user deleted from
+    // coming back by filtering them out of the loaded journal as well.
+    const hidden = new Set(suppressed)
+    const loadedEntries = loadJournal()
+    entries = loadedEntries.filter(
+      (entry) => entry.source === 'manual' || !hidden.has(entry.id),
+    )
+    if (entries.length !== loadedEntries.length) saveJournal(entries)
     revisionSeen = desk.revision
     syncImported()
     loaded = true
@@ -419,6 +426,12 @@
     const capped = capJournal(merged)
     entries = capped
     saveJournal(capped)
+    // An explicit import restores any previously deleted imports it contains.
+    const restoredIds = new Set(current.entries.map((entry) => entry.id))
+    if (suppressed.some((id) => restoredIds.has(id))) {
+      suppressed = suppressed.filter((id) => !restoredIds.has(id))
+      save(suppressedKey, suppressed)
+    }
 
     const screenshots = current.screenshots ?? {}
     const keys = Object.keys(screenshots)
@@ -470,7 +483,7 @@
       </span>
     </div>
 
-    <div class="legend" aria-label="Journal source legend">
+    <div class="source-legend" aria-label="Journal source legend">
       <span class="badge manual" title="Records you entered by hand">
         Manual <em>{sourceCounts.manual}</em>
       </span>
@@ -556,7 +569,7 @@
               Completed paper trades and historical replay sessions are imported automatically when
               they close. Manual records stay in this browser and are never sent to an exchange.
             </p>
-            <button type="button" class="primary" data-testid="journal-add-first" onclick={openNew}>
+            <button type="button" class="journal-primary" data-testid="journal-add-first" onclick={openNew}>
               <Plus size={13} /> Add your first trade
             </button>
           </div>
@@ -644,7 +657,7 @@
                   <div class="row">
                     <button
                       type="button"
-                      class="primary"
+                      class="journal-primary"
                       data-testid="journal-import-confirm"
                       onclick={() => void applyImport()}
                     >
@@ -719,7 +732,7 @@
   .stat.down b {
     color: var(--down);
   }
-  .legend {
+  .source-legend {
     display: flex;
     gap: 4px;
     flex-wrap: wrap;
@@ -782,7 +795,7 @@
     color: var(--purple);
     border-color: var(--purple);
   }
-  button.primary {
+  button.journal-primary {
     border-color: rgba(182, 167, 255, 0.5);
     background: var(--purple-bg);
     color: var(--purple);

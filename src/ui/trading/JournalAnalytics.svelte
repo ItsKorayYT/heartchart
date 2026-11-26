@@ -77,19 +77,19 @@
     </div>
   {:else}
     <div class="totals" aria-label="Journal totals">
-      <div class="metric"><small>Trades</small><b>{totals.trades}</b></div>
-      <div class="metric"><small>Win rate</small><b>{percentLabel(totals.winRate)}</b></div>
-      <div class="metric">
+      <div class="journal-metric"><small>Trades</small><b>{totals.trades}</b></div>
+      <div class="journal-metric"><small>Win rate</small><b>{percentLabel(totals.winRate)}</b></div>
+      <div class="journal-metric">
         <small>Net PnL</small>
         <b class={pnlClass(totals.netPnl)}>{signedMoney(totals.netPnl, '')}</b>
       </div>
-      <div class="metric"><small>Average PnL</small><b class={pnlClass(totals.averagePnl)}>{signedMoney(totals.averagePnl, '')}</b></div>
-      <div class="metric"><small>Profit factor</small><b>{totals.profitFactor.toFixed(2)}</b></div>
-      <div class="metric"><small>Average win</small><b class="up">{signedMoney(totals.averageWin, '')}</b></div>
-      <div class="metric"><small>Average loss</small><b class="down">{signedMoney(totals.averageLoss, '')}</b></div>
-      <div class="metric"><small>Fees paid</small><b>{money(totals.totalFees, '')}</b></div>
-      <div class="metric"><small>Average hold</small><b>{duration(totals.averageHoldMs)}</b></div>
-      <div class="metric"><small>Wins / losses</small><b>{totals.wins} / {totals.losses}</b></div>
+      <div class="journal-metric"><small>Average PnL</small><b class={pnlClass(totals.averagePnl)}>{signedMoney(totals.averagePnl, '')}</b></div>
+      <div class="journal-metric"><small>Profit factor</small><b>{totals.profitFactor.toFixed(2)}</b></div>
+      <div class="journal-metric"><small>Average win</small><b class="up">{signedMoney(totals.averageWin, '')}</b></div>
+      <div class="journal-metric"><small>Average loss</small><b class="down">{signedMoney(totals.averageLoss, '')}</b></div>
+      <div class="journal-metric"><small>Fees paid</small><b>{money(totals.totalFees, '')}</b></div>
+      <div class="journal-metric"><small>Average hold</small><b>{duration(totals.averageHoldMs)}</b></div>
+      <div class="journal-metric"><small>Wins / losses</small><b>{totals.wins} / {totals.losses}</b></div>
     </div>
 
     <div class="charts">
@@ -273,7 +273,7 @@
     grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
     gap: 5px;
   }
-  .metric {
+  .journal-metric {
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -283,7 +283,7 @@
     background: var(--panel);
     min-width: 0;
   }
-  .metric small {
+  .journal-metric small {
     color: var(--dim);
     font-size: 9px;
     text-transform: uppercase;
@@ -292,7 +292,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .metric b {
+  .journal-metric b {
     font-size: 13px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

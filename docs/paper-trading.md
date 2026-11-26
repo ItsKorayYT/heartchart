@@ -517,3 +517,25 @@ Automated coverage (`tests/unit/`):
   filters, analytics, CSV/JSON round trips, corrupt rows.
 - Browser tests (`tests/browser/`) cover the paper trading panel, replay trading,
   strategy tester and journal end to end.
+
+---
+
+## 16. Screenshots
+
+Captured from the isolated production preview (`http://127.0.0.1:4175`) with
+`node scripts/trading-screenshots.mjs`:
+
+| Screenshot | Shows |
+| --- | --- |
+| `docs/screenshots/desktop-paper-trading-ticket.png` | Order ticket with live estimate, size presets and confinement/reduce-only controls |
+| `docs/screenshots/desktop-paper-trading-position.png` | Paper position drawn on the chart (entry level + tag) and the account strip |
+| `docs/screenshots/desktop-paper-trading-positions.png` | Positions table with close/reverse actions |
+| `docs/screenshots/desktop-paper-trading-account.png` | Account performance summary and account manager |
+| `docs/screenshots/desktop-strategy-builder.png` | Visual strategy builder (conditions, AND/OR groups) |
+| `docs/screenshots/desktop-backtest-report.png` | Backtest report: metrics, equity curve, drawdown, monthly returns, distribution, price with markers |
+| `docs/screenshots/desktop-trading-journal.png` | Journal list and import/export |
+| `docs/screenshots/desktop-trading-journal-analytics.png` | Journal analytics and filters |
+| `docs/screenshots/desktop-replay-trading.png` | Practice account trading inside historical replay |
+| `docs/screenshots/mobile-paper-trading.png` | Mobile full-screen paper trading panel |
+| `docs/screenshots/mobile-paper-trading-positions.png` | Mobile positions view |
+

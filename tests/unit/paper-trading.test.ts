@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   PaperEngine,
   applySlippage,
+  modeAllowsMarket,
+  modeForMarketType,
   feeFor,
   initialMarginFor,
   liquidationPriceFor,
@@ -563,6 +565,45 @@ describe('spot accounts', () => {
     const alsoWrong = perp.place({ instrument: spotInstrument(), side: 'buy', type: 'market', qty: 1, now: 100 })
     expect(alsoWrong.ok).toBe(false)
     expect(alsoWrong.error).toMatch(/perpetual paper account/i)
+  })
+
+  it('only simulates cash markets on spot accounts and derivatives on perpetual accounts', () => {
+    // EUR/USD is a cash FX reference: long-only spot holdings, no margin, no funding.
+    const fx = spotInstrument({
+      key: 'ecb:forex:EURUSD',
+      type: 'forex',
+      symbol: 'EURUSD',
+      base: 'EUR',
+      quote: 'USD',
+      display: 'EUR/USD',
+      tickSize: 0.0001,
+      stepSize: 1,
+      sizePrecision: 0,
+    })
+    expect(modeAllowsMarket('spot', 'forex')).toBe(true)
+    expect(modeAllowsMarket('perp', 'forex')).toBe(false)
+    expect(modeAllowsMarket('perp', 'perp')).toBe(true)
+    expect(modeAllowsMarket('spot', 'perp')).toBe(false)
+    expect(modeForMarketType('forex')).toBe('spot')
+    expect(modeForMarketType('stock')).toBe('spot')
+    expect(modeForMarketType('perp')).toBe('perp')
+    expect(modeForMarketType('futures')).toBe('perp')
+
+    const spot = spotEngine(10_000)
+    spot.observePrice(fx, { time: 1, price: 1.1, source: 'last' })
+    const bought = spot.place({ instrument: fx, side: 'buy', type: 'market', qty: 1_000, now: 100 })
+    expect(bought.ok).toBe(true)
+    expect(spot.snapshot().holdingsValue).toBeCloseTo(1_100, 6)
+    expect(spot.snapshot().positionMargin).toBe(0)
+    const short = spot.place({ instrument: fx, side: 'sell', type: 'market', qty: 1_000, now: 150 })
+    expect(short.ok).toBe(true)
+    expect(spot.state.positions).toHaveLength(0)
+
+    const perp = perpEngine(10_000)
+    perp.observePrice(fx, { time: 1, price: 1.1, source: 'last' })
+    const cashOnPerp = perp.place({ instrument: fx, side: 'buy', type: 'market', qty: 1, now: 100 })
+    expect(cashOnPerp.ok).toBe(false)
+    expect(cashOnPerp.error).toMatch(/perpetual paper account/i)
   })
 
   it('refuses settlement into an unrelated currency', () => {

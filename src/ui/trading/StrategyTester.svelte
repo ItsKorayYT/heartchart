@@ -963,12 +963,14 @@
                 </p>
               {:else if loadState === 'error'}
                 <p class="error">{loadError}</p>
-              {:else if loadNotice}
-                <p class="hint">{loadNotice}</p>
-              {:else if dataFresh}
+              {/if}
+              {#if dataFresh}
                 <p class="hint" data-testid="strategy-bars">{barSummary}</p>
-              {:else if bars.length}
+              {:else if loadState === 'loaded' && bars.length}
                 <p class="hint">History is stale for this timeframe/range — load it again before running.</p>
+              {/if}
+              {#if loadNotice && loadState !== 'loading' && loadState !== 'error'}
+                <p class="hint">{loadNotice}</p>
               {/if}
             {/if}
           </section>

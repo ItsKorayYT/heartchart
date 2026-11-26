@@ -814,11 +814,16 @@
     })
   })
   // Feed live paper accounts from live trades and statistics only. Replay
-  // accounts are fed exclusively by `advanceReplayTrading`.
+  // accounts are fed exclusively by `advanceReplayTrading`. The active chart
+  // market is always included so the ticket has a price before any position or
+  // order exists.
   $effect(() => {
-    const keys = JSON.parse(liveTradeMarkets) as string[]
+    const tracked = JSON.parse(liveTradeMarkets) as string[]
+    const keys = [...new Set([...tracked, market])]
     const source = session
-    if (!source || replay || !keys.length) return
+    if (!source || replay) return
+    const live = tradingDesk.liveAccounts
+    if (!live.length) return
     const stops: (() => void)[] = []
     for (const key of keys) {
       const instrument = source.instrument(key)
@@ -847,6 +852,34 @@
     }
     return () => stops.forEach((stop) => stop())
   })
+  // Seed the engine with the chart's current statistics and candle close, so a
+  // freshly opened panel can size an order before the first live tick arrives.
+  // End-of-day reference markets have no statistics feed; their last completed
+  // candle close is the honest price source instead.
+  $effect(() => {
+    const inst = instrument
+    const snapshot = stats
+    const current = bar
+    const frame = interval
+    if (replay || !inst || !tradingDesk.loaded) return
+    if (!snapshot && !current) return
+    untrack(() => {
+      for (const account of tradingDesk.liveAccounts) {
+        if (snapshot) tradingDesk.observeStats(inst, snapshot, account.id)
+        if (current)
+          tradingDesk.onTick(
+            inst,
+            {
+              time: current.timestamp + durationMs(frame),
+              price: current.close,
+              source: 'last',
+            },
+            account.id,
+          )
+      }
+    })
+  })
+
   // Import completed simulated trades into the journal whenever one closes.
   $effect(() => {
     const count = closingFillCount
@@ -854,6 +887,13 @@
     if (count === journalFillMark) return
     journalFillMark = count
     untrack(() => void syncTradingJournal())
+  })
+  // A fresh terminal creates its paper account before any market is known; line
+  // its mode up with the first chart so the ticket is not disabled on arrival.
+  $effect(() => {
+    const inst = instrument
+    if (!inst || !tradingDesk.loaded) return
+    untrack(() => tradingDesk.alignDefaultAccount(inst.type))
   })
   let marketDialog =
     $state.raw<Promise<typeof import('./ui/MarketSearch.svelte')>>()

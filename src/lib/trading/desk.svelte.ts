@@ -1,7 +1,13 @@
 import type { MarketStats } from '../exchanges/types'
 import type { Instrument } from '../exchanges/types'
 import { read, save } from '../storage'
-import { PaperEngine, type ModifyRequest, type OrderResult, type PlaceRequest } from './engine'
+import {
+  PaperEngine,
+  modeForMarketType,
+  type ModifyRequest,
+  type OrderResult,
+  type PlaceRequest,
+} from './engine'
 import {
   instrumentSnapshot,
   loadAccounts,
@@ -93,6 +99,7 @@ export class TradingDesk {
   loaded = $state(false)
 
   private engines = new Map<string, PaperEngine>()
+  private autoAligned = false
   private pendingWrite: ReturnType<typeof setTimeout> | undefined
 
   // -- lifecycle -----------------------------------------------------------
@@ -303,6 +310,45 @@ export class TradingDesk {
     this.activeId = id
     saveActiveAccountId(id)
     this.bump()
+    return true
+  }
+
+  /**
+   * Aligns the starter account with the chart market once per session.
+   *
+   * A fresh terminal creates one empty paper account before any market is known.
+   * If the first chart happens to be a cash market (for example an FX reference),
+   * silently leaving a perpetual account selected would greet the user with a
+   * disabled ticket. Only an empty, untouched account is converted, and only once
+   * per session so a deliberate choice is never overridden.
+   */
+  alignDefaultAccount(type: InstrumentSnapshot['type']) {
+    if (this.autoAligned) return false
+    if (this.accounts.length !== 1) {
+      this.autoAligned = true
+      return false
+    }
+    const account = this.accounts[0]
+    const mode = modeForMarketType(type)
+    if (account.kind !== 'live' || account.mode === mode) {
+      this.autoAligned = true
+      return false
+    }
+    const state = account.state
+    if (state.fills.length || state.positions.length || state.orders.length) {
+      this.autoAligned = true
+      return false
+    }
+    const config = mode === 'spot' ? { ...state.config, defaultLeverage: 1 } : state.config
+    const engine = PaperEngine.create(account.id, mode, account.currency, account.startingBalance, config)
+    engine.state.sequence = state.sequence
+    engine.state.instruments = { ...state.instruments }
+    this.engines.set(account.id, engine)
+    account.mode = mode
+    account.state = engine.state
+    account.startingBalance = account.startingBalance
+    this.autoAligned = true
+    this.commit()
     return true
   }
 

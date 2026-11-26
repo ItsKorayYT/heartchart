@@ -94,7 +94,7 @@
             <span class="mono">{dateTimeLabel(entry.exitTime)}</span>
           </td>
           <td data-label="Instrument">
-            <span class="instrument">{entry.instrumentDisplay}</span>
+            <span class="journal-instrument">{entry.instrumentDisplay}</span>
             {#if entry.exchangeLabel}<small>{entry.exchangeLabel}</small>{/if}
           </td>
           <td data-label="Source">
@@ -186,7 +186,7 @@
         {#if deleting === entry.id}
           <tr class="confirm-row">
             <td colspan="11">
-              <div class="confirm" role="alertdialog" aria-label="Confirm journal deletion">
+              <div class="journal-confirm" role="alertdialog" aria-label="Confirm journal deletion">
                 <p>
                   Delete this {entry.instrumentDisplay} {sourceLabels[entry.source].toLowerCase()}
                   trade? This removes it from the local journal and cannot be undone.
@@ -211,7 +211,7 @@
         {/if}
 
         {#if expanded === entry.id}
-          <tr class="detail-row">
+          <tr class="journal-detail-row">
             <td colspan="11" id={`journal-detail-${entry.id}`}>
               <div class="detail">
                 <dl>
@@ -293,7 +293,7 @@
     vertical-align: top;
     text-align: left;
   }
-  tbody tr:not(.detail-row):not(.confirm-row):not(.expanded) {
+  tbody tr:not(.journal-detail-row):not(.confirm-row):not(.expanded) {
     cursor: default;
   }
   tbody tr.expanded td {
@@ -304,7 +304,7 @@
     font-size: 10px;
     white-space: nowrap;
   }
-  .instrument {
+  .journal-instrument {
     display: block;
     max-width: 150px;
     overflow: hidden;
@@ -419,11 +419,11 @@
     transform: rotate(180deg);
   }
   .confirm-row td,
-  .detail-row td {
+  .journal-detail-row td {
     background: var(--bg);
     padding: 0;
   }
-  .confirm {
+  .journal-confirm {
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -433,7 +433,7 @@
     border-radius: 4px;
     background: color-mix(in srgb, var(--down) 7%, transparent);
   }
-  .confirm p {
+  .journal-confirm p {
     font-size: 11px;
     line-height: 1.5;
     color: var(--muted);
@@ -571,18 +571,18 @@
       margin-inline-end: auto;
     }
     .confirm-row,
-    .detail-row {
+    .journal-detail-row {
       border: 0;
       padding: 0;
       background: transparent;
     }
     .confirm-row td,
-    .detail-row td {
+    .journal-detail-row td {
       display: block;
       background: transparent;
     }
     .confirm-row td::before,
-    .detail-row td::before {
+    .journal-detail-row td::before {
       content: none;
     }
     .detail {
