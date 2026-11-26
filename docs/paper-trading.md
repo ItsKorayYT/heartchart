@@ -82,14 +82,36 @@ All values are in the account currency.
 - Isolated margin only. `initialMargin = notional / leverage`.
 - Opening a position reserves margin; it does not reduce the wallet balance.
   Only fees move the wallet at entry.
+- **Entry fees are reserved too.** An order whose margin *plus* entry fee would
+  exceed the free balance is rejected, so filling it can never leave `available`
+  negative.
 - Realised PnL on close: `(exit − entry) × qty × direction`.
 - Fees and funding are deducted from the wallet exactly once, in one place in the
   engine (`applyFill`, `liquidate`, `applyFunding`).
-- Partial closes release margin proportionally: `released = margin × closedQty/qty`.
+- **Isolated-margin loss cap.** A position can lose at most the collateral it
+  reserved. A closing fill — protective, discretionary or liquidation — whose
+  loss *including its own fee* would exceed the released margin is floored at
+  that margin. The excess is absorbed by a **simulated insurance fund**, recorded
+  as `insuranceAbsorbed` on the fill, on the account and in the snapshot; it is
+  never charged to the wallet or to another position's margin. This is why a gap
+  through the liquidation price cannot produce a negative balance.
+- Partial closes release margin proportionally: `released = margin × closedQty/qty`,
+  and the same cap applies to that slice. Remaining protective orders are clipped
+  to the remaining quantity; when the position closes they are cancelled.
 - Position **reversal** (an order larger than the opposing position) closes the
   existing position, books its realised PnL, then opens the remainder at the same
   fill price.
 - A single net position per market per account.
+
+### Bankruptcy assumption (simplified)
+
+Real exchanges use insurance funds, auto-deleveraging and risk tiers. This model
+uses one simplification, stated plainly: when a position's loss exceeds its
+isolated margin, the position is closed at its **bankruptcy (liquidation) price**,
+the wallet pays at most the reserved margin, and the remainder is written off to a
+hypothetical insurance fund. The write-off is reported, never hidden in the
+balance. Liquidation is evaluated against the worst mark of the step (low for
+longs, high for shorts), including the mark series when a provider supplies one.
 
 ### Spot
 
@@ -112,9 +134,13 @@ All values are in the account currency.
 
 ### Slippage
 
-- `slippageBps` is applied **only** to market-type fills and only in the adverse
-  direction: buys fill higher, sells fill lower.
-- Limit fills never execute worse than their limit price.
+- `slippageBps` is applied to **market-type** fills only, in the adverse
+  direction: buys fill higher, sells fill lower. That includes a market entry, a
+  discretionary market exit, a stop-loss fill and a post-only-free crossing
+  market order.
+- Limit-type fills are never slipped: a limit order (resting, marketable on
+  placement, or a triggered stop-limit) can never execute worse than its limit
+  price. A protected take-profit can never execute worse than its target.
 - Slippage can be disabled per account (`slippageEnabled`).
 
 ### Funding (perpetual only)
@@ -143,11 +169,16 @@ another:
 - If a provider does not report a mark price, mark-to-market **falls back to the
   last trade price**. This is stated in the UI and in the fill records
   (`Fill.priceSource`).
-- The account's `priceSource` preference (`last` / `mark` / `mid`) chooses the
-  price shown for estimates. Execution rules above are fixed regardless of that
-  preference.
+- `priceSource` (`last` / `mark` / `mid`) is a **display and valuation
+  preference only**. Execution always uses the last trade price (falling back to
+  the mark only when no trade price exists at all), and a limit order is still
+  bounded by its limit. Changing the preference cannot change a single simulated
+  fill; two accounts with different preferences and the same data produce
+  identical fills.
 - Every fill records `referencePrice`, `price` and `priceSource` so a user can
-  audit exactly what the simulation used.
+  audit exactly what the simulation used. A liquidation records the source that
+  was actually used for the mark — it never claims `mark` when the mark had
+  fallen back to the last trade.
 
 ---
 
@@ -161,14 +192,22 @@ another:
 | **Stop limit** | Triggers at the trigger price, then rests as a limit order. It can only fill **on a later simulation step**, never on the trigger candle |
 
 - **Take-profit** orders are protective orders that behave like a protected
-  limit: a favourable gap never pays worse than the target.
-- **Stop-loss** orders are protective orders that behave like a stop-market: a
-  gapped price is taken as-is.
+  limit: a favourable gap never pays worse than the target, and the target is
+  only considered reached when price trades **at or beyond it on the favourable
+  side** — above the target for a long, below it for a short.
+- **Stop-loss** orders are protective orders that behave like a stop-market: the
+  stop is reached when price trades **at or beyond it on the adverse side** —
+  below it for a long, above it for a short — and a gapped price is taken as-is.
+- A long take-profit at 105 therefore does **not** fill on a candle whose high is
+  101; the previous implementation compared it with the candle low and fabricated
+  the exit.
 - **Reduce-only** orders are clipped to the open position. If no opposing
   position exists they are cancelled with an explicit reason.
 - **Post-only** limit orders that would cross are cancelled instead of taking
-  liquidity.
-- **GTC** (default) and **IOC** are supported per order.
+  liquidity. The order ticket exposes a post-only toggle for limit orders.
+- **GTC** (default) and **IOC** are supported per order, and the ticket exposes
+  the choice for limit and stop-limit orders (never for market or trigger-only
+  protective orders, where it has no meaning).
 - Order **modification** re-validates the margin reservation; if the new size no
   longer fits the free balance it is refused and the original order is kept.
 - **Cancellation** releases the reservation immediately.
@@ -226,13 +265,18 @@ documents them in the UI:
    worse outcome).
 4. A triggered stop-limit may only fill from the **next** candle onward, so it can
    never be triggered and filled optimistically inside one candle.
-5. Liquidation is evaluated after protective orders; if both the liquidation
-   price and a take-profit are touched in the same candle, liquidation wins.
+5. **Execution precedence** is: liquidation of positions already open → entry
+   stop triggers → resting entry limits → stop-loss → take-profit → a final
+   liquidation sweep for positions opened by this step. When a candle touches the
+   liquidation price and a take-profit (or a stop-loss), **liquidation wins** and
+   the position closes at its bankruptcy price; the protective order is
+   cancelled. A protective order can never close the same position a second time.
 6. Gap fills use the open when it is worse than the trigger/limit and the
    trigger/limit when the open is worse for a resting limit (price improvement is
    honoured for limits, not for stops).
 
-The engine never synthesises a tick sequence to justify a fill.
+The engine never synthesises a tick sequence to justify a fill. A tick supplies a
+single price for high and low, so the same precedence is unambiguous there.
 
 ---
 
@@ -242,10 +286,16 @@ The engine never synthesises a tick sequence to justify a fill.
   the markets a live account still has exposure or open orders in.
 - Each trade becomes a degenerate `PriceBar` (`o = h = l = c`), so the same
   matching rules apply.
+- Equity is sampled on a **60-second simulated-time budget** rather than once per
+  tick, so the sparkline and drawdown stay populated without writing a point per
+  trade. The curve is capped at 4,000 points and decimated as it grows.
 - Persistence is coalesced: live ticks update memory and the UI immediately but
   write to storage at most every ~800 ms, and always on `pagehide`.
 - **Nothing is executed on an exchange.** The panel labels the account
   `SIMULATED`/`PAPER` at all times.
+- **Funding in live paper trading is not simulated.** No verified live funding
+  observation is fed to the desk, so the account reports `0` and the panel/account
+  summary states that this means "not simulated", not "free".
 
 ---
 
@@ -263,13 +313,18 @@ Replay trading uses the existing synchronized bar replay cursor.
 - The engine's clock is pinned to the replay cursor, so an order placed now can
   only fill on a later candle.
 - **Live prices never touch a replay account**: `TradingDesk.onTick` /
-  `observeStats` refuse `kind: 'replay'` accounts, and the live subscription
-  effect is disabled while replay is active.
+  `observeStats` / `observeMark` refuse `kind: 'replay'` accounts, and the live
+  subscription effect is disabled while replay is active.
 - If the market had no completed candle at the cursor (closure, gap), no
   simulated price exists and orders are refused — the engine will not invent one.
-- Restarting a replay resets the practice account to a fresh balance and rewinds
-  the session. Exiting archives the session into `ReplayRecord`s
-  (start, end, cursor, trades, net PnL) while keeping the account history.
+- **Restarting a replay starts from a completely clean ledger.** The previous
+  practice session is archived; then fills, orders, positions, funding records,
+  equity samples, realised totals, cached last/mark prices and the simulation
+  clock are all cleared before the new cursor is anchored. A restarted session
+  therefore cannot fill an order using a price or a bar from a later point in
+  history, and switching sessions cannot mutate another practice account.
+- Exiting archives the session into `ReplayRecord`s (start, end, cursor, trades,
+  net PnL) while keeping the account history.
 - Playback speed uses the existing replay speeds (0.25× … 8×); advancing one
   candle at a time is always available.
 
@@ -288,12 +343,26 @@ covered by determinism tests.
 - **No look-ahead**: a signal evaluated on a **completed** candle `i` is executed
   at the **open of candle `i+1`**. The engine never fills at the close of the
   signalling candle.
+- **Instrument compatibility**: the run is validated before a single trade. Cash
+  markets (`spot`, `stock`, `etf`, `index`, `forex`, `commodity`) use a
+  long-only **spot** account; `perp` and `futures` contracts use an isolated
+  **perpetual** account, so a HIP-3 builder-deployed perpetual is simulated as a
+  derivative of the referenced asset. Any other contract type is refused with a
+  readable reason.
+- **Configuration validation**: an unsupported instrument, a quote that cannot
+  settle into the account currency, non-positive starting capital, invalid
+  leverage, invalid position sizing, or a volume-based strategy on candles with
+  no volume produces `status: 'invalid'` with `invalidReason`. The run is **not**
+  presented or saved as a completed backtest.
+- **Valid but signal-free**: a strategy that simply never triggers reports
+  `status: 'ok'`, zero trades and a completed run. It is distinguishable from an
+  invalid configuration in the result object and in the UI.
 - **Missing data and closures**: candles are used exactly as supplied. A gap
   larger than 1.5× the interval produces a warning; Heartchart never
   interpolates, forwards-fills or synthesises a bar. Bars outside the session
   filter are skipped (they are not trading opportunities).
 - **Execution**: fills go through the same `PaperEngine` as paper trading, so
-  fees, slippage, margin, stop-loss/take-profit behaviour and liquidation match
+  fees, slippage, margin, stop-loss/take-profit triggers and liquidation match
   the simulator exactly.
 - **Sizing**: `fixedNotional`, `percentEquity` (of current equity) or `fixedQty`,
   multiplied by the configured leverage for margin purposes.
@@ -301,15 +370,20 @@ covered by determinism tests.
   setting is honoured and documented in the report.
 - **Stops/targets**: percentage stop-loss and take-profit are placed as
   reduce-only protective orders at entry, so the documented conservative policy
-  applies.
+  and the liquidation-first precedence apply.
 - **Funding**: applied only for verified historical funding points supplied by
-  the caller; otherwise the report states funding was unavailable.
+  the caller. `fundingSimulated` records whether funding was actually charged;
+  when it is false the report shows `n/a` with an explanation instead of a
+  misleading `0.00`.
 - **Direction**: `long` and `short` strategies are explicit. With
   `direction: 'both'` the run behaves as a long-only strategy and the report adds
   a warning that short-side entries require an explicit short strategy — a silent
   flip model would invent signals the user never configured.
 - End of data closes any open position at the last close so the reported ending
   equity matches realised results; the exit reason is `end-of-data`.
+- **Engine version**: every result carries `engineVersion`. Results produced by
+  an older engine are labelled legacy in the report and in the saved-run list,
+  are never rewritten, and can be rerun with the current engine.
 
 ### Visual strategy builder
 
@@ -338,7 +412,7 @@ Computed in `src/lib/backtest/metrics.ts`:
 | Net profit | `endingEquity − startingEquity` |
 | Return % | `netProfit / startingEquity × 100` |
 | Win rate | `wins / (wins + losses + breakEven)` |
-| Profit factor | `grossProfit / grossLoss`; when there are no losses the UI shows a capped sentinel rather than `Infinity` |
+| Profit factor | `grossProfit / grossLoss`; when there are no losses the ratio is unbounded and is shown as `∞` (`profitFactorNoLoss`), never as a finite number |
 | Average win / loss | mean PnL of winning / losing trades |
 | Maximum drawdown | largest peak-to-trough decline of the equity curve, absolute and % |
 | Average trade duration | mean `exitTime − entryTime` |
@@ -402,9 +476,33 @@ Journal **screenshots** live in the `heartchart-trading` IndexedDB database
 (≤ 2 MB each) and are added to the backup file as a `screenshots` map. Restoring a
 backup without screenshots leaves existing ones in place.
 
-Restore is defensive: account, strategy, result and journal records are parsed and
-validated; records that cannot be reconstructed are dropped and reported rather
-than replaced by invented balances, prices or PnL.
+Restore is defensive and **field-level**: accounts, positions, orders, fills,
+funding entries, equity samples, replay sessions, strategy configurations,
+backtest results and journal entries are parsed and validated individually. A
+record with a non-finite quantity, a negative price, an impossible timestamp, an
+order type without its required price, or a fill larger than its order is
+**dropped**, and a state whose cash balance is not finite is quarantined as an
+empty account. Valid records are preserved. Nothing is repaired with invented
+balances, prices or PnL.
+
+Every persisted engine state also carries `engineVersion` (§12). States written
+before versioning are treated as legacy version `1` and labelled as such; they are
+never rewritten.
+
+### Simulation engine version
+
+| Version | Rules |
+| --- | --- |
+| **1** (implicit, no field) | Original engine: take-profit triggers used the stop-loss comparison, gapped protective exits could overdraw the wallet, liquidation ran after take-profit, crossing limits could slip past their limit, the display price source influenced execution, and timestamps were not validated. |
+| **2** (current) | Role-aware protective triggers, isolated-margin loss cap with an insurance ledger, liquidation-first precedence, limit-price-bounded fills, execution/display price separation, validated timestamps, live equity sampling, instrument/config validation and field-level persistence checks. |
+
+Every `EngineState` and every `BacktestResult` records `engineVersion`. Records
+without one are treated as version 1 (`isLegacySimulation`). Legacy backtest
+results are shown with a **legacy engine** badge and the report explains which
+rules were wrong; they are never rewritten, and a **Rerun** action re-executes the
+saved strategy with the current engine on the current chart (stating the
+instrument when it differs). Paper-account histories are preserved as-is and
+continue from their stored ledger.
 
 ### Removed providers
 
@@ -422,8 +520,12 @@ ever silently used.
 - Spot and perpetual modes; long and short perpetual positions.
 - Configurable isolated leverage, liquidation price and simulated liquidation.
 - Market, limit, stop-market, stop-limit, take-profit and stop-loss orders;
-  reduce-only, post-only, GTC/IOC.
-- Order cancellation and modification, partial closes, position reversal.
+  reduce-only; post-only and GTC/IOC controls in the ticket (shown only where the
+  engine supports them).
+- Isolated-margin loss cap with an explicit simulated-insurance ledger
+  (`insuranceAbsorbed`).
+- Order cancellation and modification, partial closes, position reversal,
+  protective-order clipping after partial closes.
 - Funding payments when verified historical data exists.
 - Chart overlay: entry price, pending orders, stop-loss, take-profit,
   liquidation price, position direction/size, unrealised PnL and executed-trade
@@ -431,11 +533,13 @@ ever silently used.
 - Percentage-based sizing, estimated fees and margin, order confirmation.
 - Open orders, positions, order history, fill history, account summary and
   equity sparkline.
-- Replay trading with candles-only execution and fresh-account restart.
-- Visual strategy builder, Web-Worker backtests with progress/cancel, full
-  performance report, CSV/JSON export, saved strategies and runs.
+- Replay trading with candles-only execution and a clean-ledger restart.
+- Visual strategy builder, Web-Worker backtests with progress/cancel, instrument
+  and configuration validation, full performance report, CSV/JSON export, saved
+  strategies and runs.
 - Journal with automatic import, manual entries, analytics, filters and
   export/import.
+- Simulation-engine versioning with legacy labelling and rerun.
 - Everything works without API keys, accounts, paid data or a backend.
 
 ---
@@ -451,13 +555,20 @@ ever silently used.
 - Limit fills are modelled from the candle range, not from queue position; fills
   are therefore optimistic for large orders relative to real depth.
 - Liquidation uses the isolated-margin model with a fixed maintenance rate; real
-  exchanges use risk tiers.
-- Funding is only simulated where verified historical funding data exists.
+  exchanges use risk tiers. Losses beyond the reserved collateral are written off
+  to a simulated insurance fund rather than to an auto-deleveraging counterparty.
+- Funding is only simulated where verified historical funding data exists. Live
+  paper trading receives no funding observations, so its funding figure is
+  `0 = not simulated` and the UI says so.
 - Backtests over very long ranges hold the candle array in memory; the UI caps a
   run at 60,000 bars and the worker keeps the result bounded.
 - `direction: 'both'` runs long-only with an explicit warning (see §9).
 - Saved runs are trimmed (metrics + capped equity/trades), not byte-identical to
   the live result.
+- Results produced before simulation engine v2 may be unreliable: their
+  take-profit triggers, isolated-margin accounting, liquidation precedence, limit
+  bounds and price provenance are known to be wrong. They are labelled **legacy**
+  in the report and saved-run list, never rewritten, and can be rerun.
 - IndexedDB may be unavailable in private browsing; screenshots and the candle
   cache then degrade gracefully.
 
@@ -471,13 +582,17 @@ test run, not estimates:
 
 | Scenario | Time |
 | --- | --- |
-| 20,000 hourly bars · EMA crossover strategy (2 indicators, fees + slippage) | ~266 ms |
-| 50,000 hourly bars · combined four-condition strategy (EMA, RSI, MACD, volume) | ~2.26 s |
-| 50,000 bars · indicator cache for 4 series (EMA×2, RSI, ATR, volume SMA) | ~35 ms |
+| 20,000 hourly bars · EMA crossover strategy (2 indicators, fees + slippage) | ~75 ms |
+| 50,000 hourly bars · combined four-condition strategy (EMA, RSI, MACD, volume) | ~1.00 s |
+| 50,000 bars · indicator cache for 4 series (EMA×2, RSI, ATR, volume SMA) | ~23 ms |
 | 50,000 bars · re-resolve a cached series | ~0.0 ms |
-| EMA(200) over 5,000 bars | ~1.3 ms |
-| EMA(200) over 20,000 bars | ~12 ms |
-| RSI(14) over 20,000 bars | ~6.2 ms |
+| EMA(200) over 5,000 bars | ~0.3 ms |
+| EMA(200) over 20,000 bars | ~0.9 ms |
+| RSI(14) over 20,000 bars | ~2.5 ms |
+
+The correction work added no measurable regression: the same benchmarks remain
+far below their test ceilings, and the engine's per-fill work is still O(1) in
+the number of open positions/orders of the traded market.
 
 Design choices that keep this bounded:
 
@@ -497,8 +612,19 @@ with a documented main-thread fallback for environments without workers.
 
 ## 15. Verification
 
-Automated coverage (`tests/unit/`):
+Automated coverage (`tests/unit/`, 33 files / 474 tests at the time of writing):
 
+- `trading-correctness.test.ts` — the correction suite. Independent expected
+  numbers and invariants for: take-profit triggers (never reached, exactly
+  reached, exceeded, gapped, ambiguous intrabar, live tick), stop-loss symmetry,
+  liquidation-first precedence, isolated-margin caps and the insurance ledger,
+  entry-fee reservation, partial closes and reversal, limit-price bounds,
+  display-vs-execution price separation, closing slippage, timestamp rejection,
+  live equity sampling, backtester instrument/config refusal, funding
+  provenance, ledger reconciliation, malformed persisted records, replay restart
+  isolation, and a 400-operation randomized invariant sweep (unique fills,
+  finite values, non-negative available, limit bounds). 27 of these fail against
+  the pre-fix engine.
 - `paper-trading.test.ts` — order execution, balance accounting, position maths,
   margin accounting, fees, slippage, partial closes, reversal, reduce-only,
   stop-loss/take-profit execution (including the conservative same-candle rule),
@@ -514,16 +640,24 @@ Automated coverage (`tests/unit/`):
 - `backtest-strategies.test.ts` — preset library validity and an end-to-end run.
 - `backtest-performance.test.ts` — the benchmark table above.
 - `journal.test.ts` / `journal-analytics.test.ts` — entries, import idempotency,
-  filters, analytics, CSV/JSON round trips, corrupt rows.
-- Browser tests (`tests/browser/`) cover the paper trading panel, replay trading,
-  strategy tester and journal end to end.
+  chronological partial-close basis, filters, analytics, unbounded profit factor,
+  funding availability, CSV/JSON round trips, corrupt rows.
+- Browser tests (`tests/browser/trading.spec.ts`, 9 scenarios) cover the paper
+  trading panel, limit modification, replay trading and clean restart, journal
+  auto-import, the strategy tester, mobile paper trading, mobile navigation to the
+  strategy tester and journal, and post-only/time-in-force gating.
+
+The full browser suite is 43 scenarios across 15 spec files.
 
 ---
 
 ## 16. Screenshots
 
 Captured from the isolated production preview (`http://127.0.0.1:4175`) with
-`node scripts/trading-screenshots.mjs`:
+`node scripts/trading-screenshots.mjs`. The screenshots predate the simulation
+correction pass, so the order ticket shown there does not yet include the
+post-only and time-in-force controls described in §5; the simulated/paper labels
+are unchanged.
 
 | Screenshot | Shows |
 | --- | --- |
