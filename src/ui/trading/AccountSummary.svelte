@@ -92,12 +92,24 @@
       <span>Fees paid</span>
       <b>{money(snapshot?.fees, currency, 4)}</b>
     </div>
-    <div class="cell">
+    <div
+      class="cell"
+      title="Funding is charged only from verified funding observations. Live paper trading receives no funding data, so 0 here means 'not simulated', not 'free'."
+    >
       <span>Funding paid</span>
       <b class:up={(snapshot?.funding ?? 0) < 0} class:down={(snapshot?.funding ?? 0) > 0}
         >{signedMoney(snapshot?.funding, currency, 4)}</b
       >
     </div>
+    {#if (snapshot?.insuranceAbsorbed ?? 0) > 0}
+      <div
+        class="cell"
+        title="A loss larger than a position's isolated margin. The simulated insurance fund absorbed it; the wallet did not pay it."
+      >
+        <span>Insurance absorbed</span>
+        <b>{money(snapshot?.insuranceAbsorbed, currency, 4)}</b>
+      </div>
+    {/if}
     <div class="cell wide">
       <span>Net PnL</span>
       <b class:up={(snapshot?.netPnl ?? 0) > 0} class:down={(snapshot?.netPnl ?? 0) < 0}

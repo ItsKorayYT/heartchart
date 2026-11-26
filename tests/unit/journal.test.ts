@@ -15,6 +15,7 @@ import {
 } from '../../src/lib/journal/entries'
 import {
   approxEntryTag,
+  fundingUnavailableTag,
   importFromDesk,
   importKey,
   maxImportedEntries,
@@ -536,7 +537,8 @@ describe('importing completed simulated trades', () => {
     expect(imported.instrumentDisplay).toBe('BTC/USDT')
     expect(imported.accountId).toBe('acct-1')
     expect(imported.accountName).toBe('Paper account')
-    expect(imported.tags).toEqual([])
+    // No funding payment is recorded, so the stored 0 is flagged as unknown.
+    expect(imported.tags).toEqual([fundingUnavailableTag])
     expect(imported.notes).toBe('')
     expect(imported.origin).toEqual({
       kind: 'paper',
@@ -576,7 +578,7 @@ describe('importing completed simulated trades', () => {
     expect(tradesFromAccount(open)).toEqual([])
   })
 
-  it('uses the open position price for a partial close', () => {
+  it('replays the historical basis for a partial close', () => {
     const entryFill = fill({
       id: 'fill-00001',
       orderId: 'ord-00001',
@@ -618,6 +620,126 @@ describe('importing completed simulated trades', () => {
     expect(imported.qty).toBe(1)
     expect(imported.pnl).toBe(10)
     expect(imported.direction).toBe('long')
+  })
+
+  it('keeps the basis that existed at an earlier partial close after the position grows', () => {
+    // 2 @ 100 → close 1 @ 110 → add 2 @ 130 (basis becomes 120) → close 1 @ 140.
+    // The account's current position only remembers the final 120 basis; the
+    // first exit must keep the 100 basis it actually had at the time.
+    const openFill = fill({
+      id: 'fill-open',
+      orderId: 'ord-open',
+      time: 1_000,
+      side: 'buy',
+      price: 100,
+      qty: 2,
+      notional: 200,
+      referencePrice: 100,
+    })
+    const firstClose = fill({
+      id: 'fill-close-1',
+      orderId: 'ord-close-1',
+      time: 2_000,
+      side: 'sell',
+      price: 110,
+      qty: 1,
+      notional: 110,
+      fee: 0.1,
+      referencePrice: 110,
+      // Deliberately not (110 - 100) * 1: the fill's booked PnL is kept verbatim.
+      realizedPnl: 9.5,
+      kind: 'reduce',
+    })
+    const addFill = fill({
+      id: 'fill-add',
+      orderId: 'ord-add',
+      time: 3_000,
+      side: 'buy',
+      price: 130,
+      qty: 2,
+      notional: 260,
+      referencePrice: 130,
+    })
+    const secondClose = fill({
+      id: 'fill-close-2',
+      orderId: 'ord-close-2',
+      time: 4_000,
+      side: 'sell',
+      price: 140,
+      qty: 1,
+      notional: 140,
+      fee: 0.1,
+      referencePrice: 140,
+      realizedPnl: 20,
+      kind: 'reduce',
+    })
+    const desk = account({
+      fills: [openFill, firstClose, addFill, secondClose],
+      orders: [
+        order({ id: 'ord-open', parentPositionId: 'pos-1' }),
+        order({ id: 'ord-close-1', side: 'sell', reduceOnly: true, parentPositionId: 'pos-1' }),
+        order({ id: 'ord-add', parentPositionId: 'pos-1' }),
+        order({ id: 'ord-close-2', side: 'sell', reduceOnly: true, parentPositionId: 'pos-1' }),
+      ],
+      // The enlarged, current position: same as the old importer would have used
+      // for both exits, which proves the earlier basis is no longer taken from it.
+      positions: [position({ id: 'pos-1', qty: 2, entryPrice: 120, openedAt: 1_000 })],
+    })
+    const trades = tradesFromAccount(desk)
+    expect(trades).toHaveLength(2)
+    expect(trades[0]).toMatchObject({
+      direction: 'long',
+      entryPrice: 100,
+      exitPrice: 110,
+      qty: 1,
+      entryTime: 1_000,
+      exitTime: 2_000,
+      pnl: 9.5,
+    })
+    // The later exit uses the weighted-average basis the increase actually built:
+    // (100 × 1 + 130 × 2) / 3 = 120.
+    expect(trades[1]).toMatchObject({
+      direction: 'long',
+      entryPrice: 120,
+      exitPrice: 140,
+      qty: 1,
+      entryTime: 1_000,
+      exitTime: 4_000,
+      pnl: 20,
+    })
+    // Re-importing the same fills remains idempotent.
+    const first = importFromDesk([desk], [])
+    expect(first.added).toBe(2)
+    expect(importFromDesk([desk], first.entries).added).toBe(0)
+  })
+
+  it('falls back to the recorded position basis when the opening fill is missing', () => {
+    const trimmedClose = fill({
+      id: 'fill-trimmed-close',
+      orderId: 'ord-trimmed-close',
+      time: 2_000,
+      side: 'sell',
+      price: 110,
+      qty: 1,
+      notional: 110,
+      fee: 0.1,
+      referencePrice: 110,
+      realizedPnl: 10,
+      kind: 'reduce',
+    })
+    const [imported] = tradesFromAccount(
+      account({
+        fills: [trimmedClose],
+        orders: [
+          order({ id: 'ord-trimmed-close', side: 'sell', reduceOnly: true, parentPositionId: 'pos-1' }),
+        ],
+        positions: [position({ id: 'pos-1', qty: 1, entryPrice: 105, openedAt: 900 })],
+      }),
+    )
+    // Fill history is incomplete, so the saved position is the only honest basis.
+    expect(imported.entryPrice).toBe(105)
+    expect(imported.entryTime).toBe(900)
+    expect(imported.tags).not.toContain(approxEntryTag)
   })
 
   it('splits a reversal into a closing trade and a new counter-trade', () => {
@@ -708,7 +830,7 @@ describe('importing completed simulated trades', () => {
     const [imported] = tradesFromAccount(account({ fills: [orphan] }))
     expect(imported.entryPrice).toBe(112)
     expect(imported.tags).toContain(approxEntryTag)
-    expect(imported.tags).toEqual([approxEntryTag])
+    expect(imported.tags).toEqual([approxEntryTag, fundingUnavailableTag])
     expect(imported.notes).toContain('could not be recovered')
     expect(imported.notes).toContain('112')
     expect(imported.pnl).toBe(12)
@@ -781,9 +903,41 @@ describe('importing completed simulated trades', () => {
       qty: 2,
       pnl: 20,
       leverage: 2,
-      tags: [],
+      tags: [fundingUnavailableTag],
       notes: '',
     })
+  })
+
+  it('distinguishes unverified funding from a recorded zero funding cost', () => {
+    const { entryFill, exitFill, orders } = roundTrip()
+    // The engine only books funding from verified funding points. With none
+    // recorded, the stored zero must be disclosed as unknown, not as a zero cost.
+    const [unfunded] = tradesFromAccount(account({ fills: [entryFill, exitFill], orders }))
+    expect(unfunded.funding).toBe(0)
+    expect(unfunded.tags).toContain(fundingUnavailableTag)
+    // A recorded funding payment is summed and the trade is not flagged.
+    const [funded] = tradesFromAccount(
+      account({
+        fills: [entryFill, exitFill],
+        orders,
+        funding: [
+          {
+            id: 'fund-00001',
+            accountId: 'acct-1',
+            positionId: 'pos-1',
+            marketKey: instrument.key,
+            time: 1_500,
+            rate: 0.0001,
+            amount: -0.5,
+            markPrice: 105,
+            source: 'historical',
+          },
+        ],
+      }),
+    )
+    expect(funded.funding).toBe(-0.5)
+    expect(funded.tags).not.toContain(fundingUnavailableTag)
+    expect(funded.tags).toEqual([])
   })
 
   it('keeps an import idempotent across repeated runs', () => {

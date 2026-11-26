@@ -11,6 +11,7 @@
   import type { Candle } from '../../lib/market'
   import { backtestAssumptions } from '../../lib/backtest/types'
   import type { BacktestResult, StrategyConfig, TradeExitReason } from '../../lib/backtest/types'
+  import { isLegacySimulation, simulationEngineVersion } from '../../lib/trading/types'
   import { describeGroup } from '../../lib/backtest/strategy'
   import { dateTimeLabel, duration, emptyValue, money, quantity, signedMoney, signedPct } from './format'
   import BacktestChart from './BacktestChart.svelte'
@@ -47,9 +48,19 @@
 
   function profitFactorText(value: number) {
     if (!Number.isFinite(value)) return emptyValue
-    if (value >= 999) return '∞'
+    if (metrics.profitFactorNoLoss || value >= 999) return '∞'
     return value.toFixed(2)
   }
+
+  /** Accepted states written before the correctness fixes are labelled, not rewritten. */
+  const legacy = $derived(isLegacySimulation({ engineVersion: result.engineVersion }))
+  const fundingState = $derived(
+    result.fundingSimulated === true
+      ? 'simulated'
+      : result.fundingSimulated === false
+        ? 'not-simulated'
+        : 'unknown',
+  )
 
   const ratioHint = $derived(
     metrics.ratiosUnavailable
@@ -87,8 +98,10 @@
       {
         label: 'Profit factor',
         value: profitFactorText(metrics.profitFactor),
-        tone: metrics.profitFactor >= 1 ? 'up' : metrics.profitFactor > 0 ? 'down' : 'muted',
-        title: 'Gross profit divided by gross loss; 999 (shown as ∞) means there were no losing trades.',
+        tone: metrics.profitFactorNoLoss || metrics.profitFactor >= 1 ? 'up' : metrics.profitFactor > 0 ? 'down' : 'muted',
+        title: metrics.profitFactorNoLoss
+          ? 'Gross profit with no losing trades: the ratio is mathematically unbounded, shown as ∞ rather than a finite number.'
+          : 'Gross profit divided by gross loss; n/a when there were neither profits nor losses.',
       },
       {
         label: 'Max drawdown',
@@ -115,7 +128,17 @@
         title: ratioHint,
       },
       { label: 'Total fees', value: amount(metrics.totalFees) },
-      { label: 'Total funding', value: amount(metrics.totalFunding) },
+      {
+        label: 'Total funding',
+        value: fundingState === 'simulated' ? amount(metrics.totalFunding) : 'n/a',
+        tone: fundingState === 'simulated' ? undefined : 'muted',
+        title:
+          fundingState === 'simulated'
+            ? 'Funding charged from verified historical funding points supplied for this run.'
+            : fundingState === 'not-simulated'
+              ? 'No verified funding history was supplied, so funding was NOT simulated. A zero would not mean funding was free.'
+              : 'This saved result predates explicit funding provenance, so funding cannot be labelled honestly.',
+      },
       { label: 'Exposure', value: `${metrics.exposurePct.toFixed(1)}%`, title: 'Share of simulated candles with an open position.' },
       {
         label: 'Long trades / PnL',
@@ -204,6 +227,20 @@
       <span>{signedMoney(metrics.netProfit, currency)}</span>
     </div>
   </header>
+
+  {#if result.status === 'invalid'}
+    <p class="notice invalid" role="alert" data-testid="invalid-backtest">
+      <strong>Not simulated.</strong>
+      {result.invalidReason ?? 'This configuration cannot be simulated honestly.'}
+    </p>
+  {:else if legacy}
+    <p class="notice legacy" role="status" data-testid="legacy-backtest">
+      <strong>Legacy engine result.</strong>
+      This run was produced by simulation engine v{result.engineVersion ?? 1}, before the correctness fixes
+      (take-profit trigger direction, isolated-margin loss cap, liquidation precedence, limit-price bounds).
+      Its numbers may be unreliable. Rerun the strategy with the current engine v{simulationEngineVersion} to compare.
+    </p>
+  {/if}
 
   <section class="cards" aria-label="Headline metrics">
     {#each cards as card (card.label)}
@@ -363,6 +400,23 @@
     gap: 14px;
     min-width: 0;
     font-size: 12px;
+  }
+  .notice {
+    margin: 0;
+    padding: 9px 11px;
+    border-radius: 6px;
+    line-height: 1.45;
+    font-size: 11.5px;
+  }
+  .notice.legacy {
+    color: #d7c48a;
+    background: #2b2517;
+    border: 1px solid #4a3f22;
+  }
+  .notice.invalid {
+    color: #f0a9a9;
+    background: #2c1818;
+    border: 1px solid #5a2a2a;
   }
   .report-head {
     display: flex;

@@ -1104,6 +1104,13 @@ export interface SavedBacktestRun {
   returnDistribution: ReturnBucket[]
   warnings: string[]
   assumptions: string[]
+  /** `ok` for a simulated run, `invalid` when the configuration was refused. */
+  status: 'ok' | 'invalid'
+  invalidReason?: string
+  /** Simulation engine version that produced the numbers (1 = legacy). */
+  engineVersion?: number
+  /** True when verified funding history was actually applied. */
+  fundingSimulated?: boolean
 }
 
 /** Evenly downsamples a list to at most `cap` entries, keeping both ends. */
@@ -1139,6 +1146,10 @@ export function trimBacktestResult(result: BacktestResult): SavedBacktestRun {
     returnDistribution: result.returnDistribution.map((entry) => ({ ...entry })),
     warnings: [...result.warnings],
     assumptions: [...result.assumptions],
+    status: result.status,
+    invalidReason: result.invalidReason,
+    engineVersion: result.engineVersion ?? 1,
+    fundingSimulated: result.fundingSimulated === true,
   }
 }
 
@@ -1171,9 +1182,15 @@ const metricKeys: (keyof BacktestMetrics)[] = [
 
 function parseMetrics(value: unknown): BacktestMetrics | undefined {
   if (!record(value)) return undefined
-  const metrics = { ratiosUnavailable: value.ratiosUnavailable === true } as BacktestMetrics
+  const metrics = {
+    ratiosUnavailable: value.ratiosUnavailable === true,
+    profitFactorNoLoss: value.profitFactorNoLoss === true,
+  } as BacktestMetrics
   const numeric = metrics as unknown as Record<string, number>
   for (const key of metricKeys) numeric[key] = numberOr(value[key], 0)
+  // Legacy saved runs predate the explicit flag; a capped sentinel still means
+  // "no losing trades", so the UI can label it honestly.
+  if (metrics.profitFactor >= 999 && metrics.losses === 0) metrics.profitFactorNoLoss = true
   return metrics
 }
 
@@ -1275,6 +1292,10 @@ export function parseSavedBacktestRun(value: unknown): SavedBacktestRun | undefi
     assumptions: Array.isArray(value.assumptions)
       ? value.assumptions.filter((entry): entry is string => typeof entry === 'string')
       : [],
+    status: value.status === 'invalid' ? 'invalid' : 'ok',
+    invalidReason: typeof value.invalidReason === 'string' ? value.invalidReason : undefined,
+    engineVersion: numberOr(value.engineVersion, 1),
+    fundingSimulated: value.fundingSimulated === true,
   }
 }
 
@@ -1319,6 +1340,10 @@ export function savedRunToResult(run: SavedBacktestRun): BacktestResult {
     exposure: [],
     warnings: [...run.warnings],
     assumptions: [...run.assumptions],
+    status: run.status ?? 'ok',
+    invalidReason: run.invalidReason,
+    engineVersion: run.engineVersion ?? 1,
+    fundingSimulated: run.fundingSimulated === true,
     createdAt: run.createdAt,
   }
 }

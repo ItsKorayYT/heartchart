@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   computeJournalAnalytics,
+  fundingUnavailableTag,
+  isProfitFactorUnbounded,
+  journalFundingState,
   journalMonthMs,
   journalWeekMs,
+  profitFactorDisplay,
   profitFactorNoLossCap,
   sessionBucketFor,
   weekdayNames,
@@ -159,6 +163,36 @@ describe('journal analytics totals', () => {
     ).toBe(0)
   })
 
+  it('marks an unbounded profit factor instead of presenting the 999 cap as a ratio', () => {
+    const unbounded = computeJournalAnalytics([
+      analyticsTrade({ id: 'w1', pnl: 10 }),
+      analyticsTrade({ id: 'w2', pnl: 5 }),
+    ]).totals
+    // The numeric contract keeps the documented cap for older consumers…
+    expect(unbounded.profitFactor).toBe(profitFactorNoLossCap)
+    // …but the unbounded state is now explicit, and formatting never prints it.
+    expect(unbounded.profitFactorUnbounded).toBe(true)
+    expect(isProfitFactorUnbounded(unbounded)).toBe(true)
+    const display = profitFactorDisplay(unbounded)
+    expect(display.text).toBe('∞')
+    expect(display.text).not.toBe('999.00')
+    expect(display.title).toContain('unbounded')
+    expect(display.unbounded).toBe(true)
+
+    // A journal with real losses is a computed ratio and is not marked.
+    const measured = computeJournalAnalytics([
+      analyticsTrade({ id: 'w', pnl: 10 }),
+      analyticsTrade({ id: 'l', pnl: -4 }),
+    ]).totals
+    expect(measured.profitFactor).toBe(2.5)
+    expect(measured.profitFactorUnbounded).toBeUndefined()
+    expect(isProfitFactorUnbounded(measured)).toBe(false)
+    expect(profitFactorDisplay(measured).text).toBe('2.50')
+
+    // No trades at all is zero, not unbounded.
+    expect(profitFactorDisplay(computeJournalAnalytics([]).totals).text).toBe('0.00')
+  })
+
   it('keeps average win/loss signs and break-even accounting straight', () => {
     const breakEven = computeJournalAnalytics([
       analyticsTrade({ id: 'w', pnl: 10 }),
@@ -171,6 +205,46 @@ describe('journal analytics totals', () => {
     expect(breakEven.winRate).toBe((1 / 3) * 100)
     expect(breakEven.averageWin).toBe(10)
     expect(breakEven.averageLoss).toBe(-4)
+  })
+})
+
+describe('journal analytics funding disclosure', () => {
+  it('keeps unknown funding distinct from a genuinely zero funding cost', () => {
+    const recorded = analyticsTrade({ id: 'funded', funding: -0.5 })
+    const unknown = analyticsTrade({
+      id: 'unfunded',
+      funding: 0,
+      tags: [fundingUnavailableTag],
+    })
+
+    const mixed = computeJournalAnalytics([recorded, unknown])
+    expect(mixed.funding).toEqual({ total: -0.5, tracked: 1, untracked: 1 })
+    expect(journalFundingState(mixed.funding)).toBe('partial')
+
+    const none = computeJournalAnalytics([unknown])
+    expect(none.funding).toEqual({ total: 0, tracked: 0, untracked: 1 })
+    expect(journalFundingState(none.funding)).toBe('unavailable')
+
+    const allRecorded = computeJournalAnalytics([recorded])
+    expect(allRecorded.funding).toEqual({ total: -0.5, tracked: 1, untracked: 0 })
+    expect(journalFundingState(allRecorded.funding)).toBe('recorded')
+
+    // A recorded payment of exactly zero is a known zero, not an unknown state.
+    const zeroButRecorded = computeJournalAnalytics([analyticsTrade({ id: 'zero', funding: 0 })])
+    expect(zeroButRecorded.funding).toEqual({ total: 0, tracked: 1, untracked: 0 })
+    expect(journalFundingState(zeroButRecorded.funding)).toBe('recorded')
+  })
+
+  it('never sums unknown funding into the recorded total', () => {
+    const summary = computeJournalAnalytics([
+      analyticsTrade({ id: 'a', funding: 0.25 }),
+      analyticsTrade({ id: 'b', funding: 0.75 }),
+      analyticsTrade({ id: 'c', funding: 0, tags: [fundingUnavailableTag] }),
+    ]).funding
+    expect(summary.total).toBe(1)
+    expect(summary.tracked).toBe(2)
+    expect(summary.untracked).toBe(1)
+    expectAllFinite(summary)
   })
 })
 

@@ -112,7 +112,12 @@ export interface TradingConfig {
   maintenanceMarginRate: number
   /** Default leverage offered by the order ticket (perp only). */
   defaultLeverage: number
-  /** Price source the account prefers for mark-to-market reads. */
+  /**
+   * Price source the account prefers for **display and valuation** reads.
+   * Execution never follows this preference: market and trigger orders always
+   * use the last trade price, and limit orders never fill worse than their
+   * limit. Changing it cannot change a simulated fill.
+   */
   priceSource: PriceSource
   /** Apply the configured slippage assumption. Disabled = idealised fills. */
   slippageEnabled: boolean
@@ -179,7 +184,17 @@ export interface Fill {
   /** Reference price before slippage. */
   referencePrice: number
   priceSource: PriceSource
+  /**
+   * Realised PnL booked by this fill, before its own fee and before any loss
+   * the isolated margin could not cover. `0` for a pure entry.
+   */
   realizedPnl: number
+  /**
+   * Loss this fill would have caused beyond the position's isolated margin,
+   * absorbed by the simulated insurance fund. Present only when the isolated
+   * collateral was exhausted, so the wallet never pays another position's risk.
+   */
+  insuranceAbsorbed?: number
   kind: 'entry' | 'exit' | 'reduce' | 'reverse' | 'liquidation'
 }
 
@@ -267,6 +282,12 @@ export interface AccountSnapshot {
   marginCall: boolean
   /** Free margin divided by total equity, 0..1 (perp accounts only). */
   marginRatio: number
+  /**
+   * Cumulative loss the isolated-margin model could not charge to any position
+   * and that a hypothetical insurance fund absorbed instead. The wallet never
+   * paid it, so it is reported separately rather than hidden in the balance.
+   */
+  insuranceAbsorbed: number
 }
 
 export interface EquityPoint {
@@ -278,6 +299,11 @@ export interface EquityPoint {
 /** Serialisable engine state. */
 export interface EngineState {
   accountId: string
+  /**
+   * Version of the simulation rules that produced this state. States written
+   * before the correctness fixes carry no version and are treated as legacy.
+   */
+  engineVersion?: number
   mode: AccountMode
   currency: AccountCurrency
   startingBalance: number
@@ -288,6 +314,8 @@ export interface EngineState {
   feesPaid: number
   fundingPaid: number
   paidFundingEntries: number
+  /** Cumulative loss absorbed by the simulated insurance fund (never charged). */
+  insuranceAbsorbed: number
   positions: Position[]
   orders: Order[]
   fills: Fill[]
@@ -367,6 +395,30 @@ export const defaultTradingConfig: TradingConfig = {
 /** Anything below this is treated as dust and rounded away. */
 export const dustEpsilon = 1e-9
 
+/**
+ * Version of the paper-trading execution and accounting rules.
+ *
+ * - `1` (implicit, no field): the original engine. Take-profit triggers were
+ *   inverted, gapped protective exits could overdraw the wallet, liquidation
+ *   was evaluated after take-profit, and limit/price-source provenance was
+ *   loose. Results produced by it are marked legacy in the UI.
+ * - `2`: role-aware protective triggers, isolated-margin loss cap with an
+ *   explicit insurance ledger, liquidation precedence, limit-price-bounded
+ *   fills, execution/display price separation and validated timestamps.
+ */
+export const simulationEngineVersion = 2
+
+/** Version of a persisted state, with pre-versioning states treated as legacy. */
+export function engineVersionOf(value: { engineVersion?: number } | undefined) {
+  const version = value?.engineVersion
+  return typeof version === 'number' && Number.isFinite(version) ? version : 1
+}
+
+/** True when a persisted result predates the current correctness fixes. */
+export function isLegacySimulation(value: { engineVersion?: number } | undefined) {
+  return engineVersionOf(value) < simulationEngineVersion
+}
+
 export function emptyState(
   accountId: string,
   mode: AccountMode,
@@ -377,6 +429,7 @@ export function emptyState(
   const now = Date.now()
   return {
     accountId,
+    engineVersion: simulationEngineVersion,
     mode,
     currency,
     startingBalance,
@@ -386,6 +439,7 @@ export function emptyState(
     feesPaid: 0,
     fundingPaid: 0,
     paidFundingEntries: 0,
+    insuranceAbsorbed: 0,
     positions: [],
     orders: [],
     fills: [],

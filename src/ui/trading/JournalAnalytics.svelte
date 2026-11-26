@@ -1,6 +1,11 @@
 <script lang="ts">
   /** Analytics panels for the (filtered) journal, rendered from pure SVG charts. */
-  import type { GroupStats, JournalAnalytics } from '../../lib/journal/types'
+  import type { GroupStats } from '../../lib/journal/types'
+  import {
+    journalFundingState,
+    profitFactorDisplay,
+    type JournalAnalyticsWithFunding,
+  } from '../../lib/journal/analytics'
   import JournalChart from './JournalChart.svelte'
   import { duration, money, signedMoney, signedPct } from './format'
 
@@ -9,7 +14,7 @@
     empty,
     onclear,
   }: {
-    analytics: JournalAnalytics
+    analytics: JournalAnalyticsWithFunding
     empty: boolean
     onclear?: () => void
   } = $props()
@@ -64,6 +69,19 @@
   }
 
   const totals = $derived(analytics.totals)
+  // Never print the finite 999 sentinel as if it were a measured ratio.
+  const profitFactor = $derived(profitFactorDisplay(totals))
+  const funding = $derived(analytics.funding)
+  const fundingState = $derived(journalFundingState(funding))
+  const fundingTitle = $derived(
+    fundingState === 'recorded'
+      ? 'Sum of the funding payments recorded for these trades.'
+      : fundingState === 'partial'
+        ? `${funding.untracked} of ${totals.trades} trades have no recorded funding. ` +
+          'Only recorded payments are summed; missing funding is unknown, not zero.'
+        : 'No funding payment is recorded for these trades. Funding was not simulated or ' +
+          'could not be imported, so it is unavailable rather than a zero cost.',
+  )
 </script>
 
 <section class="analytics" data-testid="journal-analytics" aria-label="Journal analytics">
@@ -84,10 +102,23 @@
         <b class={pnlClass(totals.netPnl)}>{signedMoney(totals.netPnl, '')}</b>
       </div>
       <div class="journal-metric"><small>Average PnL</small><b class={pnlClass(totals.averagePnl)}>{signedMoney(totals.averagePnl, '')}</b></div>
-      <div class="journal-metric"><small>Profit factor</small><b>{totals.profitFactor.toFixed(2)}</b></div>
+      <div class="journal-metric">
+        <small>Profit factor</small>
+        <b title={profitFactor.title} data-testid="journal-profit-factor">{profitFactor.text}</b>
+      </div>
       <div class="journal-metric"><small>Average win</small><b class="up">{signedMoney(totals.averageWin, '')}</b></div>
       <div class="journal-metric"><small>Average loss</small><b class="down">{signedMoney(totals.averageLoss, '')}</b></div>
       <div class="journal-metric"><small>Fees paid</small><b>{money(totals.totalFees, '')}</b></div>
+      <div class="journal-metric">
+        <small>Funding</small>
+        {#if fundingState === 'unavailable'}
+          <b title={fundingTitle} data-testid="journal-funding">Unavailable</b>
+        {:else}
+          <b title={fundingTitle} data-testid="journal-funding"
+            >{fundingState === 'partial' ? '≥ ' : ''}{money(funding.total, '')}</b
+          >
+        {/if}
+      </div>
       <div class="journal-metric"><small>Average hold</small><b>{duration(totals.averageHoldMs)}</b></div>
       <div class="journal-metric"><small>Wins / losses</small><b>{totals.wins} / {totals.losses}</b></div>
     </div>
@@ -257,6 +288,14 @@
       are win rates (0–100). PnL is shown without a currency because manual entries are not tied
       to one account.
     </p>
+    {#if fundingState !== 'recorded'}
+      <p class="note" data-testid="journal-funding-note">
+        Funding is summed only from recorded funding payments. {funding.untracked} trade{funding
+          .untracked === 1
+          ? ''
+          : 's'} have no funding record; that funding is unknown, not zero.
+      </p>
+    {/if}
   {/if}
 </section>
 

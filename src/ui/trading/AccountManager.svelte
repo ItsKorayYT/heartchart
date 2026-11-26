@@ -614,9 +614,10 @@
           </label>
         {/if}
         <label class="field">
-          <span>Price source</span>
+          <span>Display price source</span>
           <select
-            aria-label="Price source"
+            aria-label="Display price source"
+            title="Valuation and labels only. Execution always uses the last trade price; limit orders never fill worse than their limit, so this setting cannot change a simulated fill."
             value={configView.priceSource}
             onchange={(event) =>
               patchDraft({ priceSource: event.currentTarget.value as PriceSource })}
@@ -625,6 +626,10 @@
             <option value="mark">Mark price</option>
             <option value="mid">Book mid price</option>
           </select>
+          <small class="hint"
+            >Display only. Execution always uses the last trade price, and limit orders never
+            fill worse than their limit.</small
+          >
         </label>
       </div>
       <button
@@ -865,6 +870,11 @@
   }
   .primary:hover:not(:disabled) {
     background: rgba(182, 167, 255, 0.2);
+  }
+  .hint {
+    color: #918b9a;
+    font-size: 10px;
+    line-height: 1.4;
   }
   .note {
     color: var(--dim);

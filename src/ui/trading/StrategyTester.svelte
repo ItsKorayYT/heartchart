@@ -42,7 +42,7 @@
   import type { Candle, Interval } from '../../lib/market'
   import { download, read, save } from '../../lib/storage'
   import { instrumentSnapshot, maxSavedRuns, storageKeys } from '../../lib/trading/store'
-  import { accountCurrencies } from '../../lib/trading/types'
+  import { accountCurrencies, simulationEngineVersion } from '../../lib/trading/types'
   import type { AccountCurrency, FundingPoint } from '../../lib/trading/types'
   import type { TradingDesk } from '../../lib/trading/desk.svelte'
   import { dateTimeLabel, money, signedMoney, signedPct } from './format'
@@ -523,6 +523,16 @@
   }
 
   function finishRun(outcome: BacktestResult) {
+    // A refused configuration is not a completed run: it must never be presented
+    // or saved as one, and it must never look like "the strategy had no signals".
+    if (outcome.status === 'invalid') {
+      result = undefined
+      resultLabel = ''
+      runError = outcome.invalidReason ?? 'This configuration cannot be simulated.'
+      tab = 'builder'
+      return
+    }
+    runError = ''
     result = outcome
     resultLabel = ''
     const from = outcome.from
@@ -591,13 +601,13 @@
     }
   }
 
-  async function runStrategy() {
+  async function runStrategy(notice = '') {
     if (!canRun) return
     const options = buildOptions()
     if (!options) return
     running = true
     runError = ''
-    runNotice = ''
+    runNotice = notice
     progress = { phase: 'preparing', completed: 0, total: 1, message: 'Starting backtest' }
     try {
       const outcome = mainThreadOnly
@@ -657,6 +667,37 @@
     tab = 'results'
   }
 
+  function strategyForRun(run: SavedBacktestRun) {
+    return strategies.find((entry) => entry.id === run.strategyId)
+  }
+
+  /** True for runs written by an older simulation engine. */
+  function isLegacyRun(run: SavedBacktestRun) {
+    return (run.engineVersion ?? 1) < simulationEngineVersion
+  }
+
+  /**
+   * Reruns a saved strategy with the current engine.
+   *
+   * The saved run does not store its own candle range or capital, so this runs
+   * the strategy on the current chart and says so instead of pretending it is a
+   * byte-identical reproduction.
+   */
+  async function rerunSavedRun(run: SavedBacktestRun) {
+    const strategy = strategyForRun(run)
+    if (!strategy) return
+    draft = editableCopy(strategy)
+    tab = 'builder'
+    const target = instrument?.display ?? 'the current chart'
+    const mismatch =
+      run.instrumentDisplay && run.instrumentDisplay !== target
+        ? ` The saved run used ${run.instrumentDisplay}.`
+        : ''
+    await runStrategy(
+      `Rerunning "${strategy.name}" with the corrected engine v${simulationEngineVersion} on ${target}.${mismatch}`,
+    )
+  }
+
   function deleteSavedRun(run: SavedBacktestRun) {
     if (!confirm(`Delete the saved backtest "${run.strategyName}"?`)) return
     persistRuns(savedRuns.filter((entry) => entry.id !== run.id))
@@ -683,7 +724,10 @@
     { label: 'Win rate', value: (run) => `${run.metrics.winRate.toFixed(1)}%` },
     {
       label: 'Profit factor',
-      value: (run) => (run.metrics.profitFactor >= 999 ? '∞' : run.metrics.profitFactor.toFixed(2)),
+      value: (run) =>
+        run.metrics.profitFactorNoLoss || run.metrics.profitFactor >= 999
+          ? '∞'
+          : run.metrics.profitFactor.toFixed(2),
     },
     { label: 'Max drawdown', value: (run) => `${run.metrics.maxDrawdownPct.toFixed(2)}%` },
     {
@@ -1132,7 +1176,16 @@
                         onchange={() => toggleCompare(run.id)}
                       />
                     </td>
-                    <td>{run.strategyName}</td>
+                    <td>
+                      {run.strategyName}
+                      {#if isLegacyRun(run)}
+                        <span
+                          class="legacy-badge"
+                          title="Produced by an older simulation engine before the correctness fixes; its numbers may be unreliable."
+                          >legacy engine</span
+                        >
+                      {/if}
+                    </td>
                     <td>{run.instrumentDisplay || run.instrumentKey}</td>
                     <td>{run.interval}</td>
                     <td class="mono">
@@ -1149,10 +1202,18 @@
                     <td class="num mono">{run.metrics.totalTrades}</td>
                     <td class="num mono">{run.metrics.winRate.toFixed(1)}%</td>
                     <td class="num mono">{run.metrics.maxDrawdownPct.toFixed(2)}%</td>
-                    <td class="num mono">{run.metrics.profitFactor >= 999 ? '∞' : run.metrics.profitFactor.toFixed(2)}</td>
+                    <td class="num mono">{run.metrics.profitFactorNoLoss || run.metrics.profitFactor >= 999 ? '∞' : run.metrics.profitFactor.toFixed(2)}</td>
                     <td class="mono dim">{dateTimeLabel(run.createdAt)}</td>
                     <td class="row-actions">
                       <button data-testid="strategy-open-run" onclick={() => openSavedRun(run)}>Open</button>
+                      <button
+                        data-testid="strategy-rerun-run"
+                        disabled={!strategyForRun(run)}
+                        title={strategyForRun(run)
+                          ? `Rerun with the corrected engine v${simulationEngineVersion} on the current chart.`
+                          : 'The strategy for this run is no longer saved, so it cannot be rerun.'}
+                        onclick={() => void rerunSavedRun(run)}>Rerun</button
+                      >
                       <button class="danger" data-testid="strategy-delete-run" onclick={() => deleteSavedRun(run)}>Delete</button>
                     </td>
                   </tr>
@@ -1563,6 +1624,19 @@
   }
   .down {
     color: var(--down);
+  }
+  .legacy-badge {
+    display: inline-block;
+    margin-left: 5px;
+    padding: 0 5px;
+    border-radius: 7px;
+    font-size: 9px;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: #d7c48a;
+    background: #2b2517;
+    border: 1px solid #4a3f22;
+    vertical-align: middle;
   }
   .row-actions {
     display: flex;

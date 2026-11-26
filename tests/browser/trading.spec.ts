@@ -182,3 +182,123 @@ test('mobile layout keeps the paper trading panel usable', async ({ page }) => {
   await expect(page.getByTestId('paper-positions')).toContainText(/Long|Buy/i)
   await page.screenshot({ path: '.qa/trading-mobile.png' })
 })
+
+test('mobile navigation reaches the strategy tester and the trading journal', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await waitForMarket(page)
+
+  // At this width the desktop navigation is hidden; the mobile bar must carry
+  // both of the features that were previously unreachable on a phone.
+  await expect(page.getByTestId('mobile-strategy-tester')).toBeVisible()
+  await expect(page.getByTestId('mobile-trading-journal')).toBeVisible()
+
+  await page.getByTestId('mobile-strategy-tester').click()
+  await expect(page.getByRole('dialog', { name: 'strategies' })).toBeVisible()
+  await expect(page.getByTestId('strategy-instrument')).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await page.getByTestId('mobile-trading-journal').click()
+  await expect(page.getByRole('dialog', { name: 'journal' })).toBeVisible()
+  await expect(page.getByTestId('journal-new')).toBeVisible()
+  await page.screenshot({ path: '.qa/trading-mobile-nav.png' })
+})
+
+test('restarting replay starts from a clean practice ledger', async ({ page }) => {
+  test.setTimeout(150_000)
+  await waitForMarket(page)
+  await page.getByRole('button', { name: 'Bar replay' }).click()
+  await page.getByRole('button', { name: 'Select replay candle in this pane' }).first().click()
+  await expect(page.getByLabel('Replay cursor')).toHaveText(/UTC$/)
+
+  await openPaperPanel(page)
+  await placeMarketOrder(page, 'buy')
+  await page.getByRole('button', { name: 'Advance one candle' }).click()
+  await page.getByRole('button', { name: 'Advance one candle' }).click()
+
+  const readPractice = () =>
+    page.evaluate(() => {
+      const accounts = JSON.parse(
+        localStorage.getItem('heartchart.v1.paperTradingAccounts') ?? '[]',
+      ) as {
+        id: string
+        kind?: string
+        state: {
+          fills: unknown[]
+          positions: unknown[]
+          orders: { status: string }[]
+          clock: number
+        }
+      }[]
+      return accounts
+        .filter((account) => account.kind === 'replay')
+        .map((account) => ({
+          id: account.id,
+          fills: account.state.fills.length,
+          positions: account.state.positions.length,
+          openOrders: account.state.orders.filter((order) => order.status === 'open').length,
+          clock: account.state.clock,
+        }))
+    })
+
+  const before = await readPractice()
+  expect(before.length).toBeGreaterThan(0)
+  expect(before[0].fills).toBeGreaterThan(0)
+
+  await page.getByRole('button', { name: 'Restart replay' }).click()
+  await expect.poll(async () => (await readPractice())[0]?.fills, { timeout: 20000 }).toBe(0)
+
+  const after = await readPractice()
+  expect(after[0].positions).toBe(0)
+  expect(after[0].openOrders).toBe(0)
+  // The restarted session is anchored at the chosen cursor, not the old one.
+  expect(after[0].clock).toBeLessThanOrEqual(before[0].clock)
+
+  // The finished practice session remains archived for review.
+  const records = await page.evaluate(
+    () => JSON.parse(localStorage.getItem('heartchart.v1.replayPracticeSessions') ?? '[]').length,
+  )
+  expect(records).toBeGreaterThan(0)
+})
+
+test('the ticket exposes post-only and time-in-force only where supported', async ({ page }) => {
+  test.setTimeout(120_000)
+  await waitForMarket(page)
+  await openPaperPanel(page)
+
+  const postOnly = page.getByTestId('paper-order-post-only')
+  const timeInForce = page.getByTestId('paper-order-tif')
+  const type = page.getByTestId('paper-order-type')
+
+  await expect(postOnly).toHaveCount(0)
+  await expect(timeInForce).toHaveCount(0)
+
+  await type.selectOption('limit')
+  await expect(postOnly).toBeVisible()
+  await expect(timeInForce).toBeVisible()
+
+  await type.selectOption('stop-limit')
+  await expect(postOnly).toHaveCount(0)
+  await expect(timeInForce).toBeVisible()
+
+  await type.selectOption('take-profit')
+  await expect(postOnly).toHaveCount(0)
+  await expect(timeInForce).toHaveCount(0)
+
+  await type.selectOption('market')
+  await expect(postOnly).toHaveCount(0)
+  await expect(timeInForce).toHaveCount(0)
+
+  // A post-only limit that would take liquidity is cancelled with a reason.
+  await type.selectOption('limit')
+  const price = page.getByTestId('paper-order-price')
+  const last = Number((await price.inputValue()).replace(/,/g, '')) || 1
+  await price.fill((last * 1.1).toFixed(2))
+  await page.getByTestId('paper-order-qty').fill('0.01')
+  await postOnly.check()
+  await page.getByTestId('paper-order-review').click()
+  await page.getByTestId('paper-order-confirm').click()
+  await expect(page.getByTestId('paper-order-status')).toContainText(/post-only/i, {
+    timeout: 15000,
+  })
+})

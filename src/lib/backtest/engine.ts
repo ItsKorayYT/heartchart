@@ -22,8 +22,8 @@
  * the per-candle callback.
  */
 import { durationMs, type Candle } from '../market'
-import { PaperEngine, roundPrice } from '../trading/engine'
-import { defaultTradingConfig, settlesInto } from '../trading/types'
+import { PaperEngine, modeForMarketType, roundPrice } from '../trading/engine'
+import { defaultTradingConfig, settlesInto, simulationEngineVersion } from '../trading/types'
 import type { EquityPoint, FundingPoint, OrderSide, PriceBar, TradingConfig } from '../trading/types'
 import {
   backtestAssumptions,
@@ -59,6 +59,20 @@ const GAP_FACTOR = 1.5
 
 /** Cap on individual gap warnings so a broken feed cannot flood the result. */
 const MAX_GAP_WARNINGS = 20
+
+/**
+ * Instrument contract types the simulator can honestly settle.
+ *
+ * Cash markets get a long-only spot account; perpetual and dated future
+ * contracts get an isolated-margin perpetual account. Anything else (an
+ * unknown or unsupported contract type) is refused before a single trade is
+ * simulated instead of silently producing zero trades.
+ */
+const cashMarketTypes = new Set(['spot', 'stock', 'etf', 'index', 'forex', 'commodity'])
+const derivativeMarketTypes = new Set(['perp', 'futures'])
+
+/** Indicators that cannot produce a value without candle volume. */
+const volumeIndicators = new Set(['volume', 'volumeSma', 'vwap'])
 
 /** Abort error that matches the DOM contract but also works in plain Node. */
 export function createAbortError(): Error {
@@ -136,6 +150,8 @@ function emptyResult(
   options: BacktestOptions,
   warnings: string[],
   assumptions: string[],
+  status: 'ok' | 'invalid' = 'ok',
+  invalidReason?: string,
 ): BacktestResult {
   const startingEquity = finiteNumber(options.startingCapital, 0)
   const metrics = computeMetrics([], [], emptyMetricsInput(startingEquity))
@@ -159,8 +175,43 @@ function emptyResult(
     exposure: [],
     warnings,
     assumptions,
+    status,
+    invalidReason,
+    engineVersion: simulationEngineVersion,
     createdAt: Date.now(),
   }
+}
+
+/**
+ * Refuses configurations the simulator cannot execute honestly.
+ *
+ * A refusal is deliberately different from a strategy that simply produced no
+ * signals: the caller gets `status: 'invalid'` and a readable reason instead of
+ * an empty result that looks like a completed run.
+ */
+function validateSetup(options: BacktestOptions, bars: Candle[]): string | undefined {
+  const { instrument, config, currency } = options
+  if (!cashMarketTypes.has(instrument.type) && !derivativeMarketTypes.has(instrument.type))
+    return `${instrument.display} is a ${instrument.type} instrument, which this simulator cannot settle. Cash markets use a spot account; perpetual and futures contracts use a perpetual account.`
+  if (!instrument.key || !(instrument.tickSize > 0) || !(instrument.stepSize > 0))
+    return `${instrument.display} has no valid tick or step size, so simulated fills cannot be rounded honestly.`
+  if (!settlesInto(instrument.quote, currency))
+    return `Cannot settle ${instrument.quote} into ${currency} without an invented exchange rate. Choose an account currency in the ${instrument.quote} family.`
+  const startingCapital = finiteNumber(options.startingCapital, 0)
+  if (!(startingCapital > 0)) return 'Starting capital must be greater than zero.'
+  const mode = modeForMarketType(instrument.type)
+  if (mode === 'perp' && (!Number.isFinite(config.leverage) || config.leverage < 1))
+    return 'Leverage must be a finite number of at least 1× for a perpetual backtest.'
+  const sizing = config.positionSizing
+  if (!sizing || !Number.isFinite(sizing.value) || !(sizing.value > 0))
+    return 'Position sizing must be a positive number.'
+  if (sizing.mode !== 'fixedNotional' && sizing.mode !== 'percentEquity' && sizing.mode !== 'fixedQty')
+    return 'Position sizing mode is not supported.'
+  const refs = [...collectRefs(config.entry), ...collectRefs(config.exit)]
+  const needsVolume = refs.some((ref) => volumeIndicators.has(ref.id))
+  if (needsVolume && !bars.some((bar) => Number.isFinite(bar.volume) && bar.volume > 0))
+    return 'This strategy uses volume-based indicators, but the supplied candles carry no volume. Choose a market that reports volume or remove those conditions.'
+  return undefined
 }
 
 /**
@@ -210,19 +261,26 @@ export function runBacktest(
     return emptyResult(options, warnings, assumptions)
   }
 
+  // -- capability validation ------------------------------------------------
+  const refused = validateSetup(options, supplied)
+  if (refused) {
+    warnings.push(refused)
+    assumptions.push(
+      'An invalid configuration is refused: no trades are simulated and no metric is presented as if the strategy had run. A valid strategy with no signals reports zero trades instead.',
+    )
+    report('finalising', 1, 1, 'Configuration refused')
+    return emptyResult(options, warnings, assumptions, 'invalid', refused)
+  }
+
   // -- account / instrument setup ------------------------------------------
-  const mode = instrument.type === 'spot' ? 'spot' : 'perp'
+  const mode = modeForMarketType(instrument.type)
   const maxLeverage = instrument.maxLeverage && instrument.maxLeverage > 0 ? instrument.maxLeverage : 100
   const leverage =
     mode === 'spot' ? 1 : Math.max(1, Math.min(maxLeverage, finiteNumber(config.leverage, 1)))
   const startingCapital = Math.max(0, finiteNumber(options.startingCapital, 0))
-  if (!(startingCapital > 0))
-    warnings.push('Starting capital must be positive; no position could be sized.')
-
-  const canSettle = settlesInto(instrument.quote, currency)
-  if (!canSettle)
-    warnings.push(
-      `Cannot settle ${instrument.quote} into ${currency} without an invented exchange rate; no trades were simulated.`,
+  if (mode === 'perp' && instrument.symbol.includes(':'))
+    assumptions.push(
+      'Hyperliquid HIP-3 builder-deployed perpetuals are simulated as derivatives of the referenced asset; the underlying equity, index or commodity is never bought.',
     )
 
   const tradingConfig: TradingConfig = {
@@ -362,10 +420,13 @@ export function runBacktest(
     let exitPrice = state.entryPrice
     let liquidated = false
     for (const fill of closingFills) {
-      gross += finiteNumber(fill.realizedPnl, 0)
-      // A liquidation fill's realised PnL is already net of its own fee.
+      // Realised PnL is recorded before the fill's own fee and before any loss
+      // the isolated margin could not cover. A trade is charged what the wallet
+      // actually paid, and every fee counts — including a liquidation fee.
+      const absorbed = finiteNumber(fill.insuranceAbsorbed, 0)
+      gross += finiteNumber(fill.realizedPnl, 0) + absorbed
       if (fill.kind === 'liquidation') liquidated = true
-      else exitFees += finiteNumber(fill.fee, 0)
+      exitFees += finiteNumber(fill.fee, 0)
       exitNotional += fill.price * fill.qty
       exitQty += fill.qty
       exitTime = Math.max(exitTime, fill.time)
@@ -539,7 +600,7 @@ export function runBacktest(
     engine.observePrice(instrument, { time: bar.timestamp, price: bar.open, source: 'last' })
     if (intent.kind === 'entry') {
       if (positionFor()) return
-      const referencePrice = engine.priceFor(marketKey)?.price ?? bar.open
+      const referencePrice = engine.executionQuote(marketKey)?.price ?? bar.open
       const qty = entryQuantity(referencePrice)
       if (!(qty > 0)) {
         if (!sizeWarningIssued) {
@@ -636,6 +697,11 @@ export function runBacktest(
     }
     processedBars.push(bar)
 
+    // At this instant the candle open is the only price that exists. Observing it
+    // before funding and execution keeps both anchored to data the strategy can
+    // already see; the close is only observed by `advance` afterwards.
+    engine.observePrice(instrument, { time: bar.timestamp, price: bar.open, source: 'last' })
+
     if (pendingIntent) {
       const intent = pendingIntent
       pendingIntent = undefined
@@ -727,9 +793,11 @@ export function runBacktest(
 
   assumptions.push(
     'An open position is closed at the final candle close with a reduce-only market order (exitReason end-of-data) so end-of-data PnL and fees are included.',
-    'Protective stop-loss and take-profit orders are reduce-only stop-market orders placed right after the entry fill; the paper engine applies its documented conservative same-candle policy (stop-loss before take-profit, gap-aware trigger prices).',
-    'Opening market fills pay the adverse slippage assumption; closing fills reuse the paper engine rule and do not slip past their trigger or reference price.',
-    'Trade PnL is net of entry/exit fees and funding. MAE/MFE use the high/low of every candle held and are signed relative to the position (MAE <= 0 <= MFE, percent of entry price).',
+    'Protective stop-loss and take-profit orders are reduce-only stop-market orders placed right after the entry fill. A take-profit triggers only when price reaches its target on the favourable side; a stop-loss only when price reaches its stop on the adverse side.',
+    'When one candle reaches several levels the intrabar order is unknowable, so the conservative precedence is used: liquidation, then stop-loss, then take-profit. A liquidation never lets a take-profit close the position first.',
+    'Market-type fills (entries, discretionary exits, stop-loss fills and end-of-data closes) pay the adverse slippage assumption. Limit and take-profit fills never execute worse than their own price.',
+    'A position can lose at most its isolated margin. Any loss beyond it (a gap through the liquidation price) is absorbed by a simulated insurance fund and reported separately instead of overdrawing the account.',
+    'Trade PnL is net of entry/exit fees (including liquidation fees) and funding, and reflects what the wallet actually paid. MAE/MFE use the high/low of every candle held and are signed relative to the position (MAE <= 0 <= MFE, percent of entry price).',
     'Positions are never reversed by an opposing entry signal; the exit rule must flatten the position first.',
     'Position sizing is capped so a full-equity request still fits after fees and adverse slippage.',
   )
@@ -770,6 +838,9 @@ export function runBacktest(
     exposure,
     warnings,
     assumptions,
+    status: 'ok',
+    engineVersion: simulationEngineVersion,
+    fundingSimulated: mode === 'perp' && fundingPoints.length > 0,
     createdAt: Date.now(),
   }
 }

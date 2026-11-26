@@ -49,6 +49,12 @@ import {
 
 export type { FundingPoint }
 
+/**
+ * Minimum simulated-time gap between equity samples for tick-driven accounts.
+ * Candle-driven replay and backtests sample every bar so drawdowns stay exact.
+ */
+const liveEquitySampleMs = 60_000
+
 // ---------------------------------------------------------------------------
 // Rounding helpers
 // ---------------------------------------------------------------------------
@@ -297,8 +303,21 @@ export class PaperEngine {
     this.state.markPrices[instrument.key] = { ...point }
   }
 
-  /** Best available trade price for `market`. */
-  priceFor(market: MarketKey): PricePoint | undefined {
+  /**
+   * Price an order may execute against: the last traded price, falling back to
+   * the mark only when a provider reports no trade price at all.
+   *
+   * Execution deliberately ignores `config.priceSource`; that preference is a
+   * display choice and must never move a fill.
+   */
+  executionQuote(market: MarketKey): PricePoint | undefined {
+    const last = this.state.lastPrices[market]
+    const mark = this.state.markPrices[market]
+    return last ?? mark
+  }
+
+  /** Price the account prefers for valuation and chart labels (display only). */
+  displayQuote(market: MarketKey): PricePoint | undefined {
     const last = this.state.lastPrices[market]
     const mark = this.state.markPrices[market]
     return this.state.config.priceSource === 'last' ? last ?? mark : mark ?? last
@@ -357,7 +376,7 @@ export class PaperEngine {
         : order.type === 'stop-limit'
           ? order.limitPrice ?? order.triggerPrice
           : order.triggerPrice
-    const price = reference ?? this.priceFor(order.instrument.key)?.price
+    const price = reference ?? this.executionQuote(order.instrument.key)?.price
     if (price === undefined || !(price > 0)) return 0
     const notional = (order.qty - order.filledQty) * price
     if (this.state.mode === 'spot') return notional + feeFor(notional, this.state.config.takerFeeBps)
@@ -411,7 +430,7 @@ export class PaperEngine {
     if ((type === 'stop-market' || type === 'stop-limit') && !(triggerPrice! > 0)) {
       return this.fail(request, 'A trigger price is required for stop orders.', time)
     }
-    const reference = this.priceFor(instrument.key)
+    const reference = this.executionQuote(instrument.key)
     if (!reference) {
       return this.fail(request, `No simulated price is available for ${instrument.display} yet.`, time)
     }
@@ -582,7 +601,11 @@ export class PaperEngine {
     }
     if (order.reduceOnly) return undefined
     const margin = initialMarginFor(notional, order.leverage)
-    if (margin > this.availableBalance() + dustEpsilon)
+    // The entry fee leaves the wallet immediately, so it has to fit as well;
+    // otherwise a fill could reserve all the margin and leave a negative free
+    // balance behind it.
+    const fee = feeFor(notional, this.state.config.takerFeeBps)
+    if (margin + fee > this.availableBalance() + dustEpsilon)
       return 'Insufficient available margin for this order.'
     return undefined
   }
@@ -650,6 +673,19 @@ export class PaperEngine {
 
   // -- execution -----------------------------------------------------------
 
+  /**
+   * Keeps a fill inside the price the order actually offered.
+   *
+   * A buy limit can never pay more than its limit and a sell limit can never
+   * receive less, whatever the reference price or slippage assumption says.
+   */
+  private boundToOrderPrice(order: Order, price: number) {
+    const limit = order.limitPrice
+    if (limit === undefined || !(limit > 0)) return price
+    if (order.type !== 'limit' && order.type !== 'stop-limit') return price
+    return order.side === 'buy' ? Math.min(price, limit) : Math.max(price, limit)
+  }
+
   private execute(
     order: Order,
     referencePrice: number,
@@ -694,11 +730,17 @@ export class PaperEngine {
     }
 
     const closing = !!opposing
+    // Slippage belongs to market-type execution only. A limit order (resting or
+    // crossing on placement) and a protected take-profit never fill worse than
+    // their own price, so they are never slipped.
+    const marketLike =
+      order.type === 'market' ||
+      (order.type === 'stop-market' && order.role !== 'take-profit')
     const slipped =
-      !closing && feeRole === 'taker'
-        ? applySlippage(fillPrice, this.state.config.slippageBps, order.side, this.state.config.slippageEnabled)
+      marketLike && this.state.config.slippageEnabled
+        ? applySlippage(fillPrice, this.state.config.slippageBps, order.side, true)
         : fillPrice
-    const finalPrice = roundPrice(instrument, slipped)
+    const finalPrice = this.boundToOrderPrice(order, roundPrice(instrument, slipped))
     if (!(finalPrice > 0)) {
       order.status = 'rejected'
       order.reason = 'Slippage assumption produced an invalid price.'
@@ -777,6 +819,12 @@ export class PaperEngine {
    * Applies one fill to the position book and the wallet.
    *
    * The only place cash moves. Returns realised PnL booked by this fill.
+   *
+   * Isolated margin invariant: a position can lose at most the collateral it
+   * reserved. A closing fill whose loss (including its own fee) would exceed the
+   * released margin is floored at that margin; the difference is absorbed by the
+   * simulated insurance fund and recorded on the fill and the account, so the
+   * wallet never pays for risk another position did not reserve.
    */
   private applyFill(fill: Fill, order: Order): number {
     const instrument = order.instrument
@@ -795,8 +843,10 @@ export class PaperEngine {
       closedQty = closingQty
       releasedMargin = result.releasedMargin
       remaining = roundQty(instrument, remaining - closingQty)
-      fill.kind = closedQty > 0 && remaining > dustEpsilon ? 'reverse' : 'reduce'
+      if (fill.kind !== 'liquidation')
+        fill.kind = closedQty > 0 && remaining > dustEpsilon ? 'reverse' : 'reduce'
       if (existing.qty <= dustEpsilon) this.removePosition(existing.id)
+      else this.clipProtectiveOrders(fill.marketKey)
     }
 
     // Cash movements: spot trades move notional; perpetual trades only move fees
@@ -804,21 +854,25 @@ export class PaperEngine {
     if (this.state.mode === 'spot') {
       if (fill.side === 'buy') this.state.balance -= fill.notional
       else this.state.balance += fill.notional
-    } else if (realized !== 0) {
-      const capped =
-        fill.kind === 'liquidation' && realized < -releasedMargin ? -releasedMargin : realized
-      const net = capped - (fill.kind === 'liquidation' ? fill.fee : 0)
-      this.state.balance += net
-      if (this.state.mode === 'perp' && fill.kind === 'liquidation') {
-        this.state.realizedPnl += net
-        this.state.feesPaid += fill.fee
-        return net
+      this.state.balance -= fill.fee
+      this.state.feesPaid += fill.fee
+      this.state.realizedPnl += realized
+    } else if (closedQty > 0) {
+      const charged = realized - fill.fee
+      const floored = Math.max(charged, -releasedMargin)
+      const absorbed = charged - floored
+      this.state.balance += floored
+      this.state.realizedPnl += realized
+      this.state.feesPaid += fill.fee
+      if (absorbed < -dustEpsilon) {
+        fill.insuranceAbsorbed = -absorbed
+        this.state.insuranceAbsorbed += -absorbed
       }
-      realized = capped
+    } else {
+      // Pure entry: only the fee leaves the wallet; margin stays reserved.
+      this.state.balance -= fill.fee
+      this.state.feesPaid += fill.fee
     }
-    this.state.balance -= fill.fee
-    this.state.feesPaid += fill.fee
-    this.state.realizedPnl += realized
 
     if (remaining > dustEpsilon) {
       const current = this.positionFor(fill.marketKey)
@@ -882,9 +936,9 @@ export class PaperEngine {
     const sign = sideSign(position.side)
     const gross = (price - position.entryPrice) * qty * sign
     const closedFraction = Math.min(1, qty / position.qty)
-    const releasedMargin = position.initialMargin * closedFraction
+    const releasedMargin = Math.max(0, position.initialMargin * closedFraction)
     position.realizedPnl += gross
-    position.qty = roundQty(position.instrument, position.qty - qty)
+    position.qty = roundQty(position.instrument, Math.max(0, position.qty - qty))
     position.initialMargin = Math.max(0, position.initialMargin - releasedMargin)
     position.updatedAt = time
     if (kind !== 'liquidation') this.refreshPosition(position, price)
@@ -892,12 +946,41 @@ export class PaperEngine {
   }
 
   private removePosition(id: string) {
-    const had = this.state.positions.some((p) => p.id === id)
+    const position = this.state.positions.find((p) => p.id === id)
+    if (!position) return
+    const market = position.instrument.key
     this.state.positions = this.state.positions.filter((p) => p.id !== id)
-    if (!had) return
+    // One net position per market: every remaining protective order for it is
+    // now meaningless and would otherwise be able to close a future position.
     for (const order of [...this.openOrders()])
-      if (order.parentPositionId === id && order.role !== 'entry')
+      if (order.instrument.key === market && order.role !== 'entry')
         this.cancel(order.id, 'Position closed.', this.state.clock)
+  }
+
+  /**
+   * Resizes protective orders after a partial close.
+   *
+   * A bracket attached to a 2 BTC position must not keep trying to sell 2 BTC
+   * once half of it has been closed; an order larger than the remainder would
+   * otherwise open an unintended opposite position.
+   */
+  private clipProtectiveOrders(market: MarketKey) {
+    const position = this.positionFor(market)
+    const qty = position?.qty ?? 0
+    if (!(qty > dustEpsilon)) {
+      for (const order of [...this.openOrders()])
+        if (order.instrument.key === market && order.role !== 'entry')
+          this.cancel(order.id, 'Position closed.', this.state.clock)
+      return
+    }
+    for (const order of this.openOrders()) {
+      if (order.instrument.key !== market || order.role === 'entry') continue
+      const remaining = order.qty - order.filledQty
+      if (remaining > qty + dustEpsilon) {
+        order.qty = roundQty(order.instrument, qty + order.filledQty)
+        order.updatedAt = this.state.clock
+      }
+    }
   }
 
   private refreshPosition(position: Position, reference: number) {
@@ -923,14 +1006,24 @@ export class PaperEngine {
    * Advances the simulation by one completed candle.
    *
    * Every price available for execution comes from the supplied bar, so a replay
-   * can never see the future. Processing order:
+   * can never see the future. When only OHLC data exists the intrabar order is
+   * unknowable, so a fixed conservative precedence is used (worst outcome first):
    *
-   *   1. entry stop / stop-limit triggers    4. attached take-profit orders
-   *   2. resting entry limit orders          5. liquidation check
-   *   3. attached stop-loss orders           6. equity sample
+   *   1. liquidation of positions that were already open
+   *   2. entry stop / stop-limit triggers
+   *   3. resting entry limit orders
+   *   4. attached stop-loss orders
+   *   5. attached take-profit orders
+   *   6. liquidation sweep for positions opened by this step
+   *   7. equity sample
+   *
+   * A tick supplies one price for both high and low, so the same sequence is
+   * unambiguous there.
    */
   advance(instrument: InstrumentSnapshot, bar: PriceBar) {
-    if (!Number.isFinite(bar.timestamp) || bar.timestamp < this.state.clock) return false
+    if (!Number.isFinite(bar.timestamp) || bar.timestamp <= 0) return false
+    if (!Number.isFinite(this.state.clock)) this.state.clock = 0
+    if (bar.timestamp < this.state.clock) return false
     if (![bar.open, bar.high, bar.low, bar.close].every((v) => Number.isFinite(v) && v > 0)) return false
     const high = Math.max(bar.high, bar.open, bar.close)
     const low = Math.min(bar.low, bar.open, bar.close)
@@ -948,6 +1041,10 @@ export class PaperEngine {
   /** Applies a single trade/price observation (live paper trading). */
   tick(instrument: InstrumentSnapshot, point: PricePoint) {
     if (!Number.isFinite(point.price) || point.price <= 0) return false
+    // A malformed timestamp must never reach the clock: a NaN would disable the
+    // monotonic guard and let stale or future bars in forever.
+    if (!Number.isFinite(point.time) || point.time <= 0) return false
+    if (!Number.isFinite(this.state.clock)) this.state.clock = 0
     if (point.time < this.state.clock) return false
     this.state.instruments[instrument.key] = instrument
     this.observePrice(instrument, point)
@@ -961,8 +1058,25 @@ export class PaperEngine {
       close: point.price,
     }
     this.runPhases(instrument, bar, point.price, point.price, point.time)
+    // Live accounts are tick-driven, so their equity curve is sampled on a time
+    // budget rather than once per observed trade.
+    this.sampleEquity(point.time, liveEquitySampleMs)
     this.touch(point.time)
     return true
+  }
+
+  /**
+   * True when an order's trigger condition has been reached.
+   *
+   * A take-profit sits on the favourable side of the market (a long target above
+   * the entry, a short target below it) and a stop sits on the adverse side.
+   * Applying one comparison to both is exactly the inversion this model fixes.
+   */
+  private triggerReached(order: Order, high: number, low: number) {
+    const trigger = order.triggerPrice!
+    if (order.role === 'take-profit')
+      return order.side === 'buy' ? low <= trigger : high >= trigger
+    return order.side === 'buy' ? high >= trigger : low <= trigger
   }
 
   private runPhases(
@@ -973,6 +1087,7 @@ export class PaperEngine {
     time: number,
   ) {
     const orders = this.openOrders().filter((order) => order.instrument.key === instrument.key)
+    this.liquidate(instrument, bar, high, low, time)
     for (const order of orders)
       if (order.role === 'entry' && (order.type === 'stop-market' || order.type === 'stop-limit'))
         this.advanceConditional(order, bar, high, low, time)
@@ -982,6 +1097,8 @@ export class PaperEngine {
       this.advanceProtective(order, bar, high, low, time)
     for (const order of orders) if (order.role === 'take-profit')
       this.advanceProtective(order, bar, high, low, time)
+    // Positions opened by an entry on this step are checked once, so a gap that
+    // instantly exhausts their collateral cannot survive until the next candle.
     this.liquidate(instrument, bar, high, low, time)
   }
 
@@ -994,8 +1111,7 @@ export class PaperEngine {
     }
     const trigger = order.triggerPrice!
     if (!(trigger > 0)) return
-    const triggered = order.side === 'buy' ? high >= trigger : low <= trigger
-    if (!triggered) return
+    if (!this.triggerReached(order, high, low)) return
     order.triggeredAt = time
     order.updatedAt = time
     if (order.type === 'stop-market') {
@@ -1031,8 +1147,7 @@ export class PaperEngine {
     }
     const trigger = order.triggerPrice
     if (!trigger || !(trigger > 0)) return
-    const triggered = order.side === 'buy' ? high >= trigger : low <= trigger
-    if (!triggered) return
+    if (!this.triggerReached(order, high, low)) return
     // A take-profit is protected like a limit: a favourable gap pays no worse.
     // A stop-loss behaves like a stop-market and takes the gapped price.
     const reference =
@@ -1059,8 +1174,34 @@ export class PaperEngine {
           : markHigh >= position.liquidationPrice
       if (!breached) continue
       const qty = position.qty
+      // The documented isolated model closes a breached position at its
+      // liquidation price: that is the bankruptcy price of the reserved
+      // collateral, not a claim that the market traded there. The loss is
+      // floored at the released margin by `applyFill`; any remainder is
+      // absorbed by the simulated insurance fund.
       const price = roundPrice(position.instrument, position.liquidationPrice)
+      const mark = this.markFor(position.instrument.key)
       const fee = feeFor(qty * price, this.state.config.takerFeeBps)
+      const order: Order = {
+        id: 'liquidation',
+        accountId: this.state.accountId,
+        instrument: position.instrument,
+        side: position.side === 'long' ? 'sell' : 'buy',
+        type: 'market',
+        role: 'entry',
+        qty,
+        reduceOnly: true,
+        leverage: position.leverage,
+        timeInForce: 'IOC',
+        status: 'open',
+        filledQty: 0,
+        avgFillPrice: 0,
+        fees: 0,
+        realizedPnl: 0,
+        parentPositionId: position.id,
+        createdAt: time,
+        updatedAt: time,
+      }
       const fill: Fill = {
         id: this.nextId('fill'),
         accountId: this.state.accountId,
@@ -1068,7 +1209,7 @@ export class PaperEngine {
         positionId: position.id,
         marketKey: position.instrument.key,
         time,
-        side: position.side === 'long' ? 'sell' : 'buy',
+        side: order.side,
         price,
         qty,
         notional: qty * price,
@@ -1076,25 +1217,23 @@ export class PaperEngine {
         feeRole: 'taker',
         slippageBps: 0,
         referencePrice: price,
-        priceSource: 'mark',
+        // Provenance is the source actually used for the liquidation mark,
+        // never a hardcoded claim that a mark price existed.
+        priceSource: mark?.source ?? 'last',
         realizedPnl: 0,
         kind: 'liquidation',
       }
-      const result = this.reducePosition(position, qty, price, time, 'liquidation')
-      const net = Math.max(result.gross - fee, -result.releasedMargin)
-      fill.realizedPnl = net
+      fill.realizedPnl = this.applyFill(fill, order)
       fill.kind = 'liquidation'
       this.state.fills.push(fill)
-      this.state.balance += net
-      this.state.realizedPnl += net
-      this.state.feesPaid += fee
-      this.state.fundingPaid += 0
-      this.removePosition(position.id)
+      this.touch(time)
     }
   }
 
-  private sampleEquity(time: number) {
+  private sampleEquity(time: number, minGapMs = 0) {
+    if (!Number.isFinite(time) || time <= 0) return
     const equity = this.equityAt()
+    if (!Number.isFinite(equity) || !Number.isFinite(this.state.balance)) return
     const points = this.state.equity
     const last = points.at(-1)
     if (last && last.time === time) {
@@ -1102,6 +1241,8 @@ export class PaperEngine {
       last.balance = this.state.balance
       return
     }
+    // Live accounts are tick-driven; sampling every tick would be pure churn.
+    if (last && minGapMs > 0 && time - last.time < minGapMs) return
     points.push({ time, equity, balance: this.state.balance })
     if (points.length > 4000) {
       const kept = points.filter((_, index) => index % 2 === 0)
@@ -1202,7 +1343,7 @@ export class PaperEngine {
             ? 'Spot account cannot trade this market.'
             : 'Perpetual account cannot trade cash markets.',
       }
-    const reference = this.priceFor(instrument.key)
+    const reference = this.executionQuote(instrument.key)
     if (!reference) return { ...empty, error: 'No simulated price available yet.' }
     const qty = roundQty(instrument, Math.max(0, request.qty))
     const leverage = Math.max(
@@ -1229,14 +1370,22 @@ export class PaperEngine {
       type === 'limit' &&
       (request.side === 'buy' ? (request.limitPrice ?? 0) >= reference.price : (request.limitPrice ?? 0) <= reference.price)
     const feeRole: FeeRole = type === 'market' || type === 'stop-market' || crossingLimit ? 'taker' : 'maker'
-    const effectivePrice = closing
-      ? roundPrice(instrument, price)
-      : roundPrice(
-          instrument,
-          feeRole === 'taker'
-            ? applySlippage(price, this.state.config.slippageBps, request.side, this.state.config.slippageEnabled)
-            : price,
-        )
+    // The estimate mirrors execution: market-type fills slip adversely, limit
+    // and protected take-profit fills stay inside their own price, and closing
+    // an existing position does not opt out of the slippage assumption.
+    const marketLike =
+      type === 'market' || (type === 'stop-market' && request.role !== 'take-profit')
+    const slipped =
+      marketLike && this.state.config.slippageEnabled
+        ? applySlippage(price, this.state.config.slippageBps, request.side, true)
+        : price
+    const bounded =
+      type === 'limit' || type === 'stop-limit'
+        ? request.side === 'buy'
+          ? Math.min(slipped, request.limitPrice ?? slipped)
+          : Math.max(slipped, request.limitPrice ?? slipped)
+        : slipped
+    const effectivePrice = roundPrice(instrument, bounded)
     const notional = qty * effectivePrice
     const fee = feeFor(notional, feeRole === 'maker' ? this.state.config.makerFeeBps : this.state.config.takerFeeBps)
     const margin = this.state.mode === 'spot' ? notional + fee : initialMarginFor(notional, leverage)
@@ -1385,6 +1534,7 @@ export class PaperEngine {
       openOrders: this.openOrders(),
       marginCall: reserved > 0 && equity <= reserved * 0.5,
       marginRatio: equity > 0 ? Math.max(0, Math.min(1, 1 - reserved / equity)) : 0,
+      insuranceAbsorbed: this.state.insuranceAbsorbed,
     }
   }
 

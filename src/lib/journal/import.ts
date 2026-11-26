@@ -14,10 +14,13 @@
  *
  * Entry prices are recovered honestly, in order of trust:
  *
- *  1. the open position's recorded `entryPrice` (the account state still holds
- *     the cost basis when the close was partial),
- *  2. the volume-weighted price of the opening fill(s) replayed from the fill
- *     log (the same average-cost rule the engine uses),
+ *  1. the replayed position book: the weighted-average entry basis built by the
+ *     opening/increasing fills that precede the close in the fill log. This is
+ *     the basis that actually existed when the close happened — the account's
+ *     *current* position may have been enlarged or averaged up afterwards, so it
+ *     is never preferred for a close that the fill log can replay,
+ *  2. the account's recorded open-position `entryPrice` and `openedAt`, used only
+ *     when the fill log does not contain the opening fill (trimmed history),
  *  3. the closing fill's `referencePrice`, flagged with the `approx-entry` tag
  *     and an explanatory note. A record is still imported so history is not
  *     silently lost, but the approximation is visible and never silent.
@@ -26,8 +29,11 @@
  * from liquidation fills where the engine already nets the fee), otherwise the
  * gross price difference. `fees` is the closing fill's fee: entry fees stay on
  * the opening fill and are not folded into the closing trade. `funding` is the
- * sum of the recorded funding entries for the position when its id is known,
- * otherwise 0 — the importer never invents funding.
+ * sum of the recorded funding entries for the position when its id is known.
+ * Because the engine only books funding from verified funding points, a trade
+ * whose funding was not simulated or cannot be attributed gets the
+ * `funding-unavailable` tag: its stored `funding: 0` is a placeholder for
+ * "unknown", never a claimed zero cost.
  *
  * Import is idempotent: an entry is keyed by `origin.kind + origin.fillIds[0]`.
  * Fill ids are only unique per account (the engine numbers them per engine), so
@@ -41,6 +47,7 @@ import type {
   PaperAccount,
   PositionSide,
 } from '../trading/types'
+import { fundingUnavailableTag } from './analytics'
 import {
   compareJournalNewestFirst,
   deriveJournalPnl,
@@ -48,6 +55,9 @@ import {
   mergeJournalEntries,
 } from './entries'
 import type { JournalSource, JournalTrade } from './types'
+
+/** Re-exported so import consumers get the tag the importer applies. */
+export { fundingUnavailableTag }
 
 /** Newest imported paper/replay entries kept in the journal. */
 export const maxImportedEntries = 2000
@@ -175,9 +185,18 @@ export function tradesFromAccount(account: PaperAccount): JournalTrade[] {
       ? fill.realizedPnl
       : deriveJournalPnl(resolved.direction, entryPrice, fill.price, qty)
     const fees = finiteNumber(fill.fee) ? fill.fee : 0
+    // Funding is only knowable from recorded funding entries. Without them the
+    // stored 0 is a placeholder for "unknown", so the trade is tagged instead of
+    // presenting an invented zero cost.
+    const fundingRecorded = Boolean(
+      resolved.positionId && fundingByPosition.has(resolved.positionId),
+    )
     const funding = resolved.positionId
       ? (fundingByPosition.get(resolved.positionId) ?? 0)
       : 0
+    const tags: string[] = []
+    if (approximate) tags.push(approxEntryTag)
+    if (!fundingRecorded) tags.push(fundingUnavailableTag)
     const trade: JournalTrade = {
       // Deterministic so a re-import of the same fill keeps the same identity.
       id: 'journal-' + account.id + '-' + fill.id,
@@ -197,7 +216,7 @@ export function tradesFromAccount(account: PaperAccount): JournalTrade[] {
       pnl,
       pnlPct: journalPnlPercent(pnl, notional),
       strategy: '',
-      tags: approximate ? [approxEntryTag] : [],
+      tags,
       notes: approximate ? approxEntryNote(entryPrice) : '',
       createdAt: now,
       updatedAt: now,
@@ -288,20 +307,15 @@ export function tradesFromAccount(account: PaperAccount): JournalTrade[] {
 
     const closedQty = Math.min(fill.qty, book.qty)
     const positionId = book.positionId ?? fill.positionId ?? order?.parentPositionId
-    const position = positionId ? positions.get(positionId) : undefined
-    // The open position's cost basis survives fill trimming; the replayed book
-    // is the fallback for positions that are already fully closed.
-    const recovered =
-      position && position.instrument?.key === fill.marketKey && positiveNumber(position.entryPrice)
-        ? position
-        : undefined
     if (closedQty > 0) {
+      // The replayed book holds the basis that existed *at this close*: later
+      // fills may have enlarged/averaged the position up, so the account's
+      // current `entryPrice` must not be blended into a historical exit.
       createTrade(fill, {
         direction: book.side,
         qty: closedQty,
-        entryPrice: recovered ? recovered.entryPrice : book.entryPrice,
-        entryTime:
-          recovered && finiteNumber(recovered.openedAt) ? recovered.openedAt : book.openedAt,
+        entryPrice: positiveNumber(book.entryPrice) ? book.entryPrice : undefined,
+        entryTime: finiteNumber(book.openedAt) && book.openedAt >= 0 ? book.openedAt : undefined,
         positionId,
         leverage:
           positiveNumber(order?.leverage) && order.leverage >= 1

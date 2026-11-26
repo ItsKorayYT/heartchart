@@ -214,6 +214,7 @@ export function computeMetrics(
     breakEven,
     winRate: totalTrades > 0 ? (wins / totalTrades) * 100 : 0,
     profitFactor,
+    profitFactorNoLoss: grossProfit > 0 && grossLoss <= 0,
     averageWin,
     averageLoss,
     maxDrawdown,

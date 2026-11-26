@@ -10,6 +10,7 @@
     OrderRole,
     OrderSide,
     OrderType,
+    TimeInForce,
   } from '../../lib/trading/types'
   import type { Instrument, MarketStats } from '../../lib/exchanges/types'
   import {
@@ -45,6 +46,8 @@
     limitPrice?: number
     triggerPrice?: number
     reduceOnly: boolean
+    postOnly: boolean
+    timeInForce: TimeInForce
     leverage: number
     price: number
     fee: number
@@ -84,6 +87,11 @@
   let quoteText = $state('')
   let leverageText = $state('')
   let reduceOnly = $state(false)
+  let postOnly = $state(false)
+  let timeInForce = $state<TimeInForce>('GTC')
+  const hintUid = $props.id()
+  const postOnlyHintId = `paper-post-only-hint-${hintUid}`
+  const timeInForceHintId = `paper-tif-hint-${hintUid}`
   let tpText = $state('')
   let slText = $state('')
   let review = $state<ReviewOrder | null>(null)
@@ -122,6 +130,10 @@
       typeKey === 'take-profit' ||
       typeKey === 'stop-loss',
   )
+  // The engine only enforces post-only on plain limit orders and only models
+  // time-in-force for orders that can rest in the book.
+  const supportsPostOnly = $derived(typeKey === 'limit')
+  const supportsTimeInForce = $derived(typeKey === 'limit' || typeKey === 'stop-limit')
 
   const statsPrice = $derived(stats?.price ?? stats?.markPrice ?? stats?.midPrice)
   const referencePrice = $derived.by(() => {
@@ -185,6 +197,8 @@
       limitPrice: limitValue,
       triggerPrice: triggerValue,
       reduceOnly,
+      postOnly: supportsPostOnly ? postOnly : undefined,
+      timeInForce: supportsTimeInForce ? timeInForce : undefined,
       leverage,
     })
   })
@@ -269,6 +283,9 @@
 
   function changeType(event: Event) {
     typeKey = (event.currentTarget as HTMLSelectElement).value as TicketType
+    // Never carry a flag over to an order type the engine does not model.
+    postOnly = false
+    timeInForce = 'GTC'
     review = null
     status = null
     seedPriceFields()
@@ -332,6 +349,8 @@
       limitPrice: limitValue,
       triggerPrice: triggerValue,
       reduceOnly,
+      postOnly: supportsPostOnly && postOnly,
+      timeInForce: supportsTimeInForce ? timeInForce : 'GTC',
       leverage,
       price: entryPrice,
       fee: estimate.fee,
@@ -393,6 +412,8 @@
       limitPrice: order.limitPrice,
       triggerPrice: order.triggerPrice,
       reduceOnly: order.reduceOnly,
+      postOnly: order.postOnly,
+      timeInForce: order.timeInForce,
       leverage: order.leverage,
     })
     if (!result) {
@@ -409,11 +430,17 @@
       : result.order.limitPrice ?? result.order.triggerPrice ?? 0
     const headline = filled ? 'Paper order filled at' : 'Order resting at'
     const notes = order.reduceOnly ? [] : protectiveNotes(order)
+    const modifiers = [
+      order.postOnly ? 'post-only' : '',
+      (order.type === 'limit' || order.type === 'stop-limit') && order.timeInForce === 'IOC'
+        ? 'IOC'
+        : '',
+    ].filter(Boolean)
     status = {
       ok: true,
       text: `${headline} ${price(fillPrice, priceDecimals(instrument, fillPrice))}${
-        notes.length ? ` · ${notes.join(' · ')}` : ''
-      }`,
+        modifiers.length ? ` · ${modifiers.join(' · ')}` : ''
+      }${notes.length ? ` · ${notes.join(' · ')}` : ''}`,
     }
     qtyText = ''
     quoteText = ''
@@ -495,6 +522,45 @@
       </label>
     {/if}
   </div>
+
+  {#if supportsPostOnly || supportsTimeInForce}
+    <div class="flags">
+      {#if supportsPostOnly}
+        <label class="check">
+          <input
+            type="checkbox"
+            data-testid="paper-order-post-only"
+            aria-label="Post only"
+            aria-describedby={postOnlyHintId}
+            checked={postOnly}
+            onchange={(event) => (postOnly = event.currentTarget.checked)}
+          />
+          <span>Post only</span>
+          <small id={postOnlyHintId}>Cancelled instead of taking liquidity.</small>
+        </label>
+      {/if}
+      {#if supportsTimeInForce}
+        <label class="field">
+          <span>Time in force</span>
+          <select
+            data-testid="paper-order-tif"
+            aria-label="Time in force"
+            aria-describedby={timeInForceHintId}
+            value={timeInForce}
+            onchange={(event) => (timeInForce = event.currentTarget.value as TimeInForce)}
+          >
+            <option value="GTC">GTC</option>
+            <option value="IOC">IOC</option>
+          </select>
+          <small id={timeInForceHintId}>
+            {timeInForce === 'GTC'
+              ? 'Rests until filled or cancelled.'
+              : 'Cancels any unfilled remainder.'}
+          </small>
+        </label>
+      {/if}
+    </div>
+  {/if}
 
   <div class="grid">
     <label class="field">
@@ -680,6 +746,22 @@
           <div>
             <dt>Reduce only</dt>
             <dd>Yes</dd>
+          </div>
+        {/if}
+        {#if review.postOnly}
+          <div>
+            <dt>Post only</dt>
+            <dd>Cancelled instead of taking liquidity</dd>
+          </div>
+        {/if}
+        {#if review.type === 'limit' || review.type === 'stop-limit'}
+          <div>
+            <dt>Time in force</dt>
+            <dd>
+              {review.timeInForce === 'IOC'
+                ? 'IOC · cancels unfilled remainder'
+                : 'GTC · rests until cancelled'}
+            </dd>
           </div>
         {/if}
         {#if review.attachedTp}
@@ -878,9 +960,51 @@
     color: var(--muted);
     font-size: 11px;
   }
+  .check input[type='checkbox'] {
+    flex: none;
+    width: 13px;
+    height: 13px;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--purple);
+  }
   .check small {
     color: var(--dim);
     font-size: 10px;
+  }
+  .flags {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .flags .check {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .flags .check small {
+    flex: 1 0 100%;
+    padding-inline-start: 19px;
+    line-height: 1.35;
+  }
+  .flags .field small {
+    color: var(--dim);
+    font-size: 10px;
+    line-height: 1.35;
+  }
+  @container (min-width: 350px) {
+    .flags {
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .flags .check {
+      flex: 1 1 auto;
+      align-content: flex-start;
+    }
+    .flags .field {
+      flex: 0 0 132px;
+    }
   }
   .attached {
     margin: 0;

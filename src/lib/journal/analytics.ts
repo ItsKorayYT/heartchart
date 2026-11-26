@@ -15,7 +15,17 @@
  *    break-even trades count as trades but are neither wins nor losses.
  *  - `profitFactor` is `grossProfit / grossLoss` when losses exist. With no
  *    losses it is `profitFactorNoLossCap` when there is profit (mathematically
- *    infinite, capped to stay displayable) and 0 when there is none.
+ *    infinite, capped to stay finite in the numeric contract) and 0 when there
+ *    is none. The cap is **not a measured ratio**, so the totals also carry
+ *    `profitFactorUnbounded: true` and consumers must format through
+ *    `profitFactorDisplay()` (which renders `∞`) instead of printing the raw
+ *    number. `isProfitFactorUnbounded()` also recognises older snapshots without
+ *    the marker from the trade counts.
+ *  - Funding is only accounted when an entry has a recorded funding amount.
+ *    Entries the importer tagged `fundingUnavailableTag` have an *unknown*
+ *    funding state: their stored 0 is a placeholder, never a claimed zero cost.
+ *    The snapshot's `funding` summary counts those separately so the UI can say
+ *    "unavailable" instead of summing them as zero.
  *  - `averageLoss` is negative (the mean of the losing trades), so
  *    `averageWin > 0 > averageLoss` reads naturally.
  *  - Sessions bucket **exit time** in UTC:
@@ -53,10 +63,54 @@ const dayMs = 86_400_000
 /** Frequency basis: fixed 7-day weeks and 30-day months (documented above). */
 export const journalWeekMs = 7 * dayMs
 export const journalMonthMs = 30 * dayMs
-/** Finite stand-in for an infinite profit factor (no losing trades). */
+/**
+ * Finite numeric stand-in for an unbounded profit factor (profits, no losses).
+ *
+ * Kept for backward compatibility with persisted snapshots and the numeric
+ * contract. It is a display cap, not a measured ratio: use
+ * `profitFactorDisplay()`/`isProfitFactorUnbounded()` before rendering it.
+ */
 export const profitFactorNoLossCap = 999
+/** Tooltip explaining why an unbounded profit factor is shown as `∞`. */
+export const profitFactorUnboundedTitle =
+  'Gross profit with no losing trades: the profit factor is unbounded (there is no ' +
+  'gross loss to divide by). It is shown as ∞ and is not computed as a number.'
+/** Tag the importer adds when a trade's funding state could not be verified. */
+export const fundingUnavailableTag = 'funding-unavailable'
 /** Key used for entries with an empty strategy label. */
 export const unlabelledGroupKey = 'Unlabelled'
+
+/**
+ * Additive totals view that makes the profit-factor sentinel explicit.
+ *
+ * `profitFactor` keeps its finite numeric value for existing consumers; the
+ * optional marker is only present when the ratio is mathematically unbounded,
+ * so older snapshots and strict `toEqual` comparisons stay valid.
+ */
+export interface JournalTotalsWithSentinel extends JournalTotals {
+  profitFactorUnbounded?: boolean
+}
+
+/** Funding state of the filtered journal, split by whether it was recorded. */
+export interface JournalFundingSummary {
+  /** Sum of the funding amounts that are actually recorded. */
+  total: number
+  /** Trades with a recorded/known funding amount. */
+  tracked: number
+  /** Trades whose funding is unknown (not simulated/recorded), never zero-cost. */
+  untracked: number
+}
+
+/**
+ * Full analytics snapshot as returned by `computeJournalAnalytics`.
+ *
+ * Additive to `JournalAnalytics` (the persisted/exported contract is unchanged);
+ * `funding` and the totals marker are runtime-only analysis fields.
+ */
+export interface JournalAnalyticsWithFunding extends JournalAnalytics {
+  totals: JournalTotalsWithSentinel
+  funding: JournalFundingSummary
+}
 
 /** UTC session buckets, keyed by the readable label used in analytics. */
 export const sessionBuckets = [
@@ -157,7 +211,7 @@ function statsInOrder(
     .map((key) => groupStats(key, groups.get(key)!))
 }
 
-function totalsFor(trades: JournalTrade[]): JournalTotals {
+function totalsFor(trades: JournalTrade[]): JournalTotalsWithSentinel {
   let wins = 0
   let losses = 0
   let grossProfit = 0
@@ -179,9 +233,10 @@ function totalsFor(trades: JournalTrade[]): JournalTotals {
     holdMs += Math.max(0, finite(trade.exitTime) - finite(trade.entryTime))
   }
   const count = trades.length
+  const unbounded = grossLoss === 0 && grossProfit > 0
   const profitFactor =
-    grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? profitFactorNoLossCap : 0
-  return {
+    grossLoss > 0 ? grossProfit / grossLoss : unbounded ? profitFactorNoLossCap : 0
+  const totals: JournalTotalsWithSentinel = {
     trades: count,
     wins,
     losses,
@@ -194,6 +249,67 @@ function totalsFor(trades: JournalTrade[]): JournalTotals {
     totalFees,
     averageHoldMs: count ? holdMs / count : 0,
   }
+  // Only present when the value is the cap rather than a real ratio.
+  if (unbounded) totals.profitFactorUnbounded = true
+  return totals
+}
+
+/**
+ * True when the profit factor is mathematically unbounded (gross profit but no
+ * losing trades) and the numeric value is only the `profitFactorNoLossCap`
+ * display sentinel. Snapshots without the marker are recognised from the counts.
+ */
+export function isProfitFactorUnbounded(totals: JournalTotals): boolean {
+  const marked = (totals as JournalTotalsWithSentinel).profitFactorUnbounded
+  if (typeof marked === 'boolean') return marked
+  return totals.losses === 0 && totals.profitFactor >= profitFactorNoLossCap
+}
+
+/** How a profit factor should be presented: `∞` when unbounded, otherwise 2dp. */
+export interface ProfitFactorDisplay {
+  text: string
+  title: string
+  unbounded: boolean
+}
+
+/** Formatting used by the UI so the 999 sentinel can never render as a ratio. */
+export function profitFactorDisplay(totals: JournalTotals): ProfitFactorDisplay {
+  if (isProfitFactorUnbounded(totals))
+    return { text: '∞', title: profitFactorUnboundedTitle, unbounded: true }
+  return {
+    text: Number.isFinite(totals.profitFactor) ? totals.profitFactor.toFixed(2) : '—',
+    title: 'Gross profit divided by gross loss.',
+    unbounded: false,
+  }
+}
+
+/** Funding state of the journal as a whole. */
+export type JournalFundingState = 'recorded' | 'partial' | 'unavailable'
+
+/**
+ * Classifies the funding summary. `unavailable` means no trade has a recorded
+ * funding payment, so the UI must not present a zero cost; `partial` means some
+ * trades are unknown and only the recorded payments are summed.
+ */
+export function journalFundingState(summary: JournalFundingSummary): JournalFundingState {
+  if (summary.tracked === 0) return 'unavailable'
+  return summary.untracked > 0 ? 'partial' : 'recorded'
+}
+
+function fundingFor(trades: JournalTrade[]): JournalFundingSummary {
+  let total = 0
+  let tracked = 0
+  let untracked = 0
+  for (const trade of trades) {
+    const tags = Array.isArray(trade.tags) ? trade.tags : []
+    if (tags.includes(fundingUnavailableTag)) {
+      untracked += 1
+      continue
+    }
+    tracked += 1
+    total += finite(trade.funding)
+  }
+  return { total, tracked, untracked }
 }
 
 function streaksFor(chronological: JournalTrade[]): JournalStreaks {
@@ -282,7 +398,7 @@ function normaliseNumbers(value: unknown): unknown {
  * The input is not mutated; the result is ordered deterministically (exit time,
  * id) and every number is finite.
  */
-export function computeJournalAnalytics(entries: JournalTrade[]): JournalAnalytics {
+export function computeJournalAnalytics(entries: JournalTrade[]): JournalAnalyticsWithFunding {
   const trades = Array.isArray(entries) ? entries : []
   const chronological = trades
     .slice()
@@ -306,7 +422,7 @@ export function computeJournalAnalytics(entries: JournalTrade[]): JournalAnalyti
   }
 
   const byDirection = groupBy(trades, (trade) => trade.direction)
-  const analytics: JournalAnalytics = {
+  const analytics: JournalAnalyticsWithFunding = {
     totals: totalsFor(trades),
     byInstrument: statsAlphabetical(
       trades,
@@ -341,6 +457,7 @@ export function computeJournalAnalytics(entries: JournalTrade[]): JournalAnalyti
     drawdown,
     monthly: monthlyFor(trades),
     frequency: frequencyFor(trades),
+    funding: fundingFor(trades),
   }
-  return normaliseNumbers(analytics) as JournalAnalytics
+  return normaliseNumbers(analytics) as JournalAnalyticsWithFunding
 }

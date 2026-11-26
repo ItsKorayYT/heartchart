@@ -14,6 +14,7 @@ import {
   loadActiveAccountId,
   nextAccountName,
   parseAccount,
+  parseReplayRecord,
   saveAccounts,
   saveActiveAccountId,
   storageKeys,
@@ -35,6 +36,7 @@ import {
   type ReplayRecord,
   type TradingConfig,
 } from './types'
+import { newReplayRef, resetPracticeEngine } from './replay-session'
 
 export interface TradingPreferences {
   defaultMode: AccountMode
@@ -110,7 +112,9 @@ export class TradingDesk {
     this.preferences = parseTradingPreferences(read<unknown>(storageKeys.preferences, null))
     const records = read<unknown>(storageKeys.replayRecords, [])
     this.replayRecords = Array.isArray(records)
-      ? records.filter((row): row is ReplayRecord => !!row && typeof row === 'object' && typeof (row as ReplayRecord).id === 'string')
+      ? records
+          .map((row) => parseReplayRecord(row))
+          .filter((row): row is ReplayRecord => !!row)
       : []
     this.engines.clear()
     for (const account of this.accounts) this.engines.set(account.id, new PaperEngine(account.state))
@@ -278,12 +282,7 @@ export class TradingDesk {
     if (!engine || !account) return false
     const balance =
       startingBalance && startingBalance > 0 ? startingBalance : account.startingBalance
-    engine.reset(balance)
-    if (clearMarketData) {
-      engine.state.lastPrices = {}
-      engine.state.markPrices = {}
-      engine.state.clock = 0
-    }
+    resetPracticeEngine(engine, balance, clearMarketData)
     account.startingBalance = balance
     account.updatedAt = Date.now()
     this.commit()
@@ -522,14 +521,57 @@ export class TradingDesk {
       mode: input.mode ?? (this.preferences.defaultMode),
       currency: input.currency ?? this.preferences.defaultCurrency,
       startingBalance: input.startingBalance ?? this.preferences.defaultBalance,
-      replay: {
+      replay: newReplayRef({
         sessionId,
         marketKey: input.marketKey,
         interval: input.interval,
-        startedAt: input.through,
-        cursor: input.through,
-      },
+        through: input.through,
+      }),
     })
+    return account
+  }
+
+  /**
+   * Starts a replay practice session from a completely clean slate.
+   *
+   * Any previous practice session is archived first, then its ledger (fills,
+   * orders, funding, equity samples) and every cached price is cleared and the
+   * simulation clock is returned to zero. The new cursor is anchored at
+   * `through` afterwards. A restarted session therefore owns no position, no
+   * pending order and no price from a later point in history.
+   */
+  startReplaySession(input: {
+    marketKey: string
+    interval: string
+    through: number
+    startingBalance?: number
+    currency?: AccountCurrency
+    mode?: AccountMode
+  }) {
+    const previous = this.activeReplayAccount()
+    let account: PaperAccount
+    if (previous) {
+      if (previous.state.fills.length > 0 || previous.state.orders.length > 0)
+        this.finishReplaySession('Restarted replay session')
+      this.resetAccount(previous.id, previous.startingBalance, true)
+      account = previous
+    } else {
+      account = this.createAccount({
+        kind: 'replay',
+        mode: input.mode ?? this.preferences.defaultMode,
+        currency: input.currency ?? this.preferences.defaultCurrency,
+        startingBalance: input.startingBalance ?? this.preferences.defaultBalance,
+      })
+    }
+    account.replay = newReplayRef({
+      sessionId: crypto.randomUUID(),
+      marketKey: input.marketKey,
+      interval: input.interval,
+      through: input.through,
+    })
+    account.updatedAt = Date.now()
+    this.activeId = account.id
+    this.commit()
     return account
   }
 
@@ -575,9 +617,7 @@ export class TradingDesk {
     const account = this.activeReplayAccount()
     if (!account) return false
     const cursor = account.replay?.startedAt
-    if (!this.resetAccount(account.id, startingBalance)) return false
-    const engine = this.engineFor(account.id)
-    if (engine && cursor) engine.state.clock = 0
+    if (!this.resetAccount(account.id, startingBalance, true)) return false
     if (account.replay) account.replay.cursor = cursor ?? account.replay.cursor
     this.commit()
     return true

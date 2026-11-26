@@ -425,33 +425,15 @@
     if (!session) return
     const active = tradingDesk.activeAccount()
     if (active?.kind === 'live') liveTradingSelection = active.id
-    const reusable =
-      active?.kind === 'replay' &&
-      active.replay?.marketKey === market &&
-      active.replay.interval === interval &&
-      active.state.fills.length === 0
-    if (active?.kind === 'replay') {
-      if (reusable) {
-        tradingDesk.resetAccount(active.id, undefined, true)
-        if (active.replay) {
-          active.replay.startedAt = through
-          active.replay.cursor = through
-          active.replay.endedAt = undefined
-        }
-        replayAccountId = active.id
-        tradingDesk.flush()
-      } else {
-        tradingDesk.finishReplaySession()
-      }
-    }
-    if (!replayAccountId || tradingDesk.accountFor(replayAccountId)?.kind !== 'replay') {
-      const account = tradingDesk.beginReplaySession({
-        marketKey: market,
-        interval,
-        through,
-      })
-      replayAccountId = account.id
-    }
+    // `startReplaySession` archives and fully resets any previous practice
+    // account: no fill, order, funding record, equity sample or cached price from
+    // an earlier (possibly later) cursor can survive into the restarted session.
+    const account = tradingDesk.startReplaySession({
+      marketKey: market,
+      interval,
+      through,
+    })
+    replayAccountId = account.id
     void seedReplayTrading(through)
   }
 
@@ -2186,7 +2168,25 @@
         tradeDock = !tradeDock
         close()
       }}><Wallet />Paper</button
-    ><button
+    >{#if !replay}<button
+        class="mobile-strategies"
+        aria-label="Strategy tester"
+        title="Strategy tester"
+        data-testid="mobile-strategy-tester"
+        onclick={() => {
+          tradeDock = false
+          open('strategies')
+        }}><FlaskConical />Test</button
+      ><button
+        class="mobile-journal"
+        aria-label="Trading journal"
+        title="Trading journal"
+        data-testid="mobile-trading-journal"
+        onclick={() => {
+          tradeDock = false
+          open('journal')
+        }}><NotebookPen />Journal</button
+      >{/if}<button
       onclick={() => open('tools')}><PencilRuler />Draw</button
     ><button onclick={() => open('application')}><Settings2 />Settings</button>
   </nav>
@@ -2438,6 +2438,8 @@
   @media (max-width: 700px) {
     .screen-navigation, .replay-toggle span, .alert-toggle span { display: none; }
     .screener-dialog { width: 100%; }
+    /* Nine destinations must fit a phone without losing their labels. */
+    .mobile-nav button { min-width: 0; font-size: 8px; gap: 2px; padding: 0 1px; }
     .mobile-nav:has(.mobile-screener) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     .mobile-nav:has(.mobile-screener):has(.mobile-paper) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   }

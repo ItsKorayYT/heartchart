@@ -209,6 +209,13 @@ export interface BacktestMetrics {
   shortPnl: number
   /** True when the annualisation basis could not be computed honestly. */
   ratiosUnavailable: boolean
+  /**
+   * True when there were profits and no losing trades, so the profit factor is
+   * mathematically unbounded. The numeric field then carries the internal
+   * sentinel; this flag is what the UI and exports must use to show `∞` instead
+   * of pretending the sentinel is a computed ratio.
+   */
+  profitFactorNoLoss: boolean
 }
 
 export interface MonthlyReturn {
@@ -248,6 +255,21 @@ export interface BacktestResult {
   warnings: string[]
   /** Simulation assumptions that apply to this run. */
   assumptions: string[]
+  /**
+   * `ok` — the configuration was simulated (even if it produced no trades).
+   * `invalid` — the run was refused because the instrument, data or settings
+   * cannot be simulated honestly. Never used for "the strategy had no signals".
+   */
+  status: 'ok' | 'invalid'
+  /** Human-readable reason when `status` is `invalid`. */
+  invalidReason?: string
+  /** Version of the simulation rules that produced these numbers. */
+  engineVersion?: number
+  /**
+   * True when verified historical funding points were supplied and charged.
+   * When false, `metrics.totalFunding` being 0 means "not simulated", not "free".
+   */
+  fundingSimulated?: boolean
   createdAt: number
 }
 
