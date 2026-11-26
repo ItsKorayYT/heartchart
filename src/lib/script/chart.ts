@@ -158,6 +158,9 @@ export function displayScript(
     id,
     paneId,
     shortName: title,
+    ...(paneId !== 'candle_pane' && result.plots.some((plot) => plot.kind === 'histogram')
+      ? { minValue: 0, maxValue: 0 }
+      : {}),
     figures,
     calc: (list) => list.map(({ timestamp }) => rows[timestamps.get(timestamp) ?? -1] ?? {}),
     draw: drawPlots(result.plots, instance.plotColor) as NonNullable<IndicatorCreate['draw']>,

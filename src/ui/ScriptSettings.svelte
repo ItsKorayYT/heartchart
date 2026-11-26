@@ -55,7 +55,9 @@
   <small>Version {instance.version.id.slice(0, 8)}</small>
   <section class="fields" aria-label="Script inputs">
     {#each script.inputs as input (input.id)}
-      {@const value = instance.inputs[input.id] ?? input.default}
+      {@const value = Object.hasOwn(instance.inputs, input.id)
+        ? instance.inputs[input.id]
+        : input.default}
       <label>
         <span
           >{input.title}{#if input.description}<small>{input.description}</small>{/if}</span

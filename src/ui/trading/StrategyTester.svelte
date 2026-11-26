@@ -525,7 +525,7 @@
       interval,
       bars: scriptSource ? bars.filter((bar) => candleEnd(bar.timestamp, interval) <= cutoff) : bars,
       ...(scriptSource ? { script: scriptSource, scriptVolumeAvailable: supportsVolume(instrument) } : {}),
-      config: $state.snapshot(draft),
+      config: draft,
       startingCapital,
       currency,
       fees: { makerFeeBps, takerFeeBps },
@@ -599,7 +599,7 @@
     }
     client ??= createBacktestClient()
     try {
-      return await client.run(options, (next) => (progress = next))
+      return await client.run($state.snapshot(options), (next) => (progress = next))
     } catch (error) {
       if (isAbortError(error)) {
         runNotice = 'Backtest cancelled.'

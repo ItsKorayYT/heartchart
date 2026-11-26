@@ -22,9 +22,11 @@
     createDocument,
     draftsKey,
     instantiateTemplate,
+    lastDocumentKey,
     libraryKey,
     newVersion,
     parseDrafts,
+    parseLastDocument,
     parseLibrary,
     parseScriptTemplates,
     scriptTemplatesKey,
@@ -68,7 +70,7 @@
   let library = $state.raw(stored(libraryKey, parseLibrary, []))
   let drafts = $state.raw(stored(draftsKey, parseDrafts, {}))
   let templates = $state.raw(stored(scriptTemplatesKey, parseScriptTemplates, {}))
-  let docId = $state(untrack(() => read('scriptLastDocument', 'draft')))
+  let docId = $state(untrack(() => stored(lastDocumentKey, parseLastDocument, 'draft')))
   let selected = $derived(library.find((entry) => entry.id === docId))
   let activeId = $state(untrack(() => initialId))
   let active = $derived(instances.find((entry) => entry.id === activeId))
@@ -142,7 +144,7 @@
   function open(id: string, fallback: string) {
     docId = id
     source = drafts[id] ?? fallback
-    save('scriptLastDocument', id)
+    save(lastDocumentKey, id)
     editorKey++
     metadataOpen = false
     libraryOpen = false
@@ -830,6 +832,7 @@
     }
     .studio-toolbar button {
       padding-inline: 5px;
+      font-size: 12px;
     }
     .runtime {
       display: none;

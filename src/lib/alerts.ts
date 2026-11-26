@@ -1,4 +1,4 @@
-import { parseMarketKey } from './exchanges/identity'
+import { isSyntheticKey, parseMarketKey } from './exchanges/identity'
 import type { MarketStats } from './exchanges/types'
 import { change } from './market'
 
@@ -116,7 +116,8 @@ export function isAlertEvent(value: unknown): value is AlertEvent {
   if (!value || typeof value !== 'object') return false
   const event = value as Partial<AlertEvent>
   return typeof event.id === 'string' && typeof event.name === 'string' &&
-    typeof event.message === 'string' && !!parseMarketKey(event.market) &&
+    typeof event.message === 'string' &&
+    (!!parseMarketKey(event.market) || (event.condition === 'script' && isSyntheticKey(event.market))) &&
     (isAlertCondition(event.condition) || (event.condition === 'script' && !!event.script &&
       typeof event.script.version === 'string' && typeof event.script.instance === 'string' &&
       typeof event.script.rule === 'string' && Number.isFinite(event.script.bar))) &&

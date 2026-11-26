@@ -5,6 +5,7 @@ import type { ScriptInputs } from './runtime'
 
 export const libraryKey = 'scriptLibrary'
 export const draftsKey = 'scriptDrafts'
+export const lastDocumentKey = 'scriptLastDocument'
 export const scriptTemplatesKey = 'scriptTemplates'
 export const indicatorTemplateScriptsKey = 'indicatorTemplateScripts'
 export const chartId = (id: string) => 'hcs:' + id
@@ -83,6 +84,11 @@ function isDocument(value: unknown): value is ScriptDocument {
 export function parseLibrary(value: unknown): ScriptDocument[] {
   if (!Array.isArray(value) || !value.every(isDocument) || !unique(value))
     throw Error('Invalid Heartchart Script library.')
+  return value
+}
+
+export function parseLastDocument(value: unknown): string {
+  if (!identifier(value)) throw Error('Invalid last Heartchart Script document.')
   return value
 }
 
