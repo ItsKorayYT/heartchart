@@ -28,6 +28,7 @@ export type ExchangeId =
   // Traditional market data aggregators (browser key or server proxy needed).
   | 'twelvedata'
   | 'eodhd'
+  | 'ecb'
 
 export const exchangeIds: ExchangeId[] = [
   'hyperliquid',
@@ -47,6 +48,7 @@ export const exchangeIds: ExchangeId[] = [
   'bitfinex',
   'twelvedata',
   'eodhd',
+  'ecb',
 ]
 
 /**
@@ -142,6 +144,8 @@ export interface InstrumentFeatures {
   openInterest?: boolean
   /** True when `volume` carries a meaningful quantity. */
   volume?: boolean
+  /** History includes the reported aggressor buy side. */
+  buyVolumeHistory?: boolean
 }
 
 /** A tradable or quotable instrument discovered from a provider. */
@@ -175,6 +179,8 @@ export interface Instrument {
   timeframes: Interval[]
   minNotional?: number
   synthetic?: SyntheticDefinition
+  /** Provider publishes discrete reference observations instead of trade candles. */
+  reference?: boolean
 
   // ---- Global market metadata (all optional, additive) -------------------
   /** Asset class. Absent means `crypto` for backward-compatible records. */
@@ -296,7 +302,16 @@ export interface CandlePage {
   pageSize: number
 }
 
+export interface ReferencePoint {
+  timestamp: number
+  date: string
+  value: number
+  /** Original decimal representation as published by the source. */
+  published: string
+}
+
 export interface Capabilities {
+  references?: boolean
   discovery: boolean
   candles: boolean
   liveCandles: boolean
@@ -361,6 +376,7 @@ export interface ExchangeProvider {
     signal: AbortSignal,
   ): Promise<Record<MarketKey, MarketStats>>
   candles(query: CandleQuery, signal: AbortSignal): Promise<CandlePage>
+  referencePoints?(instrument: Instrument, signal: AbortSignal): Promise<ReferencePoint[]>
   fundingHistory?(
     instrument: Instrument,
     range: AnalyticsWindow,

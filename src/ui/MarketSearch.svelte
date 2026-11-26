@@ -62,7 +62,7 @@
     ['crypto', 'Crypto'],
     ['equity', 'Stocks'],
     ['etf', 'ETFs'],
-    ['forex', 'Forex'],
+    ['forex', 'FX & references'],
     ['commodity', 'Commodities'],
     ['index', 'Indices'],
     ['futures', 'Futures'],
@@ -167,6 +167,7 @@
       : NaN
   }
   function typeLabel(instrument: Instrument) {
+    if (instrument.reference) return 'REFERENCE'
     if (instrument.type === 'perp')
       return instrument.instrumentType === 'HIP-3 perpetual' ? 'HIP-3 PERP' : 'PERP'
     if (instrument.type === 'spot') return 'SPOT'
@@ -338,17 +339,18 @@
         ><Coin symbol={instrument.base} /><span class="result-lines"
           ><b>{instrument.display}</b><small
             >{instrument.name ?? marketName(instrument.base)}
+            {#if instrument.reference}· Source: ECB statistics{/if}
             {#if instrument.listingExchange && instrument.listingExchange !== exchangeMeta[instrument.exchange].label}· {instrument.listingExchange}{/if}</small
           ></span
         ><span class="result-venue"
           ><em class="exchange-tag"
             ><i style:background={exchangeMeta[instrument.exchange].color}
             ></i>{exchangeLabel(instrument.exchange)}</em
-          ><em class="type-tag">{typeLabel(instrument)}</em
+          ><em class="type-tag" class:reference-tag={instrument.reference}>{typeLabel(instrument)}</em
           ><em
             class="latency-tag"
             class:delayed={latency === 'delayed' || latency === 'eod' || latency === 'historical'}
-            title={latency === 'realtime'
+            title={instrument.reference ? 'Daily observations on TARGET working days · history since first publication · no traded volume' : latency === 'realtime'
               ? 'Provider reports real-time data'
               : 'Provider reports ' + latency + ' data'}
             >{latency === 'realtime'
@@ -360,12 +362,12 @@
                   : latency === 'historical'
                     ? 'HISTORICAL'
                     : 'LATENCY?'}</em
-          ><em class="asset-tag" title={sessionHint(instrument)}
+          ><em class="asset-tag" class:reference-asset={instrument.reference} title={sessionHint(instrument)}
             >{instrument.assetClass ? assetClassLabel(instrument.assetClass) : ''}{#if instrument.linkedAssetClass}&nbsp;· {assetClassLabel(instrument.linkedAssetClass)}-linked{/if}</em
           ></span
         ><span
           class="result-price"
-          title={row?.markPrice != null
+          title={instrument.reference ? 'Published ECB reference rate' : row?.markPrice != null
             ? 'Mark price'
             : row?.midPrice != null
               ? 'Mid price'

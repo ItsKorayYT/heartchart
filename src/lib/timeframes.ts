@@ -13,9 +13,10 @@ export function bucketStart(timestamp: number, frame: Interval) {
   return origin + Math.floor((timestamp - origin) / width) * width
 }
 
-export function timeframeSource(market: Pick<Instrument, 'timeframes' | 'exchange' | 'synthetic'>, frame: Interval, utc = false) {
+export function timeframeSource(market: Pick<Instrument, 'timeframes' | 'exchange' | 'synthetic' | 'reference'>, frame: Interval, utc = false) {
   const localBoundary = utc && market.exchange === 'okx' && durationMs(frame) > 14400000
   if (market.timeframes.includes(frame) && !localBoundary) return frame
+  if (market.reference) return undefined
   if (market.synthetic) return frame === '1M' ? undefined : frame
   if (frame === '1M') return undefined
   const width = durationMs(frame)

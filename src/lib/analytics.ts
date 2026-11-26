@@ -92,12 +92,12 @@ export function alignAnalytics(bars: { timestamp: number }[], interval: Interval
   })
 }
 
-type Request = { controller: AbortController; consumers: number; result: Promise<AnalyticsPoint[]> }
-export class AnalyticsHistory {
-  private pending = new Map<string, Request>()
-  private cache = new Map<string, { expires: number; points: AnalyticsPoint[] }>()
+type Request<Point> = { controller: AbortController; consumers: number; result: Promise<Point[]> }
+export class AnalyticsHistory<Point = AnalyticsPoint> {
+  private pending = new Map<string, Request<Point>>()
+  private cache = new Map<string, { expires: number; points: Point[] }>()
 
-  async get(key: string, load: (signal: AbortSignal) => Promise<AnalyticsPoint[]>, signal: AbortSignal) {
+  async get(key: string, load: (signal: AbortSignal) => Promise<Point[]>, signal: AbortSignal) {
     signal.throwIfAborted()
     const cached = this.cache.get(key)
     if (cached && cached.expires > Date.now()) return cached.points

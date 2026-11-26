@@ -49,6 +49,7 @@
   import Coin from './ui/Coin.svelte'
   import Sidebar from './ui/Sidebar.svelte'
   import ChartView from './ui/ChartView.svelte'
+  import ReferenceChart from './ui/ReferenceChart.svelte'
   import ReplayControls from './ui/ReplayControls.svelte'
   import MarketStatusBadge from './ui/MarketStatusBadge.svelte'
   import { admittedIds, providerFor } from './lib/exchanges'
@@ -308,6 +309,9 @@
     ['6M', '1d', 180],
     ['1Y', '1d', 365],
   ] as const
+  const referenceRanges = [['1M', 31], ['3M', 92], ['6M', 183], ['1Y', 366], ['All', 0]] as const
+  const referenceDays = $derived(referenceRanges.find(([label]) => label === selectedRange)?.[1] ?? 366)
+  const referenceLimit = 'ECB reference rates publish one observation per working day.'
   const modeItems = [
     ['candles', 'Candles', ChartCandlestick],
     ['line', 'Line', ChartLine],
@@ -358,6 +362,8 @@
       ? 'Historical replay'
       : !online
       ? 'Offline'
+      : instrument?.reference
+        ? 'Daily reference'
       : connected
         ? 'Live feed'
         : instrument?.synthetic
@@ -503,7 +509,9 @@
       const inst = source.instrument(key)
       if (!inst) {
         const venue = parseMarketKey(key)?.exchange
-        if (venue && options.enabled[venue]) untrack(() => void source.hub.ensureMarket(key))
+        if (providerFor(venue) && venue && options.enabled[venue]) untrack(() => void source.hub.ensureMarket(key))
+      } else if (inst.reference) {
+        continue
       } else if (channel === 'trades') {
         stops.push(untrack(() => source.hub.subscribeTrades(key, (trades) => {
           for (const trade of [...trades].sort((a, b) => a.time - b.time))
@@ -534,6 +542,7 @@
   const discoveryRequests = new Set<ExchangeId>()
   const discoveryRequestsForSynthetic = new Set<MarketKey>()
   function pickReplay() {
+    if (instrument?.reference) return
     replayOpen = true
     replayPicking = !replayPicking
     replayPlaying = false
@@ -753,6 +762,8 @@
     recent = [key, ...recent.filter((k) => k !== key)].slice(0, 20)
     save('recentMarkets', recent)
     const target = session?.instrument(key)
+    selectedRange = ''
+    rangeRequest = null
     for (const p of desk.panes)
       if (p.id === pane.id || desk.linkMarket) {
         p.market = key
@@ -800,6 +811,10 @@
     const frame = String(timeframeAmount) + timeframeUnit
     if (!isInterval(frame)) {
       timeframeMessage = 'Enter a positive whole number.'
+      return
+    }
+    if (instrument?.reference) {
+      timeframeMessage = 'Reference observations are published once per working day.'
       return
     }
     if (instrument && !timeframeSource(instrument, frame)) {
@@ -861,6 +876,10 @@
     }
   }
   function draw(s: string) {
+    if (instrument?.reference) {
+      tell(referenceLimit)
+      return
+    }
     view?.visible(true)
     view?.draw(s)
     close()
@@ -935,6 +954,10 @@
   }
   function run(k: Command | string) {
     close()
+    if (instrument?.reference && ['replay', 'profile', 'analytics', 'indicators', 'tools', 'fit', 'export', 'csv'].includes(k)) {
+      tell('This feature needs transaction candles. ECB publishes daily reference observations.')
+      return
+    }
     if (k === 'replay') {
       if (replayOpen) exitReplay()
       else pickReplay()
@@ -1137,7 +1160,7 @@
       >
       {#if !replay}<button class="screen-navigation" aria-label="Market screener" title="Market screener"
         onclick={() => open('screener')}><ScanSearch size={15} />Screener</button>{/if}
-      {#if !replay}<button class="screen-navigation" aria-label="Market analytics" title="Market analytics"
+      {#if !replay && !instrument?.reference}<button class="screen-navigation" aria-label="Market analytics" title="Market analytics"
         onclick={() => open('analytics')}><Activity size={15} />Analytics</button>{/if}
     </nav>
     <div class="app-actions">
@@ -1178,7 +1201,7 @@
             >{instrument?.display ?? marketLabel(market)}</b
           ><em>{instrument?.synthetic
               ? 'SYNTHETIC'
-              : typeBadge(instrument?.type)}</em></span
+              : instrument?.reference ? 'REFERENCE' : typeBadge(instrument?.type)}</em></span
         ><small
           >{instrument?.name ?? marketLabel(market)} · {exchangeLabel(
             exchange,
@@ -1188,21 +1211,21 @@
     >
     <div class="main-price" hidden={!appearance.mark || !stats}>
       <span class="meta"
-        >{stats?.markPrice !== undefined
+        >{instrument?.reference ? 'Reference rate' : stats?.markPrice !== undefined
           ? 'Mark price'
           : stats?.midPrice !== undefined
             ? 'Mid price'
             : 'Last price'}</span
       ><strong>{price(lastPrice, places)}</strong>
     </div>
-    {#if !instrument?.synthetic}<DayTrend
+    {#if instrument && !instrument.synthetic && !instrument.reference}<DayTrend
       {market}
       {instrument}
       latest={bar?.close}
       live={connected}
       load={loadCandles}
     />{/if}
-    <div class="metric daily" hidden={!appearance.stats || !stats}>
+    <div class="metric daily" hidden={!appearance.stats || !stats || instrument?.reference}>
       <span class="meta">24h change</span><strong
         class="delta"
         class:up={pct >= 0}
@@ -1214,7 +1237,7 @@
         )}</strong
       >
     </div>
-    <div class="metric volume-stat" hidden={!appearance.stats || !stats}>
+    <div class="metric volume-stat" hidden={!appearance.stats || !stats || instrument?.reference}>
       <span class="meta">24h volume</span><strong
         >{stats?.quoteVolume24h !== undefined
           ? '$' + compact(stats.quoteVolume24h)
@@ -1354,15 +1377,15 @@
           <button
             class="ctrl"
             aria-label="Chart type"
-            disabled={!!instrument?.synthetic}
-            title={instrument?.synthetic ? 'Synthetic instruments use matched close prices' : undefined}
+            disabled={!!(instrument?.synthetic || instrument?.reference)}
+            title={instrument?.reference ? referenceLimit : instrument?.synthetic ? 'Synthetic instruments use matched close prices' : undefined}
             onclick={() => (pop = pop === 'mode' ? null : 'mode')}
-            >{#if instrument?.synthetic}<ChartLine size={16} />{:else if appearance.mode === 'candles'}<ChartCandlestick
+            >{#if instrument?.synthetic || instrument?.reference}<ChartLine size={16} />{:else if appearance.mode === 'candles'}<ChartCandlestick
                 size={16}
               />{:else if appearance.mode === 'line'}<ChartLine
                 size={16}
               />{:else}<ChartArea size={16} />{/if}<span class="type-text"
-              >{instrument?.synthetic ? 'Line' : modeItems.find((m) => m[0] === appearance.mode)?.[1]}</span
+              >{instrument?.synthetic || instrument?.reference ? 'Line' : modeItems.find((m) => m[0] === appearance.mode)?.[1]}</span
             ><ChevronDown size={12} /></button
           >
           {#if pop === 'mode'}<div class="pop mode-pop">
@@ -1378,7 +1401,8 @@
         <div class="vr"></div>
         <button
           class="ctrl indicator-ctrl"
-          title={hint('Indicators', 'indicators')}
+          title={instrument?.reference ? referenceLimit : hint('Indicators', 'indicators')}
+          disabled={!!instrument?.reference}
           onclick={() => open('indicators')}
           ><ChartNoAxesCombined size={16} /><span>Indicators</span></button
         >
@@ -1390,7 +1414,9 @@
           ><LayoutGrid size={15} /><span>Layout</span></button
         >
         <button type="button" class="ctrl replay-toggle" class:chosen={replayOpen}
-          aria-label="Bar replay" aria-pressed={replayOpen} title="Historical bar replay"
+          aria-label="Bar replay" aria-pressed={replayOpen}
+          title={instrument?.reference ? referenceLimit : 'Historical bar replay'}
+          disabled={!!instrument?.reference}
           onclick={() => run('replay')}><Rewind size={16} /><span>Replay</span></button>
         {#if !replay}<button type="button" class="ctrl alert-toggle" aria-label="Alert manager" title="Price alerts"
           onclick={() => openAlerts()}><Bell size={16} /><span>Alerts</span></button>{/if}
@@ -1547,7 +1573,14 @@
                       aria-label={'Activate chart ' + (index + 1)}
                       onclick={() => (desk.active = index)}>{index + 1}</button
                     >{/if}
-                  {#if inst}
+                  {#if inst?.reference && replay}
+                    <div class="chart-message"><b>Reference rates are unavailable during candle replay</b></div>
+                  {:else if inst?.reference}
+                    {#key inst.key}
+                      <ReferenceChart market={inst} hub={session.hub} publication={paneStats?.updatedAt}
+                        accent={options.accent} theme={options.theme} days={index === desk.active ? referenceDays : 366} />
+                    {/key}
+                  {:else if inst}
                     <ChartView
                       bind:this={views[p.id]}
                       paneId={p.id}
@@ -1661,10 +1694,15 @@
           </div>
           <div class="chart-foot">
             <div class="ranges">
+              {#if instrument?.reference}
+                {#each referenceRanges as [label]}<button class:chosen={selectedRange === label || (!selectedRange && label === '1Y')}
+                  onclick={() => (selectedRange = label)}>{label}</button>{/each}
+              {:else}
               {#each ranges as r}<button
                   class:chosen={selectedRange === r[0]}
                   onclick={() => range(r)}>{r[0]}</button
                 >{/each}
+              {/if}
             </div>
             <div class="chart-foot-right">
               {#if desk.layout !== 'single'}<select
@@ -1689,7 +1727,7 @@
                 ><option value="percentage">Percent</option></select
               ><span>{appearance.zone}</span><i></i><button
                 title="Reset price scale and return to latest candle"
-                onclick={() => view?.fit()}>Auto fit</button
+                onclick={() => instrument?.reference ? (selectedRange = 'All') : view?.fit()}>Auto fit</button
               >
             </div>
           </div>
@@ -1830,7 +1868,7 @@
                 {studies}
                 synthetic={!!instrument?.synthetic}
                 replay={!!replay}
-                historyFlow={instrument?.exchange === 'binance'}
+                historyFlow={instrument?.features?.buyVolumeHistory === true}
                 analytics={!replay && instrument?.type === 'perp' && !instrument.synthetic ? () => open('analytics') : undefined}
                 initialId={studyId}
                 update={(s) => (pane.studies = s)}
@@ -1866,7 +1904,7 @@
           {:else if modal === 'profile'}<ProfileSettings value={pane.profile ?? defaultProfile}
             update={(settings) => (pane.profile = settings)} pick={() => { close(); view?.pickProfile() }} />
           {:else if modal === 'synthetics'}{#await syntheticDialog then module}{#if module}<module.default
-            markets={session?.markets ?? []} definitions={synthetics} hub={session?.hub} current={market}
+            markets={session?.markets.filter((item) => item.features?.candles !== false) ?? []} definitions={synthetics} hub={session?.hub} current={market}
             create={createSynthetic} {select} remove={removeSynthetic} inUse={workspaceMarkets}
           />{/if}{/await}
           {:else if modal === 'screener'}{#await screenerDialog then module}{#if module}<module.default
@@ -1874,7 +1912,7 @@
             activeList={listId} hub={session?.hub} {select} addToList={addToWatchlist}
           />{/if}{/await}
           {:else if modal === 'alerts'}{#await alertDialog then module}{#if module}<module.default
-            rules={alerts} history={alertHistory} markets={session?.markets ?? []}
+            rules={alerts} history={alertHistory} markets={session?.markets.filter((item) => !item.reference) ?? []}
             current={alertMarket} level={alertLevel}
             sound={alertSound} notifications={alertNotifications} permission={notificationPermission}
             saveRule={saveAlert} remove={removeAlert} toggle={(rule) => saveAlert({ ...rule, enabled: !rule.enabled, created: Date.now() })}

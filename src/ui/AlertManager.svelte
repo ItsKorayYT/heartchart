@@ -2,7 +2,8 @@
   import { Bell, Copy, Pencil, Trash2 } from '@lucide/svelte'
   import MarketPicker from './MarketPicker.svelte'
   import { alertConditions, alertMetric, isPriceAlert, thresholdUnit, type AlertCondition, type AlertEvent, type PriceAlert } from '../lib/alerts'
-  import { marketLabel } from '../lib/exchanges/identity'
+  import { marketLabel, parseMarketKey } from '../lib/exchanges/identity'
+  import { providerFor } from '../lib/exchanges'
   import type { Instrument } from '../lib/exchanges/types'
   import { untrack } from 'svelte'
 
@@ -92,6 +93,7 @@
 
 <div class="alert-manager">
   <p>Alerts evaluate public market updates while Heartchart is open and connected.</p>
+  {#if !markets.length}<p>Price alerts require a market with traded prices. Saved alerts and history are available below.</p>{/if}
   <div class="alert-settings">
     <label><input type="checkbox" checked={sound} onchange={(event) => setSound(event.currentTarget.checked)} /> Sound</label>
     <label><input type="checkbox" checked={notifications} disabled={permission === 'unsupported' || permission === 'denied'}
@@ -121,16 +123,18 @@
       {#if error}<p role="alert">{error}</p>{/if}
       <div class="form-actions">
         {#if editing}<button type="button" onclick={reset}>Cancel edit</button>{/if}
-        <button type="submit" class="primary">{editing ? 'Save changes' : 'Create alert'}</button>
+        <button type="submit" class="primary" disabled={!instrument}>{editing ? 'Save changes' : 'Create alert'}</button>
       </div>
     </form>
     <ul>
       {#each rules as rule (rule.id)}
+        {@const available = !!providerFor(parseMarketKey(rule.market)?.exchange) && markets.some((item) => item.key === rule.market)}
         <li>
           <div><b>{rule.name || alertConditions[rule.condition]}</b><small>{marketLabel(rule.market)} · {alertConditions[rule.condition]} {rule.threshold}</small>
+            {#if !available}<small>Market unavailable</small>{/if}
             {#if rule.expires && rule.expires <= Date.now()}<small>Expired</small>{/if}</div>
           <div class="rule-actions">
-            <button type="button" role="switch" aria-label={'Enable ' + (rule.name || 'alert')} aria-checked={rule.enabled} title={rule.enabled ? 'Disable alert' : 'Enable alert'} onclick={() => toggle(rule)}><Bell size={15} /></button>
+            <button type="button" role="switch" aria-label={'Enable ' + (rule.name || 'alert')} aria-checked={rule.enabled} disabled={!available && !rule.enabled} title={rule.enabled ? 'Disable alert' : 'Enable alert'} onclick={() => toggle(rule)}><Bell size={15} /></button>
             <button type="button" aria-label={'Edit ' + (rule.name || 'alert')} onclick={() => fill(rule)}><Pencil size={15} /></button>
             <button type="button" aria-label={'Duplicate ' + (rule.name || 'alert')} onclick={() => fill(rule, true)}><Copy size={15} /></button>
             <button type="button" aria-label={'Delete ' + (rule.name || 'alert')} onclick={() => remove(rule.id)}><Trash2 size={15} /></button>

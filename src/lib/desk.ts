@@ -14,7 +14,7 @@ import { isInterval, type Interval } from './market'
 import {
   migrateMarketKey,
   migrateDrawingKey,
-  hyperliquidPerpKey,
+  marketKey,
   marketLabel,
 } from './exchanges/identity'
 import type { ExchangeId, MarketKey } from './exchanges/types'
@@ -84,14 +84,14 @@ export interface GlobalOptions {
   defaultExchange: ExchangeId
   enabled: Partial<Record<ExchangeId, boolean>>
 }
-export const defaultExchange: ExchangeId = 'hyperliquid'
+export const defaultExchange: ExchangeId = 'ecb'
 export const globalDefaults: GlobalOptions = {
   accent: '#af9aef',
   density: 'comfortable',
   uiSize: 12,
   pins: [],
-  market: hyperliquidPerpKey('BTC'),
-  interval: '1h',
+  market: marketKey(defaultExchange, 'forex', 'EUR/USD'),
+  interval: '1d',
   mode: 'candles',
   theme: 'dark',
   startup: '',
@@ -124,7 +124,7 @@ export function parseOptions(value: unknown): GlobalOptions {
   const preferred =
     input.defaultExchange && providerFor(input.defaultExchange)
       ? input.defaultExchange
-      : 'hyperliquid'
+      : defaultExchange
   const selectedProvider = enabled[preferred]
     ? preferred
     : (admittedIds.find((id) => enabled[id]) ?? defaultExchange)
@@ -166,7 +166,7 @@ export function parseLists(value: unknown): Watchlist[] {
     {
       id: 'favorites',
       name: 'Favorites',
-      symbols: [],
+      symbols: [globalDefaults.market],
     },
   ]
   if (!Array.isArray(value)) return fallback

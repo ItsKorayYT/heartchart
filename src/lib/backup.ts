@@ -1,7 +1,7 @@
 import { parseOptions, validateDesk, type SavedDesk } from './desk'
 import { isInterval } from './market'
 import { catalogue, parseAppearance, toolNames } from './studies'
-import type { SavedBars } from './storage'
+import { retainPreference, type SavedBars } from './storage'
 import { isAlertEvent, isPriceAlert } from './alerts'
 import { isSyntheticDefinition } from './synthetics'
 
@@ -55,9 +55,7 @@ export function parseBackup(input: unknown) {
       record(input.history),
     'file format',
   )
-  const prefs = { ...input.preferences }
-  delete prefs.providerCredentials
-  delete prefs.providerNotes
+  const prefs = Object.fromEntries(Object.entries(input.preferences).filter(([key]) => retainPreference(key)))
   if ('desk' in prefs) validateDesk(prefs.desk)
   if ('appearance' in prefs) parseAppearance(prefs.appearance)
   if ('named' in prefs) {
@@ -109,15 +107,8 @@ export function parseBackup(input: unknown) {
         [150, 350, 1000].some((n) => n === options.batch),
       'application settings',
     )
+    prefs.options = { ...o, ...options }
   }
-  if ('markets' in prefs)
-    requireField(
-      Array.isArray(prefs.markets) &&
-        prefs.markets.every(
-          (m) => record(m) && text(m.symbol) && record(m.context),
-        ),
-      'cached markets',
-    )
   for (const key of ['watch', 'quick', 'studyFavorites', 'studyRecent'])
     if (key in prefs) requireField(strings(prefs[key]), key)
   for (const key of ['listId', 'savedId', 'symbol'])

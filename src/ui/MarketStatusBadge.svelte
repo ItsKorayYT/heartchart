@@ -10,7 +10,7 @@
     instrument ? instrumentStatus(instrument, now) : undefined,
   )
   const visible = $derived(
-    !!instrument && !!status && hasSessions(instrument),
+    !!instrument && !instrument.reference && !!status && hasSessions(instrument),
   )
   const title = $derived(
     status

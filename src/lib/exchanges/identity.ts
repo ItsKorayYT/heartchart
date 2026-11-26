@@ -15,7 +15,7 @@ export interface ProviderMeta {
   docs: string
   color: string
   /** `exchange` = a single venue, `aggregator` = many venues behind one API. */
-  kind: 'exchange' | 'aggregator'
+  kind: 'exchange' | 'aggregator' | 'reference'
   /** Data freshness usually served by the provider. */
   latency: DataLatency
   /** Crypto, equities, ... — used for badges and search filters. */
@@ -28,6 +28,10 @@ export interface ProviderMeta {
  * settings panel and search filters.
  */
 export const exchangeMeta: Record<ExchangeId, ProviderMeta> = {
+  ecb: {
+    label: 'European Central Bank', short: 'ECB', docs: 'https://data.ecb.europa.eu/help/api/data',
+    color: '#93baff', kind: 'reference', latency: 'eod', assetClasses: ['forex'],
+  },
   hyperliquid: {
     label: 'Hyperliquid',
     short: 'HL',
@@ -307,7 +311,7 @@ export function marketLabel(key: MarketKey): string {
     ' · ' +
     exchangeMeta[parsed.exchange].label +
     ' ' +
-    typeLabels[parsed.type]
+    (parsed.exchange === 'ecb' ? 'reference rate' : typeLabels[parsed.type])
   )
 }
 

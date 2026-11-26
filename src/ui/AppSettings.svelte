@@ -244,7 +244,7 @@
           /></label
         >{/each}
     {:else if group === 'Chart defaults'}<label class="setting-row"
-        >Default exchange<select
+        >Default provider<select
           value={options.defaultExchange}
           onchange={(e) =>
             onDefaultExchange(e.currentTarget.value as ExchangeId)}
@@ -326,7 +326,7 @@
         Approved public data feeds are available without an account.
       </p>
       <label class="setting-row"
-        >Default exchange<select
+        >Default provider<select
           value={options.defaultExchange}
           onchange={(e) =>
             onDefaultExchange(e.currentTarget.value as ExchangeId)}
@@ -366,9 +366,7 @@
               {discovery[id]?.loading
                 ? 'Discovering markets…'
                 : markets.filter((market) => market.exchange === id).length +
-                  ' markets · ' +
-                  provider.capabilities.pageSize +
-                  ' candles/request'}
+                  (provider.capabilities.references ? ' daily reference series' : ' markets')}
             </p>
             <p class="exchange-meta">
               <span
@@ -454,9 +452,7 @@
         </tbody>
       </table>
       <p class="subtext">
-        Session-aware calendars are bundled for US, German, UK and Japanese
-        venues. Where a holiday table is not bundled the interface marks the day
-        with an asterisk instead of assuming the exchange is open.
+        Reference rates follow the publisher’s release calendar.
       </p>
     {:else if group === 'Performance'}<label class="setting-row"
         >Sidebar refresh<select
@@ -515,7 +511,7 @@
     {:else}<div class="about">
         <img src="/mark.svg" width="42" height="42" alt="" />
         <h2>Heartchart</h2>
-        <p>Multi-exchange charting for spot and perpetual markets.</p>
+        <p>A free market-data workspace with ECB daily reference rates.</p>
         <small>Version 2.1 · KLineChart 10</small><a
           href="/licenses/index.txt"
           target="_blank"

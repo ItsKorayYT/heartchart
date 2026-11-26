@@ -130,7 +130,7 @@
   const volumeAvailable = $derived(supportsVolume(instrument))
   const enabledStudies = $derived(studies.filter((study) =>
     // Advanced indicators: data that the current market/replay context cannot supply.
-    !studyUnavailable(study.name, !!instrument.synthetic, !!replay, instrument.exchange === 'binance') &&
+    !studyUnavailable(study.name, !!instrument.synthetic, !!replay, instrument.features?.buyVolumeHistory === true) &&
     // Synthetic close-based series still cannot supply real VWAP volume.
     (!instrument.synthetic || !volumeStudyNames.includes(study.name)) &&
     // Global markets: no volume-derived studies for venues/instruments that do
@@ -138,7 +138,7 @@
     (volumeAvailable || !volumeStudyNames.includes(study.name)) &&
     (appearance.volume || study.name !== 'VOL'),
   ))
-  const needsTradeFlow = $derived(instrument.exchange !== 'binance' &&
+  const needsTradeFlow = $derived(instrument.features?.buyVolumeHistory !== true &&
     enabledStudies.some((study) => study.visible !== false && advancedStudies[study.name]?.flow))
   let restoreViewport = untrack(() => viewport)
   let host = $state<HTMLDivElement>(undefined!)

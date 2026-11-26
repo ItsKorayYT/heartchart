@@ -1,8 +1,9 @@
+import { EcbProvider } from './ecb'
 import type { ExchangeId, ExchangeProvider } from './types'
 
 /** Feed admission is explicit. See docs/provider-audit.md before adding an adapter. */
 export const providers: Readonly<Partial<Record<ExchangeId, ExchangeProvider>>> =
-  Object.freeze(Object.assign(Object.create(null), {}))
+  Object.freeze(Object.assign(Object.create(null), { ecb: new EcbProvider() }))
 
 export const admittedIds = Object.freeze(Object.keys(providers) as ExchangeId[])
 

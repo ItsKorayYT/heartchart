@@ -1983,7 +1983,8 @@ kbd {
     align-items: center;
     margin-left: 2px;
   }
-  .result-venue .type-tag {
+  .result-venue .type-tag:not(.reference-tag),
+  .result-venue .reference-asset {
     display: none;
   }
   .result-asset > span:nth-child(2) b {

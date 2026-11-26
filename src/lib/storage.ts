@@ -2,10 +2,11 @@ import { mergeCandles, type Candle } from './market'
 import { migrateDrawingKey, parseMarketKey } from './exchanges/identity'
 import { providerFor } from './exchanges'
 export const prefix = 'heartchart.v1.'
-function retainPreference(key: string) {
+export function retainPreference(key: string) {
   if (key === 'providerCredentials' || key === 'providerNotes' || key === 'markets') return false
   const catalog = /^(?:instruments|stats)\.(.+)$/.exec(key)
-  return !catalog || !!providerFor(catalog[1])
+  const provider = catalog && providerFor(catalog[1])
+  return !catalog || (!!provider && !provider.capabilities.references)
 }
 
 export function cleanMarketDataStorage() {
@@ -76,7 +77,7 @@ function legacyCacheKey(key: string): string | undefined {
 }
 function reusableHistory(key: string) {
   const market = parseMarketKey(key.slice(0, key.lastIndexOf('/')))
-  return !!providerFor(market?.exchange)
+  return !!providerFor(market?.exchange)?.capabilities.candles
 }
 
 export async function cached(key: string): Promise<SavedBars | undefined> {

@@ -11,6 +11,7 @@ import {
   type MarketKey,
   type MarketStats,
   type OrderBook,
+  type ReferencePoint,
   type Trade,
 } from './types'
 import {
@@ -113,6 +114,7 @@ export class ExchangeHub {
     }
   >()
   private analytics = new AnalyticsHistory()
+  private references = new AnalyticsHistory<ReferencePoint>()
   private closed = false
   onEvent?: (event: HubEvent) => void
 
@@ -127,6 +129,7 @@ export class ExchangeHub {
   /** Restores the last discovery result so charts can load from cache offline. */
   private hydrate() {
     for (const id of admittedIds) {
+      if (providerFor(id)?.capabilities.references) continue
       const cached = read<Instrument[]>('instruments.' + id, [])
       if (Array.isArray(cached))
         this.instruments.set(
@@ -278,9 +281,12 @@ export class ExchangeHub {
     })
     this.onEvent?.({ type: 'discovery', exchange })
     try {
-      const result = await provider.discover(controller.signal)
-      result.instruments = result.instruments.filter((row) => this.admitsInstrument(row, exchange))
+      const discovered = await provider.discover(controller.signal)
       if (controller.signal.aborted || this.closed) return
+      const result = {
+        ...discovered,
+        instruments: discovered.instruments.filter((row) => this.admitsInstrument(row, exchange)),
+      }
       // Keep on-demand instruments that were resolved before this refresh, and
       // keep a provider's secondary instruments (HIP-3) while they refresh in
       // the background instead of briefly dropping them from the UI.
@@ -320,13 +326,15 @@ export class ExchangeHub {
         updatedAt: Date.now(),
       })
       this.rebuildIndex()
-      save('instruments.' + exchange, result.instruments)
-      save('stats.' + exchange, {
-        ...read<Record<MarketKey, MarketStats>>('stats.' + exchange, {}),
-        ...Object.fromEntries(
-          Object.entries(result.stats).filter(([key]) => keys.has(key)),
-        ),
-      })
+      if (!provider.capabilities.references) {
+        save('instruments.' + exchange, result.instruments)
+        save('stats.' + exchange, {
+          ...read<Record<MarketKey, MarketStats>>('stats.' + exchange, {}),
+          ...Object.fromEntries(
+            Object.entries(result.stats).filter(([key]) => keys.has(key)),
+          ),
+        })
+      }
       this.onEvent?.({ type: 'discovery', exchange })
       this.onEvent?.({ type: 'markets', exchange })
       this.onEvent?.({ type: 'stats', exchange })
@@ -424,6 +432,10 @@ export class ExchangeHub {
     if (isSyntheticKey(key)) {
       const definition = this.synthetics.get(key)
       if (!definition) return
+      if ([definition.a, definition.b].some((leg) => {
+        const exchange = parseMarketKey(leg)?.exchange
+        return !exchange || !this.enabled.has(exchange) || !providerFor(exchange)?.capabilities.candles
+      })) return
       await Promise.all([this.ensureMarket(definition.a), this.ensureMarket(definition.b)])
       return this.instrument(key)
     }
@@ -735,6 +747,15 @@ export class ExchangeHub {
     }
   }
 
+  referencePoints(key: MarketKey, signal: AbortSignal) {
+    const instrument = this.byKey.get(key)
+    const provider = providerFor(instrument?.exchange)
+    if (!instrument?.reference || !provider?.referencePoints) return Promise.resolve([])
+    const version = this.stats.get(key)?.updatedAt
+    return this.references.get(JSON.stringify([key, version]),
+      (request) => provider.referencePoints!(instrument, request), signal)
+  }
+
   supportsAnalytics(key: MarketKey, metric: AnalyticsMetric) {
     const instrument = this.byKey.get(key)
     if (!instrument) return false
@@ -811,6 +832,7 @@ export class ExchangeHub {
   close() {
     this.closed = true
     this.analytics.close()
+    this.references.close()
     for (const feed of this.derivedFeeds.values()) feed.stop()
     for (const request of this.historyRequests.values())
       request.controller.abort()
