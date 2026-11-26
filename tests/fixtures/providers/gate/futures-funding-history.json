@@ -1,0 +1,17 @@
+{
+  "data": [
+    {
+      "r": "0.0000045",
+      "t": 1795622400
+    },
+    {
+      "r": "0.0000596",
+      "t": 1795593600
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.gateio.ws/api/v4/futures/usdt/funding_rate?contract=BTC_USDT&limit=3",
+    "captured_at": "2026-11-25T19:24:42.812Z",
+    "note": "real captured sample"
+  }
+}

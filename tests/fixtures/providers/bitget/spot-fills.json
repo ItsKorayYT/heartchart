@@ -1,0 +1,28 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634646566,
+  "data": [
+    {
+      "symbol": "BTCUSDT",
+      "tradeId": "1509566607665119232",
+      "side": "sell",
+      "price": "60288.95",
+      "size": "0.000289",
+      "ts": "1795634646335"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "tradeId": "1509566604976570368",
+      "side": "buy",
+      "price": "60291.5",
+      "size": "0.0033",
+      "ts": "1795634645694"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/spot/market/fills?symbol=BTCUSDT&limit=3",
+    "captured_at": "2026-11-25T19:24:31.278Z",
+    "note": "real captured sample"
+  }
+}

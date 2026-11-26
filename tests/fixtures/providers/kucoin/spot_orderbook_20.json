@@ -1,0 +1,32 @@
+{
+  "_meta": {
+    "source": "https://api.kucoin.com/api/v1/market/orderbook/level2_20?symbol=BTC-USDT",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 20 levels)"
+  },
+  "code": "200000",
+  "data": {
+    "time": 1795633886751,
+    "sequence": "41297442824",
+    "bids": [
+      [
+        "59996.6",
+        "0.47557283"
+      ],
+      [
+        "59996.3",
+        "0.01668655"
+      ]
+    ],
+    "asks": [
+      [
+        "59996.7",
+        "0.37645787"
+      ],
+      [
+        "59996.8",
+        "0.06030823"
+      ]
+    ]
+  }
+}

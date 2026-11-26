@@ -1,0 +1,62 @@
+{
+  "_meta": {
+    "source": "GET https://api-pub.bitfinex.com/v2/funding/stats/{symbol}/hist?limit=&sort=  (symbol = funding currency, e.g. fUSD - NOT a perp symbol)",
+    "capturedAt": "2026-11-25T19:18:46.226Z",
+    "note": "real captured sample. Fields: [MTS,,,FRR,AVG_PERIOD,,,FUNDING_AMOUNT,FUNDING_AMOUNT_USED,,,FUNDING_BELOW_THRESHOLD]. Perp symbols like tBTCF0:USTF0 return [] here."
+  },
+  "fUSD": [
+    [
+      1795633500000,
+      null,
+      null,
+      9.8e-7,
+      82.9,
+      null,
+      null,
+      6357174565.776935,
+      6356778013.827518,
+      null,
+      null,
+      167692800.72373188
+    ],
+    [
+      1795629900000,
+      null,
+      null,
+      9.8e-7,
+      82.47,
+      null,
+      null,
+      6357582136.797947,
+      6357504645.968691,
+      null,
+      null,
+      164280321.66298023
+    ],
+    [
+      1795626300000,
+      null,
+      null,
+      9.8e-7,
+      82.49,
+      null,
+      null,
+      6363697503.952852,
+      6363418596.98937,
+      null,
+      null,
+      160240842.62087482
+    ]
+  ],
+  "perp_symbol_returns_empty": [],
+  "stats1_funding_probe_returns_empty": [],
+  "field_map": {
+    "0": "MTS",
+    "3": "FRR",
+    "4": "AVG_PERIOD",
+    "7": "FUNDING_AMOUNT",
+    "8": "FUNDING_AMOUNT_USED",
+    "11": "FUNDING_BELOW_THRESHOLD"
+  },
+  "frr_semantics": "FRR is 1/365th of the Flash Return Rate: daily = FRR*365; APR% = FRR*100*365*365"
+}

@@ -1,0 +1,63 @@
+{
+  "data": [
+    {
+      "time": 1795626000,
+      "lsr_taker": 1.0390620850170298,
+      "lsr_account": 1.8972468043264503,
+      "long_liq_size": 7581,
+      "short_liq_size": 830191,
+      "open_interest": 616213910,
+      "short_liq_usd": 4943604.76298,
+      "mark_price": 59547.8,
+      "top_lsr_size": 0.7931974095013079,
+      "top_long_size": 30080584,
+      "top_short_size": 37923200,
+      "short_liq_amount": 83.0191,
+      "long_liq_amount": 0.7581,
+      "short_liq_usd_new": 4943604.76298,
+      "long_liq_usd_new": 45143.18718,
+      "open_interest_usd": 3669418266.9898,
+      "top_lsr_account": 0.4186046511627907,
+      "top_long_account": 36,
+      "top_short_account": 86,
+      "long_liq_usd": 45143.18718,
+      "long_taker_size": 53050678,
+      "short_taker_size": 51056312,
+      "long_users": 19295,
+      "short_users": 10170,
+      "last_funding_rate": "0.0001"
+    },
+    {
+      "time": 1795629600,
+      "lsr_taker": 0.9292961451895994,
+      "lsr_account": 1.8590669529572517,
+      "long_liq_size": 6987,
+      "short_liq_size": 68690,
+      "open_interest": 614714750,
+      "short_liq_usd": 410172.51233,
+      "mark_price": 59713.57,
+      "top_lsr_size": 0.7952148285802232,
+      "top_long_size": 30520897,
+      "top_short_size": 38380694,
+      "short_liq_amount": 6.869,
+      "long_liq_amount": 0.6987,
+      "short_liq_usd_new": 410172.51233,
+      "long_liq_usd_new": 41721.871359,
+      "open_interest_usd": 3670681225.41575,
+      "top_lsr_account": 0.4634146341463415,
+      "top_long_account": 38,
+      "top_short_account": 82,
+      "long_liq_usd": 41721.871359,
+      "long_taker_size": 23981552,
+      "short_taker_size": 25806146,
+      "long_users": 19048,
+      "short_users": 10246,
+      "last_funding_rate": "0.0001"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.gateio.ws/api/v4/futures/usdt/contract_stats?contract=BTC_USDT&interval=1h&limit=3",
+    "captured_at": "2026-11-25T19:24:43.079Z",
+    "note": "real captured sample"
+  }
+}

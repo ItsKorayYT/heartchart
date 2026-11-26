@@ -1,0 +1,46 @@
+﻿{
+    "_meta":  {
+                  "provider":  "twelvedata",
+                  "label":  "time_series AAPL 1day, apikey=demo",
+                  "captured_at_utc":  "2026-11-25T19:17:40Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin), no account, no browser",
+                  "request_url":  "https://api.twelvedata.com/time_series?symbol=AAPL\u0026interval=1day\u0026outputsize=3\u0026apikey=demo",
+                  "http_status":  "200 ",
+                  "auth":  "demo key (documented, no account)",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "access-control-allow-origin: *",
+                  "data_kind":  "json",
+                  "trimmed":  "array trimmed to a sample; original length = 3",
+                  "note":  "Public \u0027demo\u0027 key from official docs (trial symbol). values trimmed to 2 of 3."
+              },
+    "response":  {
+                     "meta":  {
+                                  "symbol":  "AAPL",
+                                  "interval":  "1day",
+                                  "currency":  "USD",
+                                  "exchange_timezone":  "America/New_York",
+                                  "exchange":  "NASDAQ",
+                                  "mic_code":  "XNGS",
+                                  "type":  "Common Stock"
+                              },
+                     "values":  [
+                                    {
+                                        "datetime":  "2026-11-25",
+                                        "open":  "353.46",
+                                        "high":  "356.45",
+                                        "low":  "345.15",
+                                        "close":  "355.55",
+                                        "volume":  "1778569"
+                                    },
+                                    {
+                                        "datetime":  "2026-11-24",
+                                        "open":  "348.059998",
+                                        "high":  "354.39999",
+                                        "low":  "345.88000",
+                                        "close":  "354.070007",
+                                        "volume":  "41214200"
+                                    }
+                                ],
+                     "status":  "ok"
+                 }
+}

@@ -1,0 +1,37 @@
+{
+  "channel": "spot@public.limit.depth.v3.api.pb@BTCUSDT@5",
+  "symbol": "BTCUSDT",
+  "symbolId": null,
+  "createTime": null,
+  "sendTime": 1795634926633,
+  "publicLimitDepths": {
+    "asks": [
+      {
+        "price": "60196.26",
+        "quantity": "0.01200166"
+      },
+      {
+        "price": "60196.34",
+        "quantity": "0.31221540"
+      }
+    ],
+    "bids": [
+      {
+        "price": "60196.25",
+        "quantity": "0.01108717"
+      },
+      {
+        "price": "60196.18",
+        "quantity": "0.31937220"
+      }
+    ],
+    "eventType": "spot@public.limit.depth.v3.api.pb",
+    "version": "87647632483",
+    "lastOrderCreateTime": 1795634926623
+  },
+  "_meta": {
+    "source_url": "wss://wbs-api.mexc.com/ws  (channel spot@public.limit.depth.v3.api.pb@BTCUSDT@5)",
+    "captured_at": "2026-11-25T19:29:11.637Z",
+    "note": "real captured sample (WebSocket frame, protobuf binary decoded to JSON)"
+  }
+}

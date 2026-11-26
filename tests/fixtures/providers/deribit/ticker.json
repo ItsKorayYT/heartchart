@@ -1,0 +1,46 @@
+{
+  "_meta": {
+    "source": "https://www.deribit.com/api/v2/public/ticker?instrument_name=BTC-PERPETUAL",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed)"
+  },
+  "jsonrpc": "2.0",
+  "result": {
+    "timestamp": 1795633915959,
+    "state": "open",
+    "stats": {
+      "high": 60055.5,
+      "low": 57200,
+      "price_change": 0.1496,
+      "volume": 34287.73870682,
+      "volume_delayed": 0,
+      "volume_realtime": 34287.73870682,
+      "volume_delayed_usd": 0,
+      "volume_realtime_usd": 2015306520,
+      "volume_usd": 2015306520,
+      "volume_delayed_notional": 0,
+      "volume_notional": 2015306520,
+      "volume_realtime_notional": 2015306520
+    },
+    "index_price": 59897.94,
+    "instrument_name": "BTC-PERPETUAL",
+    "last_price": 59915,
+    "settlement_price": 58672.23,
+    "min_price": 59016.5,
+    "max_price": 60814,
+    "open_interest": 825580880,
+    "mark_price": 59915.26,
+    "interest_value": 0.0018549571486291224,
+    "best_ask_price": 59915,
+    "best_bid_price": 59914.5,
+    "current_funding": 0.00003916,
+    "estimated_delivery_price": 59897.94,
+    "funding_8h": 0.00000378,
+    "best_ask_amount": 64490,
+    "best_bid_amount": 27480
+  },
+  "usIn": 1795633915984010,
+  "usOut": 1795633915984299,
+  "usDiff": 289,
+  "testnet": false
+}

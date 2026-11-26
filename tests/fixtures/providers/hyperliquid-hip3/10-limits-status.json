@@ -1,0 +1,47 @@
+{
+  "_meta": {
+    "source": "POST https://api.hyperliquid.xyz/info  bodies {\"type\":\"perpDexLimits\",\"dex\":\"xyz\"}, {\"type\":\"perpDexStatus\",\"dex\":\"xyz\"}, {\"type\":\"perpsAtOpenInterestCap\",\"dex\":\"xyz\"}",
+    "capturedAt": "2026-11-25T19:16:35.159Z",
+    "note": "real captured sample. perpDexLimits REQUIRES dex (empty string not allowed) and gives the OI caps that mirror assetToStreamingOiCap in perpDexs."
+  },
+  "perpDexLimits_xyz": {
+    "totalOiCap": "10000000000.0",
+    "oiSzCapPerPerp": "20000000000.0",
+    "maxTransferNtl": "3000000000.0",
+    "coinToOiCap_first6": [
+      [
+        "xyz:AAOI",
+        "25000000.0"
+      ],
+      [
+        "xyz:AAPL",
+        "200000000.0"
+      ],
+      [
+        "xyz:ACN",
+        "25000000.0"
+      ],
+      [
+        "xyz:ALUMINIUM",
+        "25000000.0"
+      ],
+      [
+        "xyz:AMAT",
+        "25000000.0"
+      ],
+      [
+        "xyz:AMD",
+        "100000000.0"
+      ]
+    ],
+    "coinToOiCap_entries": 141
+  },
+  "perpDexStatus_xyz": {
+    "totalNetDeposit": "1098412058.5851299763"
+  },
+  "perpsAtOpenInterestCap_xyz": [],
+  "allPerpMetas": {
+    "note": "{\"type\":\"allPerpMetas\"} returns an array of [meta, assetCtxs] pairs, one per perp dex (11 = main + 10 HIP-3).",
+    "dex_count": 11
+  }
+}

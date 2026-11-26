@@ -1,0 +1,47 @@
+﻿{
+    "_meta":  {
+                  "provider":  "eodhd",
+                  "label":  "Intraday AAPL.US 5m via demo token",
+                  "captured_at_utc":  "2026-11-25T19:21:06Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin); no account, no browser",
+                  "request_url":  "https://eodhd.com/api/intraday/AAPL.US?api_token=demo\u0026interval=5m\u0026fmt=json",
+                  "http_status":  "200 OK",
+                  "auth":  "demo token (documented, no account)",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "(absent)",
+                  "trimmed":  "array trimmed to sample; original length = 6636",
+                  "note":  "Trimmed to 3 bars."
+              },
+    "response":  [
+                     {
+                         "timestamp":  1785331800,
+                         "gmtoffset":  0,
+                         "datetime":  "2026-07-29 13:30:00",
+                         "open":  339.690002,
+                         "high":  342.190002,
+                         "low":  339.559997,
+                         "close":  340.028289,
+                         "volume":  2710870
+                     },
+                     {
+                         "timestamp":  1785332100,
+                         "gmtoffset":  0,
+                         "datetime":  "2026-07-29 13:35:00",
+                         "open":  340.059997,
+                         "high":  341.217895,
+                         "low":  339.850006,
+                         "close":  341.217895,
+                         "volume":  873577
+                     },
+                     {
+                         "timestamp":  1785332400,
+                         "gmtoffset":  0,
+                         "datetime":  "2026-07-29 13:40:00",
+                         "open":  341.160003,
+                         "high":  341.779998,
+                         "low":  340.790008,
+                         "close":  341.559997,
+                         "volume":  726405
+                     }
+                 ]
+}

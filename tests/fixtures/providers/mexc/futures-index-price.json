@@ -1,0 +1,14 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "symbol": "BTC_USDT",
+    "indexPrice": 60256.3,
+    "timestamp": 1795634663276
+  },
+  "_meta": {
+    "source_url": "https://contract.mexc.com/api/v1/contract/index_price/BTC_USDT",
+    "captured_at": "2026-11-25T19:24:48.249Z",
+    "note": "real captured sample"
+  }
+}

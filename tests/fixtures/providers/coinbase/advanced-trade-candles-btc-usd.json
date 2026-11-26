@@ -1,0 +1,31 @@
+{
+  "_meta": {
+    "venue": "coinbase-advanced-trade",
+    "source": "https://api.coinbase.com/api/v3/brokerage/market/products/BTC-USD/candles?granularity=FIVE_MINUTE&limit=2",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": null,
+    "corsVerdict": "No Access-Control-Allow-Origin header was returned; browser cross-origin fetch is blocked.",
+    "capturedAt": "2026-11-25T19:11:08.112Z",
+    "description": "start/end are required; limit default/max 350; 8 granularity codes ONE_MINUTE..ONE_DAY.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "candles": [
+    {
+      "start": "1795633800",
+      "low": "59909.7",
+      "high": "59949.62",
+      "open": "59925.81",
+      "close": "59936.9",
+      "volume": "4.11315599"
+    },
+    {
+      "start": "1795633740",
+      "low": "59798.08",
+      "high": "59933.54",
+      "open": "59802.43",
+      "close": "59925.38",
+      "volume": "6.52015832"
+    }
+  ]
+}

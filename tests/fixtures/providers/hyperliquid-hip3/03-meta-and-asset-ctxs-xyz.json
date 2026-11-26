@@ -1,0 +1,270 @@
+{
+  "_meta": {
+    "source": "POST https://api.hyperliquid.xyz/info  body {\"type\":\"metaAndAssetCtxs\",\"dex\":\"xyz\"}",
+    "capturedAt": "2026-11-25T19:14:35.746Z",
+    "note": "real captured sample (trimmed). Response is a 2-element ARRAY: [ {universe,marginTables,collateralToken}, [assetCtx,...] ] where assetCtx[i] aligns with universe[i] by index."
+  },
+  "request": {
+    "type": "metaAndAssetCtxs",
+    "dex": "xyz"
+  },
+  "shape": [
+    "meta",
+    "assetCtxs[]"
+  ],
+  "ctx_keys": [
+    "funding",
+    "openInterest",
+    "prevDayPx",
+    "dayNtlVlm",
+    "premium",
+    "oraclePx",
+    "markPx",
+    "midPx",
+    "impactPxs",
+    "dayBaseVlm"
+  ],
+  "ctx_keys_identical_to_main": true,
+  "selected_pairs": [
+    {
+      "index_in_meta": 1,
+      "coin": "xyz:TSLA",
+      "szDecimals": 3,
+      "maxLeverage": 20,
+      "onlyIsolated": null,
+      "marginMode": null,
+      "isDelisted": false,
+      "ctx": {
+        "funding": "0.00000625",
+        "openInterest": "112473.506",
+        "prevDayPx": "384.16",
+        "dayNtlVlm": "44654716.4623699933",
+        "premium": "-0.0005898545",
+        "oraclePx": "381.45",
+        "markPx": "381.39",
+        "midPx": "381.225",
+        "impactPxs": [
+          "381.19",
+          "381.26"
+        ],
+        "dayBaseVlm": "119787.6959999999"
+      }
+    },
+    {
+      "index_in_meta": 2,
+      "coin": "xyz:NVDA",
+      "szDecimals": 3,
+      "maxLeverage": 10,
+      "onlyIsolated": null,
+      "marginMode": null,
+      "isDelisted": false,
+      "ctx": {
+        "funding": "0.0000064289",
+        "openInterest": "2348481.5979999984",
+        "prevDayPx": "152.97",
+        "dayNtlVlm": "467781659.6697400808",
+        "premium": "0.0000101695",
+        "oraclePx": "147.5",
+        "markPx": "147.51",
+        "midPx": "147.505",
+        "impactPxs": [
+          "147.493",
+          "147.51"
+        ],
+        "dayBaseVlm": "3182054.4699999993"
+      }
+    },
+    {
+      "index_in_meta": 3,
+      "coin": "xyz:GOLD",
+      "szDecimals": 4,
+      "maxLeverage": 25,
+      "onlyIsolated": null,
+      "marginMode": null,
+      "isDelisted": false,
+      "ctx": {
+        "funding": "0.0000293072",
+        "openInterest": "71681.5338",
+        "prevDayPx": "3562.1",
+        "dayNtlVlm": "157364442.640129894",
+        "premium": "0.0004786979",
+        "oraclePx": "3551.3",
+        "markPx": "3554.0",
+        "midPx": "3553.05",
+        "impactPxs": [
+          "3552.9",
+          "3553.1"
+        ],
+        "dayBaseVlm": "44915.6634"
+      }
+    },
+    {
+      "index_in_meta": 29,
+      "coin": "xyz:CL",
+      "szDecimals": 3,
+      "maxLeverage": 20,
+      "onlyIsolated": null,
+      "marginMode": null,
+      "isDelisted": false,
+      "ctx": {
+        "funding": "0.00000625",
+        "openInterest": "1585871.5080000001",
+        "prevDayPx": "81.932",
+        "dayNtlVlm": "75030597.812857911",
+        "premium": "-0.0004668981",
+        "oraclePx": "83.53",
+        "markPx": "83.529",
+        "midPx": "83.49",
+        "impactPxs": [
+          "83.49",
+          "83.492"
+        ],
+        "dayBaseVlm": "914624.339"
+      }
+    },
+    {
+      "index_in_meta": 52,
+      "coin": "xyz:SP500",
+      "szDecimals": 3,
+      "maxLeverage": 50,
+      "onlyIsolated": null,
+      "marginMode": null,
+      "isDelisted": false,
+      "ctx": {
+        "funding": "0.00000625",
+        "openInterest": "56938.47",
+        "prevDayPx": "7196.6",
+        "dayNtlVlm": "465646755.2914997935",
+        "premium": "0.000146262",
+        "oraclePx": "7178.9",
+        "markPx": "7180.2",
+        "midPx": "7179.95",
+        "impactPxs": [
+          "7179.9",
+          "7180.0"
+        ],
+        "dayBaseVlm": "65573.1459999999"
+      }
+    },
+    {
+      "index_in_meta": 25,
+      "coin": "xyz:EUR",
+      "szDecimals": 1,
+      "maxLeverage": 50,
+      "onlyIsolated": true,
+      "marginMode": "noCross",
+      "isDelisted": false,
+      "ctx": {
+        "funding": "0.0",
+        "openInterest": "34502929.6000000015",
+        "prevDayPx": "1.0973",
+        "dayNtlVlm": "7073403.6014599996",
+        "premium": "0.000195668",
+        "oraclePx": "1.0988",
+        "markPx": "1.099",
+        "midPx": "1.09905",
+        "impactPxs": [
+          "1.09893",
+          "1.0991"
+        ],
+        "dayBaseVlm": "6458082.0000000019"
+      }
+    },
+    {
+      "index_in_meta": 75,
+      "coin": "xyz:GBP",
+      "szDecimals": 0,
+      "maxLeverage": 50,
+      "onlyIsolated": true,
+      "marginMode": "noCross",
+      "isDelisted": false,
+      "ctx": {
+        "funding": "0.0",
+        "openInterest": "412522.0",
+        "prevDayPx": "1.3119",
+        "dayNtlVlm": "188422.3893",
+        "premium": "-0.000008379",
+        "oraclePx": "1.3128",
+        "markPx": "1.3128",
+        "midPx": "1.31275",
+        "impactPxs": [
+          "1.3125",
+          "1.313078"
+        ],
+        "dayBaseVlm": "144120.0"
+      }
+    },
+    {
+      "index_in_meta": 24,
+      "coin": "xyz:JPY",
+      "szDecimals": 2,
+      "maxLeverage": 50,
+      "onlyIsolated": true,
+      "marginMode": "noCross",
+      "isDelisted": false,
+      "ctx": {
+        "funding": "-0.0000092339",
+        "openInterest": "185355.46",
+        "prevDayPx": "159.23",
+        "dayNtlVlm": "2404353.9487000001",
+        "premium": "-0.0004804852",
+        "oraclePx": "159.11",
+        "markPx": "159.05",
+        "midPx": "159.045",
+        "impactPxs": [
+          "159.0104",
+          "159.0567"
+        ],
+        "dayBaseVlm": "15110.44"
+      }
+    },
+    {
+      "index_in_meta": 0,
+      "coin": "xyz:XYZ100",
+      "szDecimals": 4,
+      "maxLeverage": 30,
+      "onlyIsolated": null,
+      "marginMode": null,
+      "isDelisted": false,
+      "ctx": {
+        "funding": "0.0000166063",
+        "openInterest": "15637.3394",
+        "prevDayPx": "26228.0",
+        "dayNtlVlm": "671533889.9679998159",
+        "premium": "0.0002116524",
+        "oraclePx": "25986.0",
+        "markPx": "25993.0",
+        "midPx": "25991.5",
+        "impactPxs": [
+          "25991.0",
+          "25992.0"
+        ],
+        "dayBaseVlm": "26285.7909"
+      }
+    },
+    {
+      "index_in_meta": 31,
+      "coin": "xyz:NATGAS",
+      "szDecimals": 1,
+      "maxLeverage": 10,
+      "onlyIsolated": true,
+      "marginMode": "noCross",
+      "isDelisted": false,
+      "ctx": {
+        "funding": "-0.00000107",
+        "openInterest": "4469818.0000000019",
+        "prevDayPx": "3.6951",
+        "dayNtlVlm": "7023144.9202699997",
+        "premium": "-0.0003194671",
+        "oraclePx": "3.678",
+        "markPx": "3.6766",
+        "midPx": "3.67685",
+        "impactPxs": [
+          "3.67617",
+          "3.67748"
+        ],
+        "dayBaseVlm": "1919650.0000000007"
+      }
+    }
+  ]
+}

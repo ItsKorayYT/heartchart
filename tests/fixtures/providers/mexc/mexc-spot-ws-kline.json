@@ -1,0 +1,23 @@
+{
+  "channel": "spot@public.kline.v3.api.pb@BTCUSDT@Min1",
+  "symbol": "BTCUSDT",
+  "symbolId": "2fb942154ef44a4ab2ef98c8afb6a4a7",
+  "createTime": 1795634928135,
+  "sendTime": null,
+  "publicSpotKline": {
+    "interval": "Min1",
+    "windowStart": 1795634880,
+    "openingPrice": "60257.13",
+    "closingPrice": "60196.26",
+    "highestPrice": "60257.13",
+    "lowestPrice": "60166.05",
+    "volume": "1.35858924",
+    "amount": "81775.13",
+    "windowEnd": 1795634940
+  },
+  "_meta": {
+    "source_url": "wss://wbs-api.mexc.com/ws  (channel spot@public.kline.v3.api.pb@BTCUSDT@Min1)",
+    "captured_at": "2026-11-25T19:29:13.137Z",
+    "note": "real captured sample (WebSocket frame, protobuf binary decoded to JSON)"
+  }
+}

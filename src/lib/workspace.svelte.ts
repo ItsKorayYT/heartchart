@@ -70,6 +70,8 @@ export class MarketSession {
   private discoveryTimer?: ReturnType<typeof setInterval>
   private closed = false
   private lastStates = new Map<ExchangeId, FeedState>()
+  /** Providers that have actually been used; only these refresh in the background. */
+  private touched = new Set<ExchangeId>()
 
   constructor(options: SessionOptions) {
     this.options = { ...options, enabled: { ...options.enabled } }
@@ -84,12 +86,16 @@ export class MarketSession {
       const keys = [...this.tracked, this.activeKey].filter(Boolean)
       if (keys.length) void this.hub.refreshStats(keys)
     }, 30000)
+    // Only providers the user has actually touched are re-discovered. This keeps
+    // fifteen enabled exchanges from downloading their full catalogues every
+    // five minutes while still refreshing live coverage.
     this.discoveryTimer = setInterval(() => {
       if (navigator.onLine === false) return
-      void this.hub.discoverEnabled()
+      for (const exchange of this.touched) void this.hub.discover(exchange)
     }, 300000)
     const preferred = parseMarketKey(options.market)?.exchange
     const initial = preferred && this.hub.enabled.has(preferred) ? preferred : 'hyperliquid'
+    this.touched.add(initial)
     void this.hub.discover(initial)
     if (options.market) this.select(options.market)
   }
@@ -147,8 +153,14 @@ export class MarketSession {
   }
 
   ensureDiscovery(exchange?: ExchangeId) {
-    if (exchange) void this.hub.discover(exchange)
-    else void this.hub.discoverEnabled()
+    if (exchange) {
+      this.touched.add(exchange)
+      void this.hub.discover(exchange)
+    } else {
+      for (const id of exchangeIds)
+        if (this.hub.enabled.has(id)) this.touched.add(id)
+      void this.hub.discoverEnabled()
+    }
   }
 
   track(keys: MarketKey[]) {
@@ -179,6 +191,7 @@ export class MarketSession {
     }
     this.pendingKey = ''
     if (!this.hub.enabled.has(instrument.exchange)) return
+    this.touched.add(instrument.exchange)
     this.stops.push(
       this.hub.subscribeStats(key, (stats) => {
         if (this.activeKey !== key) return

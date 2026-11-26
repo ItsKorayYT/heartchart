@@ -1,0 +1,40 @@
+{
+  "_meta": {
+    "source": "https://api.crypto.com/exchange/v1/public/get-tickers?instrument_name=BTC_USDT",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (perpetual ticker and spot ticker)"
+  },
+  "id": -1,
+  "method": "public/get-tickers",
+  "code": 0,
+  "result": {
+    "data": [
+      {
+        "i": "BTCUSD-PERP",
+        "h": "60042.6",
+        "l": "57212.0",
+        "a": "59923.7",
+        "v": "7610.6349",
+        "vv": "448368745.16",
+        "c": "0.0012",
+        "b": "59917.9",
+        "k": "59923.7",
+        "oi": "6090.7041",
+        "t": 1795633922421
+      },
+      {
+        "i": "BTC_USDT",
+        "h": "60114.51",
+        "l": "57293.83",
+        "a": "59996.98",
+        "v": "3874.9286",
+        "vv": "228171302.79",
+        "c": "0.0013",
+        "b": "59990.33",
+        "k": "59990.34",
+        "oi": "0",
+        "t": 1795633922104
+      }
+    ]
+  }
+}

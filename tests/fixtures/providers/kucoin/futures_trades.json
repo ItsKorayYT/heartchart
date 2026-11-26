@@ -1,0 +1,32 @@
+{
+  "_meta": {
+    "source": "https://api-futures.kucoin.com/api/v1/trade/history?symbol=XBTUSDTM",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 100 trades)"
+  },
+  "code": "200000",
+  "data": [
+    {
+      "sequence": 1957414852535,
+      "contractId": 101,
+      "tradeId": "1957414852535",
+      "makerOrderId": "515147295872839680",
+      "takerOrderId": "515147296669810692",
+      "ts": 1795633888515000000,
+      "size": 1,
+      "price": "59976.5",
+      "side": "sell"
+    },
+    {
+      "sequence": 1957414852529,
+      "contractId": 101,
+      "tradeId": "1957414852529",
+      "makerOrderId": "515147295872839680",
+      "takerOrderId": "515147296669786117",
+      "ts": 1795633888515000000,
+      "size": 3,
+      "price": "59976.5",
+      "side": "sell"
+    }
+  ]
+}

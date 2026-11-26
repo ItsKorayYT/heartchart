@@ -1,0 +1,42 @@
+{
+  "_meta": {
+    "venue": "kraken-spot",
+    "source": "wss://ws.kraken.com/v2",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.591Z",
+    "description": null,
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "channel": "ohlc",
+  "type": "snapshot",
+  "timestamp": "2026-11-25T19:18:12.507583327Z",
+  "data": [
+    {
+      "symbol": "BTC/USD",
+      "open": 59618,
+      "high": 59618,
+      "low": 59410.6,
+      "close": 59449,
+      "trades": 944,
+      "volume": 15.60321581,
+      "vwap": 59561,
+      "interval_begin": "2026-11-25T18:30:00.000000000Z",
+      "interval": 5,
+      "timestamp": "2026-11-25T18:35:00.000000Z"
+    },
+    {
+      "symbol": "BTC/USD",
+      "open": 59448.9,
+      "high": 59719.5,
+      "low": 59420.4,
+      "close": 59542.4,
+      "trades": 1027,
+      "volume": 11.68708219,
+      "vwap": 59592.4,
+      "interval_begin": "2026-11-25T18:35:00.000000000Z",
+      "interval": 5,
+      "timestamp": "2026-11-25T18:40:00.000000Z"
+    }
+  ]
+}

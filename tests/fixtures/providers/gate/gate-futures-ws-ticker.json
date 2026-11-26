@@ -1,0 +1,37 @@
+{
+  "time": 1795634921,
+  "time_ms": 1795634921687,
+  "channel": "futures.tickers",
+  "event": "update",
+  "result": [
+    {
+      "contract": "BTC_USDT",
+      "last": "60181.2",
+      "change_percentage": "0.4968",
+      "total_size": "615909498",
+      "volume_24h": "951474914",
+      "volume_24h_base": "95147.4914",
+      "volume_24h_quote": "5726090208",
+      "volume_24h_settle": "5726090208",
+      "mark_price": "60187.4",
+      "funding_rate": "0.0001",
+      "funding_rate_indicative": "0.0001",
+      "funding_interval": 28800,
+      "funding_offset": 0,
+      "funding_next_apply": 1795651200,
+      "index_price": "60209.35",
+      "quanto_base_rate": "",
+      "low_24h": "57265.0",
+      "high_24h": "60389.9",
+      "price_type": "last",
+      "change_from": "24h",
+      "change_price": "297.5",
+      "t": 1795634921381
+    }
+  ],
+  "_meta": {
+    "source_url": "wss://fx-ws.gateio.ws/v4/ws/usdt",
+    "captured_at": "2026-11-25T19:29:06.697Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

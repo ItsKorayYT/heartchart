@@ -1,0 +1,72 @@
+{
+  "_meta": {
+    "source": "POST https://api.hyperliquid.xyz/info  body {\"type\":\"perpAnnotation\",\"coin\":\"<namespaced coin>\"}",
+    "capturedAt": "2026-11-25T19:18:46.259Z",
+    "note": "real captured samples. This is the AUTHORITATIVE asset-class source: category ∈ stocks|commodities|indices|fx|crypto|preipo|rates. Note both \"fx\" and \"FX\", \"stock\" and \"stocks\" casing variants exist in perpCategories."
+  },
+  "samples": {
+    "xyz:NVDA": {
+      "category": "stocks",
+      "displayName": "NVDA",
+      "description": "NVDA references 1 share of NVIDIA Corporation common stock (Nasdaq: NVDA), quoted in USD. NVIDIA designs accelerated-computing hardware, software, and platforms.",
+      "keywords": [
+        "nvidia",
+        "semis"
+      ]
+    },
+    "xyz:EUR": {
+      "category": "fx",
+      "displayName": "EURUSD",
+      "description": "EURUSD references the EUR/USD spot exchange rate: U.S. dollars per 1 euro. The euro is the official currency of the euro area.",
+      "keywords": [
+        "euro",
+        "currency"
+      ]
+    },
+    "xyz:GBP": {
+      "category": "fx",
+      "displayName": "GBPUSD",
+      "description": "GBPUSD references the GBP/USD spot exchange rate: U.S. dollars per 1 pound sterling.",
+      "keywords": [
+        "pound",
+        "currency"
+      ]
+    },
+    "xyz:JPY": {
+      "category": "fx",
+      "displayName": "USDJPY",
+      "description": "USDJPY references the USD/JPY spot exchange rate: Japanese yen per 1 U.S. dollar.",
+      "keywords": [
+        "yen",
+        "currency"
+      ]
+    },
+    "xyz:GOLD": {
+      "category": "commodities",
+      "displayName": "GOLD",
+      "description": "GOLD references the USD spot price of 1 troy ounce of gold (XAU/USD).",
+      "keywords": [
+        "xau",
+        "bullion"
+      ]
+    },
+    "xyz:CL": {
+      "category": "commodities",
+      "displayName": "WTIOIL",
+      "description": "WTIOIL references the USD price of 1 barrel of WTI Light Sweet Crude Oil.",
+      "keywords": [
+        "crude",
+        "cl"
+      ]
+    },
+    "xyz:SP500": {
+      "category": "indices",
+      "displayName": "S&P500",
+      "description": "S&P500 references the S&P 500 Index, a free-float-capitalization-weighted benchmark of 500 leading publicly-traded U.S. companies."
+    },
+    "para:ANSEM": {
+      "category": "crypto",
+      "description": "ANSEM tracks the value of one ANSEM token (Solana memecoin)."
+    }
+  }
+}

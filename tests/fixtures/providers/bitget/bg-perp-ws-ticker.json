@@ -1,0 +1,39 @@
+{
+  "action": "snapshot",
+  "arg": {
+    "instType": "USDT-FUTURES",
+    "channel": "ticker",
+    "instId": "BTCUSDT"
+  },
+  "data": [
+    {
+      "instId": "BTCUSDT",
+      "lastPr": "60159.6",
+      "bidPr": "60159.6",
+      "askPr": "60159.7",
+      "bidSz": "5.6252",
+      "askSz": "3.5823",
+      "open24h": "59877.3",
+      "high24h": "60396",
+      "low24h": "57261",
+      "change24h": "0.00471",
+      "fundingRate": "0.000074",
+      "nextFundingTime": "1795651200000",
+      "markPrice": "60166.3",
+      "indexPrice": "60190.0052173913043477",
+      "holdingAmount": "36086.8672000001805",
+      "baseVolume": "62606.7411",
+      "quoteVolume": "3682240500.10014",
+      "openUtc": "59794.0",
+      "symbolType": "1",
+      "symbol": "BTCUSDT",
+      "ts": "1795634888734"
+    }
+  ],
+  "ts": 1795634888736,
+  "_meta": {
+    "source_url": "wss://ws.bitget.com/v2/ws/public",
+    "captured_at": "2026-11-25T19:28:33.724Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

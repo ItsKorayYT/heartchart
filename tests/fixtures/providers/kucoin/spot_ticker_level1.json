@@ -1,0 +1,18 @@
+{
+  "_meta": {
+    "source": "https://api.kucoin.com/api/v1/market/orderbook/level1?symbol=BTC-USDT",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed)"
+  },
+  "code": "200000",
+  "data": {
+    "time": 1795633884034,
+    "sequence": "41297441786",
+    "price": "60004.7",
+    "size": "0.0004914",
+    "bestBid": "60004.6",
+    "bestBidSize": "0.27791899",
+    "bestAsk": "60004.7",
+    "bestAskSize": "0.09009046"
+  }
+}

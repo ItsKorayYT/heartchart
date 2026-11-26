@@ -1,0 +1,13 @@
+{
+  "_meta": {
+    "source": "https://www.deribit.com/api/v2/public/get_funding_rate_value?instrument_name=BTC-PERPETUAL&start_timestamp=...&end_timestamp=...",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed)"
+  },
+  "jsonrpc": "2.0",
+  "result": 0.0000033907937423131576,
+  "usIn": 1795633916868226,
+  "usOut": 1795633916869501,
+  "usDiff": 1275,
+  "testnet": false
+}

@@ -1,0 +1,140 @@
+{
+  "_meta": {
+    "source": "GET https://api-pub.bitfinex.com/v2/status/deriv/{symbol}/hist?start=&end=&limit=&sort=",
+    "capturedAt": "2026-11-25T19:18:46.225Z",
+    "note": "real captured sample. This is the public FUNDING HISTORY + OI HISTORY endpoint. 23 fields, NO leading KEY: [MTS,,DERIV_PRICE,SPOT_PRICE,,INSURANCE_FUND,,NEXT_FUNDING_EVT_MTS,NEXT_FUNDING_ACCRUED,NEXT_FUNDING_STEP,,CURRENT_FUNDING,,,MARK_PRICE,,,OPEN_INTEREST,,,,CLAMP_MIN,CLAMP_MAX]. limit max 5000."
+  },
+  "raw_tBTCF0_USTF0": [
+    [
+      1795634289000,
+      null,
+      60277.01200945,
+      60197.5,
+      null,
+      59230591.25344961,
+      null,
+      1795651200000,
+      0.00047602,
+      3782,
+      null,
+      0.0001866,
+      null,
+      null,
+      60198.4637,
+      null,
+      null,
+      9205.03256134,
+      null,
+      null,
+      null,
+      0.0005,
+      0.0025
+    ],
+    [
+      1795634277000,
+      null,
+      60273.65186028,
+      60184.5,
+      null,
+      59230591.25344961,
+      null,
+      1795651200000,
+      0.00047549,
+      3778,
+      null,
+      0.0001866,
+      null,
+      null,
+      60204.8352,
+      null,
+      null,
+      9204.78559743,
+      null,
+      null,
+      null,
+      0.0005,
+      0.0025
+    ],
+    [
+      1795634217000,
+      null,
+      60170.46107479,
+      60083.5,
+      null,
+      59230591.25344961,
+      null,
+      1795651200000,
+      0.00047284,
+      3759,
+      null,
+      0.0001866,
+      null,
+      null,
+      60088.264,
+      null,
+      null,
+      9204.98398016,
+      null,
+      null,
+      null,
+      0.0005,
+      0.0025
+    ]
+  ],
+  "field_map": {
+    "0": "MTS",
+    "1": "null",
+    "2": "DERIV_PRICE",
+    "3": "SPOT_PRICE",
+    "4": "null",
+    "5": "INSURANCE_FUND_BALANCE",
+    "6": "null",
+    "7": "NEXT_FUNDING_EVT_MTS",
+    "8": "NEXT_FUNDING_ACCRUED",
+    "9": "NEXT_FUNDING_STEP",
+    "10": "null",
+    "11": "CURRENT_FUNDING",
+    "12": "null",
+    "13": "null",
+    "14": "MARK_PRICE",
+    "15": "null",
+    "16": "null",
+    "17": "OPEN_INTEREST",
+    "18": "null",
+    "19": "null",
+    "20": "null",
+    "21": "CLAMP_MIN",
+    "22": "CLAMP_MAX"
+  },
+  "oi_history_stats1": {
+    "note": "alternative per-side OI history: GET /stats1/pos.size:1h:tBTCF0:USTF0:long/hist and :short/hist -> [[MTS, SIZE]]",
+    "long": [
+      [
+        1795633200000,
+        9205.34216437
+      ],
+      [
+        1795629600000,
+        9205.83642245
+      ],
+      [
+        1795626000000,
+        9198.01526365
+      ]
+    ],
+    "short": [
+      [
+        1795633200000,
+        9200.10688731
+      ],
+      [
+        1795629600000,
+        9200.61380321
+      ],
+      [
+        1795626000000,
+        9192.77998659
+      ]
+    ]
+  }
+}

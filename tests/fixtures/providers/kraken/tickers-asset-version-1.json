@@ -1,0 +1,89 @@
+{
+  "_meta": {
+    "venue": "kraken-spot",
+    "source": "https://api.kraken.com/0/public/Ticker?assetVersion=1",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": "http://127.0.0.1:4174",
+    "capturedAt": "2026-11-25T19:25:06.434Z",
+    "description": "Bulk ticker with assetVersion=1: 1465 keys incl. 29 non-AssetPairs venue keys suffixed :BTNL (e.g. BTC/USD:BTNL). Trimmed to BTC/USD and ETH/USD.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "error": [],
+  "result": {
+    "BTC/USD": {
+      "a": [
+        "60195.00000",
+        "1",
+        "1.000"
+      ],
+      "b": [
+        "60194.90000",
+        "6",
+        "6.000"
+      ],
+      "c": [
+        "60194.90000",
+        "0.00062259"
+      ],
+      "v": [
+        "5610.68412453",
+        "6417.87958355"
+      ],
+      "p": [
+        "58738.28093",
+        "58855.28600"
+      ],
+      "t": [
+        188843,
+        215631
+      ],
+      "l": [
+        "57210.70000",
+        "57210.70000"
+      ],
+      "h": [
+        "60349.90000",
+        "60349.90000"
+      ],
+      "o": "59741.30000"
+    },
+    "ETH/USD": {
+      "a": [
+        "1693.74000",
+        "1",
+        "1.000"
+      ],
+      "b": [
+        "1692.99000",
+        "2",
+        "2.000"
+      ],
+      "c": [
+        "1693.59000",
+        "0.55013296"
+      ],
+      "v": [
+        "26657.20971642",
+        "32948.70508083"
+      ],
+      "p": [
+        "1651.44514",
+        "1656.38830"
+      ],
+      "t": [
+        39735,
+        46676
+      ],
+      "l": [
+        "1606.83000",
+        "1606.83000"
+      ],
+      "h": [
+        "1697.12000",
+        "1697.12000"
+      ],
+      "o": "1677.71000"
+    }
+  }
+}

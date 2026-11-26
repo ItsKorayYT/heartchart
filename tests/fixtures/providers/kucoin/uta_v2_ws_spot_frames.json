@@ -1,0 +1,66 @@
+{
+  "_meta": {
+    "source": "wss://x-push-spot.kucoin.com",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample; real captured WebSocket frames from the tokenless UTA v2 public feed (trimmed)"
+  },
+  "frames": [
+    {
+      "direction": "in",
+      "message": {
+        "sessionId": "8515a2a4-3dcd-4b51-85ea-337332da1b50",
+        "message": "welcome",
+        "pingInterval": 18000
+      }
+    },
+    {
+      "direction": "out",
+      "message": {
+        "id": "u1",
+        "action": "subscribe",
+        "channel": "ticker",
+        "symbol": "BTC-USDT",
+        "tradeType": "SPOT"
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "T": "ticker.SPOT",
+        "P": 1795634227790225000,
+        "d": {
+          "A": "0.33956131",
+          "B": "0.42557",
+          "E": 41297801057,
+          "M": 1795634227783000000,
+          "S": "BUY",
+          "a": "60129.3",
+          "b": "60129.2",
+          "l": "60129.2",
+          "q": "0.00048451",
+          "s": "BTC-USDT"
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "T": "kline.SPOT",
+        "P": 1795634228452664000,
+        "d": {
+          "a": "170312.058459952",
+          "s": "BTC-USDT",
+          "C": 1795634280,
+          "c": "60129.3",
+          "S": false,
+          "v": "2.83142072",
+          "h": "60169.4",
+          "i": "1min",
+          "l": "60121.4",
+          "O": 1795634220,
+          "o": "60160.3"
+        }
+      }
+    }
+  ]
+}

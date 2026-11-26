@@ -1,0 +1,36 @@
+{
+  "_meta": {
+    "venue": "kraken-derivatives",
+    "source": "wss://futures.kraken.com/ws/v1",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.594Z",
+    "description": "Book snapshot (bids/asks trimmed to 2).",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "feed": "book_snapshot",
+  "product_id": "PF_XBTUSD",
+  "timestamp": 1795634292910,
+  "seq": 69876691,
+  "tickSize": null,
+  "bids": [
+    {
+      "price": 60102,
+      "qty": 0.0313
+    },
+    {
+      "price": 60101,
+      "qty": 0.1742
+    }
+  ],
+  "asks": [
+    {
+      "price": 60103,
+      "qty": 0.0158
+    },
+    {
+      "price": 60106,
+      "qty": 0.1156
+    }
+  ]
+}

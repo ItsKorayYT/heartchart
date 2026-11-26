@@ -1,0 +1,31 @@
+{
+  "success": true,
+  "code": 0,
+  "data": [
+    {
+      "p": 60222.8,
+      "v": 1781,
+      "T": 1,
+      "O": 1,
+      "M": 2,
+      "t": 1795634661605,
+      "i": "17167779290",
+      "cts": "1795634661605"
+    },
+    {
+      "p": 60220.4,
+      "v": 301,
+      "T": 2,
+      "O": 3,
+      "M": 2,
+      "t": 1795634661593,
+      "i": "17167779289",
+      "cts": "1795634661593"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://contract.mexc.com/api/v1/contract/deals/BTC_USDT?limit=3",
+    "captured_at": "2026-11-25T19:24:47.100Z",
+    "note": "real captured sample"
+  }
+}

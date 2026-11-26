@@ -1,0 +1,33 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634646956,
+  "data": {
+    "asks": [
+      [
+        "60284.77",
+        "4.940225"
+      ],
+      [
+        "60288.95",
+        "1.342933"
+      ]
+    ],
+    "bids": [
+      [
+        "60284.76",
+        "0.027200"
+      ],
+      [
+        "60284.75",
+        "0.000290"
+      ]
+    ],
+    "ts": "1795634646576"
+  },
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/spot/market/orderbook?symbol=BTCUSDT&type=step0&limit=5",
+    "captured_at": "2026-11-25T19:24:31.556Z",
+    "note": "real captured sample"
+  }
+}

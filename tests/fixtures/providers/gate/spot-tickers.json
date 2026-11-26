@@ -1,0 +1,22 @@
+{
+  "data": [
+    {
+      "currency_pair": "BTC_USDT",
+      "last": "60301",
+      "lowest_ask": "60294.6",
+      "lowest_size": "2.02578",
+      "highest_bid": "60294.5",
+      "highest_size": "1.745292",
+      "change_percentage": "0.69",
+      "base_volume": "18966.749289",
+      "quote_volume": "1118366545.7350858",
+      "high_24h": "60405.5",
+      "low_24h": "57300.1"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.gateio.ws/api/v4/spot/tickers?currency_pair=BTC_USDT",
+    "captured_at": "2026-11-25T19:24:37.961Z",
+    "note": "real captured sample"
+  }
+}

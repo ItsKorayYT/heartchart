@@ -70,3 +70,80 @@ export function aggregateCandles(
   finish()
   return result
 }
+
+/** Resolves the aggregation anchor for an instrument's session calendar. */
+export type AnchorResolver = (timestamp: number) => number | undefined
+
+/**
+ * Session-anchored bucket start.
+ *
+ * Continuous markets fall back to epoch alignment. Exchanges with sessions
+ * anchor buckets to the trading day's first open so a 2h candle never straddles
+ * the overnight close or a weekend.
+ */
+export function anchoredBucketStart(
+  timestamp: number,
+  frame: Interval,
+  anchor: AnchorResolver,
+) {
+  const at = anchor(timestamp)
+  if (at === undefined) return bucketStart(timestamp, frame)
+  const width = durationMs(frame)
+  return at + Math.floor((timestamp - at) / width) * width
+}
+
+/**
+ * Aggregates source candles into a larger frame without inventing data.
+ *
+ * Buckets are cut at session openings. Within a trading day a lunch break or a
+ * halt simply contributes no rows: the bar keeps real open/high/low/close and
+ * the summed volume of the rows that exist. The session's trailing bucket is
+ * emitted as-is (a real, shorter trading window) instead of being dropped.
+ */
+export function aggregateAnchoredCandles(
+  bars: Candle[],
+  frame: Interval,
+  source: Interval,
+  anchor: AnchorResolver,
+  now = Date.now(),
+) {
+  const result: Candle[] = []
+  let bucket: Candle | undefined
+  const flush = () => {
+    if (bucket) result.push(bucket)
+    bucket = undefined
+  }
+  for (const bar of mergeCandles(bars)) {
+    if (bar.timestamp > now) break
+    const start = anchoredBucketStart(bar.timestamp, frame, anchor)
+    if (bucket && start !== bucket.timestamp) flush()
+    if (!bucket) bucket = { ...bar, timestamp: start }
+    else {
+      bucket.high = Math.max(bucket.high, bar.high)
+      bucket.low = Math.min(bucket.low, bar.low)
+      bucket.close = bar.close
+      bucket.volume += bar.volume
+      bucket.trades += bar.trades
+      // Never invent aggressor-side volume: the bucket only keeps a reported
+      // taker-buy total when every contributing source row reported one.
+      if (bucket.buyVolume !== undefined && bar.buyVolume !== undefined)
+        bucket.buyVolume += bar.buyVolume
+      else delete bucket.buyVolume
+    }
+  }
+  flush()
+  return result
+}
+
+/** Aggregates using the session anchor when the instrument has sessions. */
+export function aggregateForInstrument(
+  bars: Candle[],
+  frame: Interval,
+  source: Interval,
+  anchor: AnchorResolver | undefined,
+  now = Date.now(),
+) {
+  return anchor
+    ? aggregateAnchoredCandles(bars, frame, source, anchor, now)
+    : aggregateCandles(bars, frame, source, now)
+}

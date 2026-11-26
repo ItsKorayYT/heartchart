@@ -1,0 +1,276 @@
+{
+  "_meta": {
+    "source": "wss://stream.crypto.com/exchange/v1/market",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample; real captured WebSocket frames (trimmed snapshots; server heartbeat + client reply included)"
+  },
+  "frames": [
+    {
+      "direction": "out",
+      "message": {
+        "id": 1,
+        "method": "subscribe",
+        "params": {
+          "channels": [
+            "ticker.BTC_USDT",
+            "trade.BTC_USDT",
+            "book.BTC_USDT.10",
+            "candlestick.1m.BTC_USDT"
+          ]
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "id": 1,
+        "method": "subscribe",
+        "code": 0,
+        "result": {
+          "instrument_name": "BTC_USDT",
+          "subscription": "ticker.BTC_USDT",
+          "channel": "ticker",
+          "data": [
+            {
+              "h": "60281.08",
+              "l": "57293.83",
+              "a": "60236.12",
+              "c": "0.0036",
+              "b": "60227.34",
+              "bs": "0.02634",
+              "k": "60227.35",
+              "ks": "0.01001",
+              "i": "BTC_USDT",
+              "v": "3884.8462",
+              "vv": "228766916.31",
+              "oi": "0",
+              "t": 1795634261137
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "id": 1,
+        "method": "subscribe",
+        "code": 0,
+        "result": {
+          "instrument_name": "BTC_USDT",
+          "subscription": "trade.BTC_USDT",
+          "channel": "trade",
+          "data": [
+            {
+              "d": "1795634260722339292",
+              "t": 1795634260722,
+              "p": "60236.12",
+              "q": "0.00400",
+              "s": "SELL",
+              "i": "BTC_USDT",
+              "m": "4611686018699700712"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "id": -1,
+        "method": "subscribe",
+        "code": 0,
+        "result": {
+          "instrument_name": "BTC_USDT",
+          "subscription": "book.BTC_USDT.10",
+          "channel": "book",
+          "depth": 10,
+          "data": [
+            {
+              "asks": [
+                [
+                  "60220.11",
+                  "0.62980",
+                  "4"
+                ],
+                [
+                  "60220.61",
+                  "0.22096",
+                  "1"
+                ],
+                [
+                  "60220.62",
+                  "0.64608",
+                  "2"
+                ],
+                [
+                  "60224.24",
+                  "0.06924",
+                  "1"
+                ],
+                [
+                  "60227.33",
+                  "0.02773",
+                  "1"
+                ],
+                [
+                  "60227.34",
+                  "0.09285",
+                  "2"
+                ],
+                [
+                  "60228.56",
+                  "0.00500",
+                  "1"
+                ],
+                [
+                  "60232.40",
+                  "0.02070",
+                  "1"
+                ],
+                [
+                  "60232.41",
+                  "0.06924",
+                  "1"
+                ],
+                [
+                  "60233.00",
+                  "0.00004",
+                  "1"
+                ]
+              ],
+              "bids": [
+                [
+                  "60220.10",
+                  "0.00228",
+                  "2"
+                ],
+                [
+                  "60219.00",
+                  "0.00004",
+                  "1"
+                ],
+                [
+                  "60217.94",
+                  "0.00007",
+                  "1"
+                ],
+                [
+                  "60217.93",
+                  "0.00500",
+                  "1"
+                ],
+                [
+                  "60216.87",
+                  "0.02000",
+                  "2"
+                ],
+                [
+                  "60216.11",
+                  "0.01240",
+                  "1"
+                ],
+                [
+                  "60215.05",
+                  "0.00015",
+                  "1"
+                ],
+                [
+                  "60215.00",
+                  "0.00004",
+                  "1"
+                ],
+                [
+                  "60214.57",
+                  "0.00020",
+                  "1"
+                ],
+                [
+                  "60212.53",
+                  "0.16557",
+                  "3"
+                ]
+              ],
+              "t": 1795634261567,
+              "tt": 1795634261560,
+              "u": 395736841007712,
+              "cs": -2126815822
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "id": 1,
+        "method": "subscribe",
+        "code": 0,
+        "result": {
+          "instrument_name": "BTC_USDT",
+          "subscription": "candlestick.1m.BTC_USDT",
+          "channel": "candlestick",
+          "interval": "1m",
+          "data": [
+            {
+              "o": "58310.76",
+              "h": "58310.76",
+              "l": "58235.90",
+              "c": "58278.47",
+              "v": "7.65297",
+              "t": 1795616280000,
+              "ut": 1795616339978
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "out",
+      "message": {
+        "id": 2,
+        "method": "subscribe",
+        "params": {
+          "channels": [
+            "funding.BTCUSD-PERP"
+          ]
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "id": 2,
+        "method": "subscribe",
+        "code": 0,
+        "result": {
+          "instrument_name": "BTCUSD-PERP",
+          "subscription": "funding.BTCUSD-PERP",
+          "channel": "funding",
+          "data": [
+            {
+              "v": "0.000001960",
+              "t": 1795634225000
+            }
+          ]
+        }
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "id": 1795634322118,
+        "method": "public/heartbeat",
+        "code": 0
+      }
+    },
+    {
+      "direction": "out",
+      "message": {
+        "id": 1795634322118,
+        "method": "public/respond-heartbeat",
+        "params": {}
+      }
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634647920,
+  "data": [
+    [
+      "1735689420000",
+      "93610",
+      "93617.3",
+      "93589.6",
+      "93589.9",
+      "10.449",
+      "978119.867"
+    ],
+    [
+      "1735689480000",
+      "93589.9",
+      "93593.2",
+      "93570.7",
+      "93571",
+      "4.066",
+      "380520.7265"
+    ]
+  ],
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/mix/market/history-candles?symbol=BTCUSDT&productType=usdt-futures&granularity=1m&limit=3&endTime=1735689600000",
+    "captured_at": "2026-11-25T19:24:32.589Z",
+    "note": "real captured sample"
+  }
+}

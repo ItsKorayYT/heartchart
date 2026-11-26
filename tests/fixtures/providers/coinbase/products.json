@@ -1,0 +1,54 @@
+{
+  "_meta": {
+    "venue": "coinbase-spot",
+    "source": "https://api.exchange.coinbase.com/products",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": "*",
+    "capturedAt": "2026-11-25T19:11:35.631Z",
+    "description": "Trimmed /products (2 online USD products: BTC-USD, ETH-USD).",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "products": [
+    {
+      "id": "BTC-USD",
+      "base_currency": "BTC",
+      "quote_currency": "USD",
+      "quote_increment": "0.01",
+      "base_increment": "0.00000001",
+      "display_name": "BTC-USD",
+      "min_market_funds": "1",
+      "margin_enabled": false,
+      "post_only": false,
+      "limit_only": false,
+      "cancel_only": false,
+      "status": "online",
+      "status_message": "",
+      "trading_disabled": false,
+      "fx_stablecoin": false,
+      "max_slippage_percentage": "0.02000000",
+      "auction_mode": false,
+      "high_bid_limit_percentage": ""
+    },
+    {
+      "id": "ETH-USD",
+      "base_currency": "ETH",
+      "quote_currency": "USD",
+      "quote_increment": "0.01",
+      "base_increment": "0.00000001",
+      "display_name": "ETH-USD",
+      "min_market_funds": "1",
+      "margin_enabled": false,
+      "post_only": false,
+      "limit_only": false,
+      "cancel_only": false,
+      "status": "online",
+      "status_message": "",
+      "trading_disabled": false,
+      "fx_stablecoin": false,
+      "max_slippage_percentage": "0.02000000",
+      "auction_mode": false,
+      "high_bid_limit_percentage": ""
+    }
+  ]
+}

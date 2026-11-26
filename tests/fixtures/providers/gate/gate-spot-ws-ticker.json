@@ -1,0 +1,22 @@
+{
+  "time": 1795634907,
+  "time_ms": 1795634907507,
+  "channel": "spot.tickers",
+  "event": "update",
+  "result": {
+    "currency_pair": "BTC_USDT",
+    "last": "60185.3",
+    "lowest_ask": "60185.3",
+    "highest_bid": "60185.2",
+    "change_percentage": "0.5018",
+    "base_volume": "19039.246022",
+    "quote_volume": "1122740191.7938089",
+    "high_24h": "60405.5",
+    "low_24h": "57300.1"
+  },
+  "_meta": {
+    "source_url": "wss://api.gateio.ws/ws/v4/",
+    "captured_at": "2026-11-25T19:28:52.509Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

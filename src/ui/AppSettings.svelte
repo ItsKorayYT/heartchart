@@ -33,9 +33,17 @@
     Instrument,
   } from '../lib/exchanges/types'
   import { exchangeIds } from '../lib/exchanges/types'
-  import { providers } from '../lib/exchanges'
+  import { providerGroups, providers } from '../lib/exchanges'
   import { exchangeMeta } from '../lib/exchanges/identity'
   import type { DiscoveryState } from '../lib/exchanges/hub'
+  import type { ExchangeHub } from '../lib/exchanges/hub'
+  import {
+    applyStoredCredentials,
+    readCredentials,
+    saveCredentials,
+  } from '../lib/provider-settings'
+  import type { ProviderCredentials } from '../lib/exchanges/types'
+  import { assetClassLabel } from '../lib/exchanges/identity'
   import { parseBackup } from '../lib/backup'
   import { exportBackup, replaceBackup, type SavedBars } from '../lib/storage'
   let {
@@ -57,6 +65,7 @@
     onDefaultExchange,
     onReconnect,
     onReconnectAll,
+    hub,
   }: {
     options: GlobalOptions
     update: (v: GlobalOptions) => void
@@ -76,13 +85,13 @@
     onDefaultExchange: (id: ExchangeId) => void
     onReconnect: (id: ExchangeId) => void
     onReconnectAll: () => void
+    hub?: ExchangeHub
   } = $props()
   const groups = [
     ['Appearance', Palette],
     ['Chart defaults', ChartCandlestick],
     ['Keyboard shortcuts', Keyboard],
-    ['Exchanges', Network],
-    ['Market data', Radio],
+    ['Exchanges', Network],    ['Data quality', Radio],
     ['Performance', Gauge],
     ['Workspaces', PanelsTopLeft],
     ['Storage & backups', Database],
@@ -136,6 +145,74 @@
     return groups
   })
   const totalMarkets = $derived(markets.length)
+  let credentials = $state<Record<string, ProviderCredentials>>(
+    untrack(() => readCredentials()),
+  )
+  let providerMessage = $state('')
+  const hip3Namespaces = $derived.by(() => {
+    const counts = new Map<string, number>()
+    for (const market of markets) {
+      if (market.exchange !== 'hyperliquid' || market.type !== 'perp') continue
+      const colon = market.symbol.indexOf(':')
+      if (colon <= 0) continue
+      const dex = market.symbol.slice(0, colon)
+      counts.set(dex, (counts.get(dex) ?? 0) + 1)
+    }
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+  })
+  const latencyCounts = $derived.by(() => {
+    const counts = new Map<string, number>()
+    for (const market of markets) {
+      const latency =
+        market.latency ??
+        providers[market.exchange]?.capabilities.latency ??
+        'unknown'
+      const label =
+        latency === 'realtime'
+          ? 'Real time'
+          : latency === 'delayed'
+            ? 'Delayed'
+            : latency === 'eod'
+              ? 'End of day'
+              : latency === 'historical'
+                ? 'Historical'
+                : 'Unknown'
+      counts.set(label, (counts.get(label) ?? 0) + 1)
+    }
+    return [...counts.entries()]
+  })
+  function saveProviderCredentials(id: ExchangeId) {
+    saveCredentials(credentials)
+    if (hub) applyStoredCredentials(hub)
+    providerMessage = exchangeMeta[id].label + ' credentials saved in this browser.'
+    onReconnect(id)
+  }
+  function clearProviderCredentials(id: ExchangeId) {
+    const next = { ...credentials }
+    delete next[id]
+    credentials = next
+    saveCredentials(next)
+    if (hub) applyStoredCredentials(hub)
+    providerMessage = exchangeMeta[id].label + ' credentials removed.'
+    onReconnect(id)
+  }
+  async function testProvider(id: ExchangeId) {
+    if (!hub) {
+      providerMessage =
+        'Open settings from the running terminal to test a provider.'
+      return
+    }
+    saveProviderCredentials(id)
+    providerMessage = 'Testing ' + exchangeMeta[id].label + '…'
+    await hub.discover(id, true)
+    const state = hub.discoveryState(id)
+    providerMessage = state.error
+      ? exchangeMeta[id].label + ': ' + state.error
+      : exchangeMeta[id].label +
+        ': discovered ' +
+        hub.instrumentsFor(id).length +
+        ' instruments.'
+  }
   const capabilitiesText = (capabilities: Capabilities) =>
     [
       capabilities.funding ? 'funding' : '',
@@ -313,8 +390,10 @@
         >Restore shortcut defaults</button
       >
     {:else if group === 'Exchanges'}<p class="subtext">
-        Enable public market data from each venue. Hyperliquid is the default.
-        Disabled exchanges make no requests and open no WebSocket connections.
+        Market data providers: enable public feeds and configure optional
+        browser credentials. Crypto exchanges use keyless public APIs;
+        traditional-market aggregators need a free API key and stay disabled
+        until you configure them.
       </p>
       <label class="setting-row"
         >Default exchange<select
@@ -326,9 +405,12 @@
             >{/each}</select
         ></label
       >
-      <div class="exchange-list">
-        {#each exchangeIds as id}{@const provider = providers[id]}{@const info =
-            discovery[id]}{@const enabled = options.enabled[id] !== false}
+      {#each providerGroups as groupInfo (groupInfo.id)}
+        <h4 class="provider-group-title">{groupInfo.label}</h4>
+        <p class="subtext">{groupInfo.description}</p>
+        <div class="exchange-list">
+          {#each groupInfo.providers as id}{@const provider = providers[id]}{@const info =
+              discovery[id]}{@const enabled = options.enabled[id] !== false}
           <article class="exchange-card" class:off={!enabled}>
             <header>
               <span class="exchange-name"
@@ -362,7 +444,88 @@
             <p class="exchange-caps">
               {capabilitiesText(provider.capabilities)}
             </p>
+            <p class="exchange-meta">
+              <span
+                class="latency-tag"
+                class:delayed={provider.capabilities.latency === 'delayed' ||
+                  provider.capabilities.latency === 'eod'}
+                >{provider.capabilities.latency === 'realtime'
+                  ? 'REAL TIME'
+                  : (provider.capabilities.latency ?? 'unknown').toUpperCase()}</span
+              >
+              {(provider.capabilities.assetClasses ?? ['crypto'])
+                .map(assetClassLabel)
+                .join(', ')}
+              {#if provider.capabilities.exchangeCoverage?.length}
+                · {provider.capabilities.exchangeCoverage.length} venues
+              {/if}
+              {#if provider.capabilities.credentials === 'required-key'}
+                · API key required
+              {:else if provider.capabilities.credentials === 'optional-key'}
+                · optional API key
+              {:else if provider.capabilities.browserAccess === 'restricted'}
+                · browser access restricted
+              {/if}
+            </p>
             {#if info?.error}<p class="exchange-error">{info.error}</p>{/if}
+            {#if provider.capabilities.notes}
+              <p class="exchange-caps provider-note">
+                {provider.capabilities.notes}
+              </p>
+            {/if}
+            {#if (provider.capabilities.credentialFields ?? []).length}
+              <div class="credential-form">
+                {#each provider.capabilities.credentialFields ?? [] as field (field.key)}
+                  <label
+                    >{field.label}
+                    <input
+                      type={field.secret ? 'password' : 'text'}
+                      placeholder={field.placeholder ?? ''}
+                      autocomplete="off"
+                      spellcheck="false"
+                      value={credentials[id]?.[field.key] ?? ''}
+                      oninput={(e) => {
+                        credentials = {
+                          ...credentials,
+                          [id]: {
+                            ...(credentials[id] ?? {}),
+                            [field.key]: e.currentTarget.value,
+                          },
+                        }
+                      }}
+                    />
+                    {#if field.help}<small>{field.help}</small>{/if}
+                    {#if field.docs}<a
+                        class="text-action"
+                        href={field.docs}
+                        target="_blank"
+                        rel="noreferrer">Get a key</a
+                      >{/if}
+                  </label>
+                {/each}
+                <div class="credential-actions">
+                  <button
+                    class="text-action"
+                    onclick={() => saveProviderCredentials(id)}
+                    >Save key</button
+                  ><button
+                    class="text-action"
+                    disabled={!credentials[id]}
+                    onclick={() => clearProviderCredentials(id)}
+                    >Remove key</button
+                  ><button
+                    class="text-action"
+                    onclick={() => void testProvider(id)}
+                    >Test connection</button
+                  >
+                </div>
+                <p class="subtext small-note">
+                  Keys are stored in this browser's localStorage. That is not
+                  secure secret storage: use free-tier keys you can revoke, and
+                  never enter confidential server credentials.
+                </p>
+              </div>
+            {/if}
             <div class="exchange-actions">
               <button
                 class="text-action"
@@ -375,15 +538,37 @@
                 target="_blank"
                 rel="noreferrer">API docs <ExternalLink size={12} /></a
               >
+              {#if (provider.capabilities.credentials ?? 'none') !== 'none'}
+                <button
+                  class="text-action"
+                  onclick={() => void testProvider(id)}
+                  >Test key</button
+                >
+              {/if}
             </div>
           </article>
-        {/each}
-      </div>
+          {/each}
+        </div>
+      {/each}
+      {#if hip3Namespaces.length}
+        <h4 class="provider-group-title">Hyperliquid HIP-3 namespaces</h4>
+        <p class="subtext">
+          Builder-deployed perpetual DEXs discovered dynamically. HIP-3 markets
+          are derivatives linked to the named underlying; they are not the
+          listed share, futures contract or spot commodity.
+        </p>
+        <ul class="hip3-list">
+          {#each hip3Namespaces as [dex, count] (dex)}<li>
+              <b>{dex}</b><span>{count} markets</span>
+            </li>{/each}
+        </ul>
+      {/if}
       <button class="text-action" onclick={onReconnectAll}
-        ><RefreshCw size={13} />Reconnect all exchanges</button
+        ><RefreshCw size={13} />Reconnect all providers</button
       >
-    {:else if group === 'Market data'}<p class="subtext">
-        Public market data only. No API keys, wallet or trading connection.
+    {:else if group === 'Data quality'}<p class="subtext">
+        Public market data only. No wallet or trading connection. Data is
+        labelled by freshness and provider attribution everywhere it is shown.
       </p>
       {#each exchangeIds as id}{#if options.enabled[id] !== false}<div
             class="setting-row"
@@ -401,6 +586,35 @@
       <div class="setting-row">
         Available markets<b>{totalMarkets}</b>
       </div>
+      <div class="latency-legend">
+        {#each latencyCounts as [label, count] (label)}<div>
+            <b>{count}</b><span>{label}</span>
+          </div>{/each}
+      </div>
+      <table class="quality-table">
+        <thead>
+          <tr><th>Provider</th><th>State</th><th>Markets</th><th>Latency</th></tr>
+        </thead>
+        <tbody>
+          {#each exchangeIds as id}{#if options.enabled[id] !== false}<tr>
+                <td>{exchangeMeta[id].label}</td>
+                <td>{stateLabel(states[id])}</td>
+                <td
+                  >{markets.filter((market) => market.exchange === id).length}</td
+                >
+                <td
+                  >{(
+                    providers[id].capabilities.latency ?? 'unknown'
+                  ).toUpperCase()}</td
+                >
+              </tr>{/if}{/each}
+        </tbody>
+      </table>
+      <p class="subtext">
+        Session-aware calendars are bundled for US, German, UK and Japanese
+        venues. Where a holiday table is not bundled the interface marks the day
+        with an asterisk instead of assuming the exchange is open.
+      </p>
     {:else if group === 'Performance'}<label class="setting-row"
         >Sidebar refresh<select
           value={options.batch}
@@ -465,7 +679,10 @@
           rel="noreferrer">Open-source licenses</a
         >{#if worker}<button onclick={worker}>Install available update</button
           >{/if}
-      </div>{/if}{#if msg}<p role="status" class="form-message">{msg}</p>{/if}
+      </div>{/if}{#if msg}<p role="status" class="form-message">{msg}</p>{/if}{#if providerMessage}<p
+        role="status"
+        class="form-message">{providerMessage}</p
+      >{/if}
   </section>
 </div>
 
@@ -544,5 +761,113 @@
     align-items: center;
     gap: 5px;
     text-decoration: none;
+  }
+  .provider-group-title {
+    margin: 18px 0 4px;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    opacity: 0.75;
+  }
+  .provider-note {
+    opacity: 0.55;
+  }
+  .latency-tag {
+    display: inline-block;
+    font-size: 9px;
+    letter-spacing: 0.05em;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    padding: 0 4px;
+    margin-right: 6px;
+    color: #4ec9a5;
+  }
+  .latency-tag.delayed {
+    color: #f7b955;
+  }
+  .credential-form {
+    margin-top: 8px;
+    display: grid;
+    gap: 7px;
+    padding: 8px;
+    border: 1px dashed var(--line, #2b2833);
+    border-radius: 7px;
+  }
+  .credential-form label {
+    display: grid;
+    gap: 3px;
+    font-size: 11px;
+  }
+  .credential-form input {
+    background: var(--panel);
+    color: inherit;
+    border: 1px solid var(--line, #2b2833);
+    border-radius: 4px;
+    padding: 5px 7px;
+    font-size: 12px;
+  }
+  .credential-form small {
+    opacity: 0.6;
+  }
+  .credential-actions {
+    display: flex;
+    gap: 14px;
+  }
+  .small-note {
+    font-size: 10px;
+    opacity: 0.6;
+    margin: 0;
+  }
+  .hip3-list {
+    list-style: none;
+    padding: 0;
+    margin: 6px 0;
+    display: grid;
+    gap: 4px;
+  }
+  .hip3-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    padding: 4px 8px;
+    border: 1px solid var(--line, #2b2833);
+    border-radius: 5px;
+  }
+  .hip3-list span {
+    opacity: 0.65;
+  }
+  .latency-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin: 12px 0;
+  }
+  .latency-legend div {
+    display: grid;
+    gap: 2px;
+    font-size: 11px;
+    opacity: 0.85;
+  }
+  .latency-legend b {
+    font-size: 16px;
+  }
+  .quality-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+    margin: 8px 0 14px;
+  }
+  .quality-table th,
+  .quality-table td {
+    text-align: left;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--line, #2b2833);
+  }
+  .quality-table th {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    opacity: 0.6;
   }
 </style>

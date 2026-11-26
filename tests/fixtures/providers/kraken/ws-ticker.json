@@ -1,0 +1,31 @@
+{
+  "_meta": {
+    "venue": "kraken-spot",
+    "source": "wss://ws.kraken.com/v2",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.591Z",
+    "description": null,
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "channel": "ticker",
+  "type": "snapshot",
+  "data": [
+    {
+      "symbol": "BTC/USD",
+      "bid": 60110.4,
+      "bid_qty": 0.00027618,
+      "ask": 60110.5,
+      "ask_qty": 0.26313283,
+      "last": 60115.4,
+      "volume": 6389.98356581,
+      "vwap": 58849.2,
+      "low": 57210.7,
+      "high": 60183.8,
+      "change": 221.3,
+      "change_pct": 0.37,
+      "trades": 214538,
+      "timestamp": "2026-11-25T19:18:12.218276Z"
+    }
+  ]
+}

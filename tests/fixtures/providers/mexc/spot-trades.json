@@ -1,0 +1,31 @@
+{
+  "data": [
+    {
+      "id": null,
+      "price": "60243.73",
+      "qty": "0.00003055",
+      "quoteQty": "1.8404459515",
+      "time": 1795634659658,
+      "isBuyerMaker": true,
+      "isBestMatch": true,
+      "tradeType": "ASK",
+      "isRpi": false
+    },
+    {
+      "id": null,
+      "price": "60243.73",
+      "qty": "0.00189",
+      "quoteQty": "113.8606497",
+      "time": 1795634659644,
+      "isBuyerMaker": true,
+      "isBestMatch": true,
+      "tradeType": "ASK",
+      "isRpi": false
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.mexc.com/api/v3/trades?symbol=BTCUSDT&limit=3",
+    "captured_at": "2026-11-25T19:24:44.963Z",
+    "note": "real captured sample"
+  }
+}

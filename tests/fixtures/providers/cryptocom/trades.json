@@ -1,0 +1,34 @@
+{
+  "_meta": {
+    "source": "https://api.crypto.com/exchange/v1/public/get-trades?instrument_name=BTC_USDT&count=5",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 5 trades)"
+  },
+  "id": -1,
+  "method": "public/get-trades",
+  "code": 0,
+  "result": {
+    "data": [
+      {
+        "d": "1795633923575621672",
+        "t": 1795633923575,
+        "tn": 1795633923575621600,
+        "q": "0.06000",
+        "p": "59989.15",
+        "s": "buy",
+        "i": "BTC_USDT",
+        "m": "4611686018699699824"
+      },
+      {
+        "d": "1795633920428637808",
+        "t": 1795633920428,
+        "tn": 1795633920428637700,
+        "q": "0.00862",
+        "p": "59996.98",
+        "s": "sell",
+        "i": "BTC_USDT",
+        "m": "4611686018699699823"
+      }
+    ]
+  }
+}

@@ -50,6 +50,8 @@
   import Sidebar from './ui/Sidebar.svelte'
   import ChartView from './ui/ChartView.svelte'
   import ReplayControls from './ui/ReplayControls.svelte'
+  import MarketStatusBadge from './ui/MarketStatusBadge.svelte'
+  import { applyStoredCredentials } from './lib/provider-settings'
   import { candleEnd, type ReplayCursor } from './lib/replay'
   import DrawingTools from './ui/DrawingTools.svelte'
   import { MarketSession } from './lib/workspace.svelte'
@@ -113,11 +115,13 @@
     type FeedState,
     type MarketKey,
     type MarketStats,
+    type MarketType,
   } from './lib/exchanges/types'
   import {
     exchangeMeta,
     exchangeLabel,
     marketLabel,
+    marketTypeLabel,
     parseMarketKey,
     isSyntheticKey,
   } from './lib/exchanges/identity'
@@ -251,6 +255,40 @@
     previousFocus: HTMLElement | null = null
   let updateWorker = $state.raw<ServiceWorker>(),
     updateEnabled = false
+  /** Compact contract-type badge used in the summary strip. */
+  const typeBadge = (type: MarketType | undefined) =>
+    type === 'spot'
+      ? 'SPOT'
+      : type === 'perp'
+        ? 'PERP'
+        : type === 'stock'
+          ? 'STOCK'
+          : type === 'etf'
+            ? 'ETF'
+            : type === 'forex'
+              ? 'FX'
+              : type === 'index'
+                ? 'INDEX'
+                : type === 'futures'
+                  ? 'FUTURES'
+                  : type === 'commodity'
+                    ? 'COMMODITY'
+                    : 'MARKET'
+  /** Freshness of the data behind the active chart, shown in the status bar. */
+  const dataLatency = $derived(
+    instrument ? (session?.hub.latencyFor(instrument) ?? 'unknown') : 'unknown',
+  )
+  const latencyLabel = $derived(
+    dataLatency === 'realtime'
+      ? 'Live'
+      : dataLatency === 'delayed'
+        ? 'Delayed'
+        : dataLatency === 'eod'
+          ? 'End of day'
+          : dataLatency === 'historical'
+            ? 'Historical'
+            : 'Latency unknown',
+  )
   let rangeRequest = $state<{ seq: number; bars: number } | null>(null),
     selectedRange = $state('')
   let replay = $state.raw<ReplayCursor>(),
@@ -634,6 +672,7 @@
       batch: options.batch,
     })
     s.hub.configureSynthetics(synthetics)
+    applyStoredCredentials(s.hub)
     session = s
     const timer = setInterval(() => (now = Date.now()), 1000)
     window.addEventListener('pagehide', persistAlertMemory)
@@ -1137,7 +1176,9 @@
         ><span class="pair"
           ><b class="pair-symbol"
             >{instrument?.display ?? marketLabel(market)}</b
-          ><em>{instrument?.synthetic ? 'SYNTHETIC' : instrument?.type === 'spot' ? 'SPOT' : 'PERP'}</em></span
+          ><em>{instrument?.synthetic
+              ? 'SYNTHETIC'
+              : typeBadge(instrument?.type)}</em></span
         ><small
           >{instrument?.name ?? marketLabel(market)} · {exchangeLabel(
             exchange,
@@ -1210,11 +1251,19 @@
       >
     </div>
     <span class="venue"
+      title={instrument?.listingExchange
+        ? 'Provider ' +
+          exchangeLabel(exchange) +
+          ' · listing venue ' +
+          instrument.listingExchange +
+          (instrument.mic ? ' (' + instrument.mic + ')' : '')
+        : exchangeLabel(exchange)}
       ><i
         class="venue-dot"
         style:background={exchange ? exchangeMeta[exchange].color : '#8fe2d3'}
       ></i>{exchangeLabel(exchange)}</span
     >
+    <MarketStatusBadge {instrument} {now} />
   </section>{/if}
   <div class="workarea" class:watch-open={mobileWatch}>
     <div class="chart-work">
@@ -1689,9 +1738,19 @@
         ? 'Exchange connected'
         : feedLabel}</span
     ><span class="exchange-foot"
-      >{instrument?.synthetic ? 'Synthetic · close-based comparison' : exchangeLabel(exchange) +
-        (instrument?.type === 'spot' ? ' Spot' : ' Perpetual') + ' · public data'}</span
-    >
+      >{instrument?.synthetic
+        ? 'Synthetic · close-based comparison'
+        : exchangeLabel(exchange) +
+          ' ' +
+          marketTypeLabel(instrument?.type) +
+          (instrument?.listingExchange &&
+          instrument.listingExchange !== exchangeLabel(exchange)
+            ? ' · ' + instrument.listingExchange
+            : '') +
+          ' · ' +
+          latencyLabel +
+          ' data'}</span
+    ><MarketStatusBadge {instrument} {now} compact />
     <div class="status-right">
       {#if !replay && appearance.updated && session?.updated}<span
           >Last update {new Date(session.updated).toISOString().slice(11, 19)} UTC</span
@@ -1758,6 +1817,8 @@
                 enabled={options.enabled}
                 discovery={session?.discoveries ?? emptyDiscoveries}
                 discover={() => session?.ensureDiscovery()}
+                loadSecondary={() => void session?.hub.ensureSecondary()}
+                hub={session?.hub}
                 toggle={toggleWatch}
                 {close}
               />{/if}{/await}
@@ -1846,6 +1907,7 @@
                   onDefaultExchange={setDefaultExchange}
                   onReconnect={(id) => session?.reconnect(id)}
                   onReconnectAll={() => session?.reconnectAll()}
+                  hub={session?.hub}
                   worker={updateWorker
                     ? () => {
                         updateEnabled = true

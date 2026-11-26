@@ -1,0 +1,31 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "pageSize": 3,
+    "totalCount": 1618,
+    "totalPage": 540,
+    "currentPage": 1,
+    "resultList": [
+      {
+        "symbol": "BTC_USDT",
+        "fundingRate": 0.000061,
+        "settleTime": 1795622400000,
+        "collectCycle": 8,
+        "fundingType": 0
+      },
+      {
+        "symbol": "BTC_USDT",
+        "fundingRate": 0.000071,
+        "settleTime": 1795593600000,
+        "collectCycle": 8,
+        "fundingType": 0
+      }
+    ]
+  },
+  "_meta": {
+    "source_url": "https://contract.mexc.com/api/v1/contract/funding_rate/history?symbol=BTC_USDT&page_num=1&page_size=3",
+    "captured_at": "2026-11-25T19:24:47.960Z",
+    "note": "real captured sample"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "_meta": {
+    "venue": "coinbase-spot",
+    "source": "https://api.exchange.coinbase.com/products/BTC-USD/book?level=2",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": "*",
+    "capturedAt": "2026-11-25T19:11:18.930Z",
+    "description": "Level 2 aggregated full book (level=1 best-only, level=3 non-aggregated). Each level is [price, size, num_orders]; bids/asks trimmed to 2 levels.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "book": {
+    "bids": [
+      [
+        "59870.76",
+        "0.00037998",
+        3
+      ],
+      [
+        "59869.56",
+        "0.0003496",
+        2
+      ]
+    ],
+    "asks": [
+      [
+        "59870.77",
+        "0.22144525",
+        3
+      ],
+      [
+        "59870.78",
+        "0.24098954",
+        1
+      ]
+    ],
+    "sequence": 140293984734,
+    "auction_mode": false,
+    "auction": null,
+    "time": "2026-11-25T19:10:52.917627265Z"
+  }
+}

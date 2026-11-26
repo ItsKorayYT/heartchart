@@ -1,0 +1,61 @@
+﻿{
+    "_meta":  {
+                  "provider":  "twelvedata",
+                  "label":  "Stock catalogue, symbol=AAPL (keyless)",
+                  "captured_at_utc":  "2026-11-25T19:17:40Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin), no account, no browser",
+                  "request_url":  "https://api.twelvedata.com/stocks?symbol=AAPL",
+                  "http_status":  "200 ",
+                  "auth":  "NO KEY (unauthenticated)",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "access-control-allow-origin: *",
+                  "data_kind":  "json",
+                  "trimmed":  "array trimmed to a sample; original length = 12",
+                  "note":  "Unauthenticated reference endpoint; 12 cross-listings, sample trimmed to 3."
+              },
+    "response":  {
+                     "data":  [
+                                  {
+                                      "symbol":  "AAPL",
+                                      "name":  "Apple Inc.",
+                                      "currency":  "EUR",
+                                      "exchange":  "VSE",
+                                      "mic_code":  "XWBO",
+                                      "country":  "Austria",
+                                      "type":  "Common Stock",
+                                      "figi_code":  "BBG00GQ6RZH7",
+                                      "cfi_code":  "ESVUFR",
+                                      "isin":  "request_access_via_add_ons",
+                                      "cusip":  "request_access_via_add_ons"
+                                  },
+                                  {
+                                      "symbol":  "AAPL",
+                                      "name":  "Apple Inc.",
+                                      "currency":  "COP",
+                                      "exchange":  "BVC",
+                                      "mic_code":  "XBOG",
+                                      "country":  "Colombia",
+                                      "type":  "Common Stock",
+                                      "figi_code":  "BBG001BHSV80",
+                                      "cfi_code":  "ESVUFR",
+                                      "isin":  "request_access_via_add_ons",
+                                      "cusip":  "request_access_via_add_ons"
+                                  },
+                                  {
+                                      "symbol":  "AAPL",
+                                      "name":  "Apple Inc.",
+                                      "currency":  "PLN",
+                                      "exchange":  "GPW",
+                                      "mic_code":  "XWAR",
+                                      "country":  "Poland",
+                                      "type":  "Common Stock",
+                                      "figi_code":  "BBG01NX6JHN5",
+                                      "cfi_code":  "ESVUFR",
+                                      "isin":  "request_access_via_add_ons",
+                                      "cusip":  "request_access_via_add_ons"
+                                  }
+                              ],
+                     "count":  12,
+                     "status":  "ok"
+                 }
+}

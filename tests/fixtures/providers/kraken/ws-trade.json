@@ -1,0 +1,33 @@
+{
+  "_meta": {
+    "venue": "kraken-spot",
+    "source": "wss://ws.kraken.com/v2",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.591Z",
+    "description": null,
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "channel": "trade",
+  "type": "update",
+  "data": [
+    {
+      "symbol": "BTC/USD",
+      "side": "sell",
+      "price": 60110.4,
+      "qty": 0.0002,
+      "ord_type": "limit",
+      "trade_id": 117981097,
+      "timestamp": "2026-11-25T19:18:12.556412Z"
+    },
+    {
+      "symbol": "BTC/USD",
+      "side": "sell",
+      "price": 60110.4,
+      "qty": 0.00007618,
+      "ord_type": "limit",
+      "trade_id": 117981098,
+      "timestamp": "2026-11-25T19:18:12.556412Z"
+    }
+  ]
+}

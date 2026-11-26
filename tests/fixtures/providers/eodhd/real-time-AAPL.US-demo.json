@@ -1,0 +1,28 @@
+﻿{
+    "_meta":  {
+                  "provider":  "eodhd",
+                  "label":  "Real-time AAPL.US via demo token",
+                  "captured_at_utc":  "2026-11-25T19:21:06Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin); no account, no browser",
+                  "request_url":  "https://eodhd.com/api/real-time/AAPL.US?api_token=demo\u0026fmt=json",
+                  "http_status":  "200 OK",
+                  "auth":  "demo token (documented, no account)",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "(absent)",
+                  "trimmed":  "not trimmed",
+                  "note":  "Single JSON object, not an array."
+              },
+    "response":  {
+                     "code":  "AAPL.US",
+                     "timestamp":  1795633500,
+                     "gmtoffset":  0,
+                     "open":  353.5875,
+                     "high":  356.44,
+                     "low":  345.13,
+                     "close":  355.365,
+                     "volume":  26930469,
+                     "previousClose":  354.07,
+                     "change":  1.295,
+                     "change_p":  0.3657
+                 }
+}

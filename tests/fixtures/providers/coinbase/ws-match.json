@@ -1,0 +1,21 @@
+{
+  "_meta": {
+    "venue": "coinbase-spot",
+    "source": "wss://ws-feed.exchange.coinbase.com",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.588Z",
+    "description": null,
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "type": "match",
+  "trade_id": 1147623964,
+  "maker_order_id": "3e39ae5d-11d3-4ff7-9aad-04c0e1da451f",
+  "taker_order_id": "aea3f730-0215-45f1-9b48-245ea0375fb7",
+  "side": "buy",
+  "size": "0.00016652",
+  "price": "60122.11",
+  "product_id": "BTC-USD",
+  "sequence": 140294573193,
+  "time": "2026-11-25T19:18:10.521405Z"
+}

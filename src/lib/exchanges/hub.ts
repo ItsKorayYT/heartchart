@@ -1,6 +1,9 @@
 import { providers } from '.'
 import {
   exchangeIds,
+  hasLiveChannels,
+  type AssetClass,
+  type DataLatency,
   type ExchangeId,
   type CandlePage,
   type ExchangeFeed,
@@ -10,13 +13,28 @@ import {
   type MarketKey,
   type MarketStats,
   type OrderBook,
+  type ProviderCredentials,
   type Trade,
 } from './types'
 import { hyperliquidIntervals } from './common'
-import { hyperliquidPerpKey, isSyntheticKey, parseMarketKey } from './identity'
+import {
+  exchangeMeta,
+  hyperliquidPerpKey,
+  isSyntheticKey,
+  parseMarketKey,
+} from './identity'
 import { read, save } from '../storage'
 import { durationMs, intervals, isInterval, mergeCandles, type Interval, type Candle } from '../market'
-import { aggregateCandles, bucketStart, sourceHistoryLimit, timeframeSource } from '../timeframes'
+import {
+  aggregateAnchoredCandles,
+  aggregateForInstrument,
+  anchoredBucketStart,
+  bucketStart,
+  sourceHistoryLimit,
+  timeframeSource,
+  type AnchorResolver,
+} from '../timeframes'
+import { calendarFor, sessionAnchorAt } from '../sessions'
 import { joinSynthetic, syntheticCandle, syntheticLabel, type SyntheticDefinition } from '../synthetics'
 import { AnalyticsHistory, type AnalyticsMetric, type AnalyticsWindow } from '../analytics'
 
@@ -70,12 +88,16 @@ export class ExchangeHub {
   enabled = new Set<ExchangeId>(exchangeIds)
   private instruments = new Map<ExchangeId, Instrument[]>()
   private byKey = new Map<MarketKey, Instrument>()
+  /** Instruments resolved on demand (provider search, saved workspaces). */
+  private extras = new Map<ExchangeId, Map<MarketKey, Instrument>>()
   private synthetics = new Map<MarketKey, SyntheticDefinition>()
   private stats = new Map<MarketKey, MarketStats>()
   private discovery = new Map<ExchangeId, DiscoveryState>()
   private feeds = new Map<ExchangeId, ExchangeFeed>()
   private states = new Map<ExchangeId, FeedState>()
   private controllers = new Map<ExchangeId, AbortController>()
+  private moreControllers = new Map<ExchangeId, AbortController>()
+  private secondaryLoadedAt = new Map<ExchangeId, number>()
   private statControllers = new Map<ExchangeId, AbortController>()
   private lastRefresh = new Map<ExchangeId, number>()
   private derivedFeeds = new Map<string, {
@@ -258,6 +280,7 @@ export class ExchangeHub {
       }
       if (!next.has(id) && this.enabled.has(id)) {
         this.controllers.get(id)?.abort()
+        this.moreControllers.get(id)?.abort()
         this.statControllers.get(id)?.abort()
         for (const feed of this.derivedFeeds.values())
           if (feed.exchanges.includes(id)) feed.stop()
@@ -277,6 +300,25 @@ export class ExchangeHub {
     for (const [exchange, list] of this.instruments) {
       if (!this.enabled.has(exchange)) continue
       for (const instrument of list) this.byKey.set(instrument.key, instrument)
+    }
+    for (const [exchange, list] of this.extras) {
+      if (!this.enabled.has(exchange)) continue
+      for (const instrument of list.values())
+        this.byKey.set(instrument.key, instrument)
+    }
+  }
+
+  /**
+   * Adds an instrument that was resolved outside discovery (provider search or
+   * a restored workspace) so charts, statistics and subscriptions can use it.
+   */
+  registerInstrument(instrument: Instrument) {
+    const list = this.extras.get(instrument.exchange) ?? new Map()
+    list.set(instrument.key, instrument)
+    this.extras.set(instrument.exchange, list)
+    if (this.enabled.has(instrument.exchange)) {
+      this.byKey.set(instrument.key, instrument)
+      this.onEvent?.({ type: 'markets', exchange: instrument.exchange })
     }
   }
 
@@ -299,9 +341,30 @@ export class ExchangeHub {
     try {
       const result = await this.providers[exchange].discover(controller.signal)
       if (controller.signal.aborted || this.closed) return
-      this.instruments.set(exchange, result.instruments)
+      // Keep on-demand instruments that were resolved before this refresh, and
+      // keep a provider's secondary instruments (HIP-3) while they refresh in
+      // the background instead of briefly dropping them from the UI.
+      const extra = this.extras.get(exchange)
+      const previous = this.providers[exchange].discoverMore
+        ? (this.instruments.get(exchange) ?? []).filter(
+            (instrument) =>
+              !result.instruments.some((row) => row.key === instrument.key),
+          )
+        : []
+      const merged = [
+        ...result.instruments,
+        ...previous,
+        ...(extra?.size
+          ? [...extra.values()].filter(
+              (instrument) =>
+                !result.instruments.some((row) => row.key === instrument.key) &&
+                !previous.some((row) => row.key === instrument.key),
+            )
+          : []),
+      ]
+      this.instruments.set(exchange, merged)
       const keys = new Set(
-        result.instruments.map((instrument) => instrument.key),
+        merged.map((instrument) => instrument.key),
       )
       for (const key of [...this.stats.keys()])
         if (key.startsWith(exchange + ':') && !keys.has(key))
@@ -339,10 +402,93 @@ export class ExchangeHub {
     }
   }
 
-  async discoverEnabled(force = false) {
-    await Promise.all(
-      [...this.enabled].map((exchange) => this.discover(exchange, force)),
+  /**
+   * Loads secondary instrument groups (e.g. Hyperliquid HIP-3 namespaces).
+   *
+   * Kept out of the boot path on purpose: a builder-deployed DEX fan-out costs a
+   * dozen info requests, and doing that on every page load triggers venue rate
+   * limits. Market search and explicit refreshes call this instead.
+   */
+  async ensureSecondary(force = false) {
+    if (this.closed) return
+    const targets = [...this.enabled].filter(
+      (exchange) => !!this.providers[exchange].discoverMore,
     )
+    await Promise.all(
+      targets.map(async (exchange) => {
+        const last = this.secondaryLoadedAt.get(exchange) ?? 0
+        if (!force && Date.now() - last < 300_000) return
+        if (this.moreControllers.has(exchange)) return
+        const controller = new AbortController()
+        this.moreControllers.set(exchange, controller)
+        try {
+          await this.discoverSecondary(exchange, controller)
+          this.secondaryLoadedAt.set(exchange, Date.now())
+        } finally {
+          this.moreControllers.delete(exchange)
+        }
+      }),
+    )
+  }
+
+  /** Merges a provider's secondary instrument groups (HIP-3 namespaces, …). */
+  private async discoverSecondary(
+    exchange: ExchangeId,
+    controller: AbortController,
+  ) {
+    const provider = this.providers[exchange]
+    if (!provider.discoverMore) return
+    try {
+      const extra = await provider.discoverMore(controller.signal)
+      if (controller.signal.aborted || this.closed || !this.enabled.has(exchange))
+        return
+      const current = this.instruments.get(exchange) ?? []
+      const keys = new Set(current.map((instrument) => instrument.key))
+      const merged = [
+        ...current,
+        ...extra.instruments.filter((instrument) => !keys.has(instrument.key)),
+      ]
+      this.instruments.set(exchange, merged)
+      for (const [key, value] of Object.entries(extra.stats))
+        this.stats.set(key, mergeStats(this.stats.get(key), value))
+      this.rebuildIndex()
+      save('instruments.' + exchange, merged)
+      this.onEvent?.({ type: 'markets', exchange })
+      this.onEvent?.({ type: 'stats', exchange })
+    } catch {
+      /* Secondary groups are optional; failures never break main data. */
+    }
+  }
+
+  /**
+   * Discovers every enabled provider with bounded concurrency so opening the
+   * global market search does not fire twenty multi-megabyte requests at once.
+   */
+  async discoverEnabled(force = false) {
+    const queue = [...this.enabled]
+    const workers = Math.max(1, Math.min(4, queue.length))
+    await Promise.all(
+      Array.from({ length: workers }, async () => {
+        for (;;) {
+          const exchange = queue.shift()
+          if (!exchange) return
+          await this.discover(exchange, force)
+        }
+      }),
+    )
+  }
+
+  /** Applies user-supplied provider credentials without persisting them here. */
+  configureCredentials(credentials: Partial<Record<ExchangeId, ProviderCredentials>>) {
+    for (const [id, values] of Object.entries(credentials)) {
+      const provider = this.providers[id as ExchangeId]
+      if (!provider?.configure || !values) continue
+      try {
+        provider.configure(values)
+      } catch {
+        /* A malformed key must never break the terminal. */
+      }
+    }
   }
 
   /** Discovers only the exchange that owns a market reference. */
@@ -357,6 +503,25 @@ export class ExchangeHub {
     const exchange = key.split(':')[0] as ExchangeId
     if (!this.enabled.has(exchange)) return undefined
     await this.discover(exchange)
+    if (this.byKey.has(key)) return this.byKey.get(key)
+    // Large catalogues are searched instead of downloaded; reconstruct the
+    // instrument from its key when the provider supports it.
+    const resolve = this.providers[exchange].resolve
+    if (resolve) {
+      try {
+        const instrument = await resolve.call(
+          this.providers[exchange],
+          key,
+          new AbortController().signal,
+        )
+        if (instrument && this.enabled.has(instrument.exchange)) {
+          this.registerInstrument(instrument)
+          return instrument
+        }
+      } catch {
+        /* fall through to the discovery error state */
+      }
+    }
     return this.byKey.get(key)
   }
 
@@ -426,6 +591,9 @@ export class ExchangeHub {
 
   private feed(exchange: ExchangeId): ExchangeFeed | undefined {
     if (!this.enabled.has(exchange)) return undefined
+    // Providers without live channels (end-of-day aggregators) must never open
+    // a socket just because a chart subscribed.
+    if (!hasLiveChannels(this.providers[exchange].capabilities)) return undefined
     let feed = this.feeds.get(exchange)
     if (feed) return feed
     feed = this.providers[exchange].createFeed({
@@ -510,14 +678,28 @@ export class ExchangeHub {
     if (!entry) {
       const controller = new AbortController()
       const listeners = new Set<CandleListener>()
-      let start = bucketStart(Date.now(), frame)
+      // Session venues anchor buckets to the session open instead of UTC.
+      const calendar = calendarFor(instrument)
+      const anchor: AnchorResolver | undefined = calendar.continuous
+        ? undefined
+        : (timestamp) => sessionAnchorAt(calendar, timestamp)
+      const bucketAt = (timestamp: number) =>
+        anchor
+          ? anchoredBucketStart(timestamp, frame, anchor)
+          : bucketStart(timestamp, frame)
+      let start = bucketAt(Date.now())
       let rows: Candle[] = []
       const publish = () => {
-        const bar = aggregateCandles(rows, frame, source).at(-1)
+        const bar = aggregateAnchoredCandles(
+          rows,
+          frame,
+          source,
+          anchor ?? (() => undefined),
+        ).at(-1)
         if (bar) for (const listener of listeners) listener(bar)
       }
       const unsubscribe = this.subscribeCandles(instrument.key, source, (bar) => {
-        const bucket = bucketStart(bar.timestamp, frame)
+        const bucket = bucketAt(bar.timestamp)
         if (bucket < start || controller.signal.aborted) return
         if (bucket > start) {
           start = bucket
@@ -558,11 +740,15 @@ export class ExchangeHub {
   private async derivedHistory(instrument: Instrument, frame: Interval, source: Interval,
     start: number, end: number, limit: number, signal: AbortSignal): Promise<CandlePage> {
     const width = durationMs(frame), step = durationMs(source)
-    const sourceStart = Math.max(0, bucketStart(Math.max(start, end - width * limit), frame),
+    const calendar = calendarFor(instrument)
+    const anchor: AnchorResolver | undefined = calendar.continuous
+      ? undefined
+      : (timestamp) => sessionAnchorAt(calendar, timestamp)
+    const sourceStart = Math.max(0, anchor ? anchoredBucketStart(Math.max(start, end - width * limit), frame, anchor) : bucketStart(Math.max(start, end - width * limit), frame),
       end - step * sourceHistoryLimit + 1)
     const page = await this.candles(instrument.key, source, sourceStart, end, sourceHistoryLimit, signal)
     const now = Date.now()
-    const candles = aggregateCandles(page.candles, frame, source, Math.min(now, end))
+    const candles = aggregateForInstrument(page.candles, frame, source, anchor, Math.min(now, end))
       .filter((bar) => end >= now - step || bar.timestamp + width <= end)
       .slice(-limit)
     return { ...page, candles, pageSize: Math.floor(page.pageSize * step / width) }
@@ -617,8 +803,34 @@ export class ExchangeHub {
 
   supportsAnalytics(key: MarketKey, metric: AnalyticsMetric) {
     const instrument = this.byKey.get(key)
-    return !!instrument && instrument.type === 'perp' &&
-      typeof this.providers[instrument.exchange][metric === 'funding' ? 'fundingHistory' : 'interestHistory'] === 'function'
+    if (!instrument) return false
+    const provider = this.providers[instrument.exchange]
+    if (instrument.type !== 'perp') return false
+    return metric === 'funding'
+      ? (provider.capabilities.fundingHistory ?? !!provider.fundingHistory) &&
+          instrument.features?.funding !== false
+      : (provider.capabilities.interestHistory ?? !!provider.interestHistory) &&
+          instrument.features?.openInterest !== false
+  }
+
+  /** Provider-declared freshness for an instrument (realtime by default). */
+  latencyFor(instrument: Instrument): DataLatency {
+    return (
+      instrument.latency ??
+      this.providers[instrument.exchange]?.capabilities.latency ??
+      exchangeMeta[instrument.exchange]?.latency ??
+      'unknown'
+    )
+  }
+
+  /** Asset classes actually covered by the enabled providers. */
+  assetClassesEnabled(): AssetClass[] {
+    const found = new Set<AssetClass>()
+    for (const exchange of this.enabled)
+      for (const assetClass of this.providers[exchange].capabilities
+        .assetClasses ?? ['crypto'] as AssetClass[])
+        found.add(assetClass)
+    return [...found]
   }
 
   analyticsHistory(key: MarketKey, metric: AnalyticsMetric, range: AnalyticsWindow, signal: AbortSignal) {
@@ -671,6 +883,9 @@ export class ExchangeHub {
       request.controller.abort()
     this.historyRequests.clear()
     for (const controller of this.controllers.values()) controller.abort()
+    for (const controller of this.moreControllers.values()) controller.abort()
+    this.moreControllers.clear()
+    this.secondaryLoadedAt.clear()
     for (const controller of this.statControllers.values()) controller.abort()
     for (const feed of this.feeds.values()) feed.close()
     this.feeds.clear()

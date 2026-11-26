@@ -5,7 +5,7 @@ import {
   type Candle,
   type Interval,
 } from '../market'
-import type { CandlePage } from './types'
+import type { CandlePage, ExchangeFeed, FeedHandlers } from './types'
 
 /** Every canonical timeframe, in menu order. */
 export const allIntervals: Interval[] = [...intervals]
@@ -131,4 +131,29 @@ export function stepDecimals(step: unknown): number {
   const text = n.toFixed(12).replace(/0+$/, '')
   const dot = text.indexOf('.')
   return dot < 0 ? 0 : Math.min(12, text.length - dot - 1)
+}
+
+/**
+ * Feed for providers that only offer REST snapshots (end-of-day aggregators).
+ * Every subscription is a safe no-op so charts keep working with polling.
+ */
+export class StaticFeed implements ExchangeFeed {
+  state = 'Idle' as const
+  constructor(private handlers?: FeedHandlers) {}
+  subscribeCandles() {
+    return () => {}
+  }
+  subscribeTrades() {
+    return () => {}
+  }
+  subscribeBook() {
+    return () => {}
+  }
+  subscribeStats() {
+    return () => {}
+  }
+  reconnect() {
+    this.handlers?.state('Idle')
+  }
+  close() {}
 }

@@ -1,0 +1,37 @@
+{
+  "time": 1795634903,
+  "time_ms": 1795634903316,
+  "channel": "spot.order_book",
+  "event": "update",
+  "result": {
+    "t": 1795634903315,
+    "lastUpdateId": 41882836298,
+    "s": "BTC_USDT",
+    "l": "5",
+    "bids": [
+      [
+        "60174.8",
+        "0.166763"
+      ],
+      [
+        "60174.4",
+        "0.006137"
+      ]
+    ],
+    "asks": [
+      [
+        "60174.9",
+        "0.039833"
+      ],
+      [
+        "60181.1",
+        "0.012476"
+      ]
+    ]
+  },
+  "_meta": {
+    "source_url": "wss://api.gateio.ws/ws/v4/",
+    "captured_at": "2026-11-25T19:28:48.319Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

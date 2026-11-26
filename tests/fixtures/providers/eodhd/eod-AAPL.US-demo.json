@@ -1,0 +1,53 @@
+﻿{
+    "_meta":  {
+                  "provider":  "eodhd",
+                  "label":  "EOD AAPL.US via demo token",
+                  "captured_at_utc":  "2026-11-25T19:21:06Z",
+                  "capture_method":  "curl.exe GET from a normal consumer network (Europe/Berlin); no account, no browser",
+                  "request_url":  "https://eodhd.com/api/eod/AAPL.US?api_token=demo\u0026fmt=json\u0026period=d\u0026from=2026-11-01\u0026to=2026-11-10",
+                  "http_status":  "200 OK",
+                  "auth":  "demo token (documented, no account)",
+                  "origin_header_sent":  "https://heartchart.example",
+                  "access_control_allow_origin":  "(absent)",
+                  "trimmed":  "array trimmed to sample; original length = 7",
+                  "note":  "Demo token is limited to a documented ticker list. Trimmed to 4 of the returned rows."
+              },
+    "response":  [
+                     {
+                         "date":  "2026-11-02",
+                         "open":  342.67,
+                         "high":  343.8,
+                         "low":  335.82,
+                         "close":  338.32,
+                         "adjusted_close":  338.0631,
+                         "volume":  64757691
+                     },
+                     {
+                         "date":  "2026-11-03",
+                         "open":  325.58,
+                         "high":  334.5,
+                         "low":  325.33,
+                         "close":  331.9,
+                         "adjusted_close":  331.648,
+                         "volume":  63160026
+                     },
+                     {
+                         "date":  "2026-11-04",
+                         "open":  341.565,
+                         "high":  354.5,
+                         "low":  340.99,
+                         "close":  349.51,
+                         "adjusted_close":  349.2446,
+                         "volume":  89637749
+                     },
+                     {
+                         "date":  "2026-11-05",
+                         "open":  353.89,
+                         "high":  355.38,
+                         "low":  342.06,
+                         "close":  344.17,
+                         "adjusted_close":  343.9087,
+                         "volume":  75678945
+                     }
+                 ]
+}

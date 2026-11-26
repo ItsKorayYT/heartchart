@@ -1,0 +1,26 @@
+{
+  "_meta": {
+    "venue": "kraken-derivatives",
+    "source": "https://futures.kraken.com/derivatives/api/v3/historical-funding-rates?symbol=PF_XBTUSD",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": null,
+    "capturedAt": "2026-11-25T19:14:08.996Z",
+    "description": "Hourly funding rates (8910 consecutive hourly observations on capture day). Sorted ascending. Trimmed to 2 rates. NOTE: the docs example path without hyphens (/historicalfundingrates) returns 404; the hyphenated path is the live one.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "result": "success",
+  "serverTime": "2026-11-25T19:13:43.893Z",
+  "rates": [
+    {
+      "timestamp": "2025-11-19T09:00:00Z",
+      "fundingRate": 1.0705935085308322,
+      "relativeFundingRate": 0.000011712968055556
+    },
+    {
+      "timestamp": "2025-11-19T10:00:00Z",
+      "fundingRate": 0.8620808627226656,
+      "relativeFundingRate": 0.000009426968055556
+    }
+  ]
+}

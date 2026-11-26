@@ -1,0 +1,25 @@
+{
+  "time": 1795634899,
+  "time_ms": 1795634899964,
+  "channel": "spot.trades",
+  "event": "update",
+  "result": {
+    "id": 234330395,
+    "id_market": 234330395,
+    "create_time": 1795634899,
+    "create_time_ms": "1795634899964.664000",
+    "side": "sell",
+    "currency_pair": "BTC_USDT",
+    "amount": "0.272533",
+    "price": "60181.2",
+    "range": "234330395-234330395",
+    "stock": "BTC",
+    "money": "USDT",
+    "trade_mode": 0
+  },
+  "_meta": {
+    "source_url": "wss://api.gateio.ws/ws/v4/",
+    "captured_at": "2026-11-25T19:28:44.966Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

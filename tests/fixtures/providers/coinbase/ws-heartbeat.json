@@ -1,0 +1,39 @@
+{
+  "0": {
+    "type": "subscriptions",
+    "channels": [
+      {
+        "name": "heartbeat",
+        "product_ids": [
+          "BTC-USD"
+        ],
+        "account_ids": null
+      }
+    ]
+  },
+  "1": {
+    "type": "heartbeat",
+    "last_trade_id": 1147626574,
+    "product_id": "BTC-USD",
+    "sequence": 140294737237,
+    "time": "2026-11-25T19:20:07.000000Z"
+  },
+  "_meta": {
+    "venue": "coinbase-spot",
+    "source": "wss://ws-feed.exchange.coinbase.com",
+    "method": "WebSocket",
+    "subscribe": {
+      "type": "subscribe",
+      "product_ids": [
+        "BTC-USD"
+      ],
+      "channels": [
+        "heartbeat"
+      ]
+    },
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:20:32.920Z",
+    "description": "Heartbeat frames are sent about once per second per product.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  }
+}

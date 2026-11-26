@@ -132,9 +132,13 @@ export async function exportBackup() {
     tx.oncomplete = () => resolve()
     tx.onerror = () => reject(tx.error)
   })
+  const stored = preferences()
+  // Never export provider credentials, even locally-scoped ones: a backup file
+  // is easy to share and localStorage is not secret storage.
+  delete stored.providerCredentials
   download('heartchart-backup.json', {
     format: 'heartchart/1',
-    preferences: preferences(),
+    preferences: stored,
     history: Object.fromEntries(
       keys.result.map((k, i) => [String(k), values.result[i]]),
     ),
@@ -156,9 +160,16 @@ export async function replaceBackup(data: {
   try {
     st.clear()
     for (const [k, v] of Object.entries(data.history)) st.put(v, k)
-    for (const k of Object.keys(before)) localStorage.removeItem(prefix + k)
+    // Provider credentials are intentionally not part of backups; keep any
+    // credentials the user already configured in this browser.
+    const preserved = localStorage.getItem(prefix + 'providerCredentials')
+    for (const k of Object.keys(before))
+      if (k !== 'providerCredentials') localStorage.removeItem(prefix + k)
     for (const [k, v] of Object.entries(data.preferences))
-      localStorage.setItem(prefix + k, JSON.stringify(v))
+      if (k !== 'providerCredentials')
+        localStorage.setItem(prefix + k, JSON.stringify(v))
+    if (preserved && !localStorage.getItem(prefix + 'providerCredentials'))
+      localStorage.setItem(prefix + 'providerCredentials', preserved)
     await finished
   } catch (e) {
     try {

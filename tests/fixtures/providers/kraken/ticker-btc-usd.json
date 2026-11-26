@@ -1,0 +1,50 @@
+{
+  "_meta": {
+    "venue": "kraken-spot",
+    "source": "https://api.kraken.com/0/public/Ticker?pair=XBTUSD",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": "http://127.0.0.1:4174",
+    "capturedAt": "2026-11-25T19:12:11.666Z",
+    "description": "No mark/funding/open-interest fields for spot. a/b/c arrays = [price, whole lot, lot]; v/p/t/l/h = [today, 24h]. o = today open.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "error": [],
+  "result": {
+    "XXBTZUSD": {
+      "a": [
+        "59885.80000",
+        "1"
+      ],
+      "b": [
+        "59885.70000",
+        "1"
+      ],
+      "c": [
+        "59885.80000",
+        "0.00006000"
+      ],
+      "v": [
+        "5518.11600180",
+        "6342.44360743"
+      ],
+      "p": [
+        "58716.04109",
+        "58840.42531"
+      ],
+      "t": [
+        185631,
+        213694
+      ],
+      "l": [
+        "57210.70000",
+        "57210.70000"
+      ],
+      "h": [
+        "60036.10000",
+        "60036.10000"
+      ],
+      "o": "59741.30000"
+    }
+  }
+}

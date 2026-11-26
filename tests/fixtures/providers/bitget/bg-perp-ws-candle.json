@@ -1,0 +1,26 @@
+{
+  "action": "update",
+  "arg": {
+    "instType": "USDT-FUTURES",
+    "channel": "candle1m",
+    "instId": "BTCUSDT"
+  },
+  "data": [
+    [
+      "1795634880000",
+      "60214.4",
+      "60219.1",
+      "60165.2",
+      "60165.2",
+      "1.0238",
+      "61625.29963",
+      "61625.29963"
+    ]
+  ],
+  "ts": 1795634887622,
+  "_meta": {
+    "source_url": "wss://ws.bitget.com/v2/ws/public",
+    "captured_at": "2026-11-25T19:28:32.669Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

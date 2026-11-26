@@ -1,0 +1,30 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634646292,
+  "data": [
+    {
+      "open": "59915.38",
+      "symbol": "BTCUSDT",
+      "high24h": "60411.88",
+      "low24h": "57304",
+      "lastPr": "60291.5",
+      "quoteVolume": "405708874.302294",
+      "baseVolume": "6877.967777",
+      "usdtVolume": "405708874.30229301",
+      "ts": "1795634645971",
+      "bidPr": "60288.95",
+      "askPr": "60288.96",
+      "bidSz": "0.46341",
+      "askSz": "0.00715",
+      "openUtc": "59828.59",
+      "changeUtc24h": "0.00761",
+      "change24h": "0.00628"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/spot/market/tickers?symbol=BTCUSDT",
+    "captured_at": "2026-11-25T19:24:31.001Z",
+    "note": "real captured sample"
+  }
+}

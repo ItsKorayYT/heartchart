@@ -1,0 +1,25 @@
+{
+  "data": [
+    {
+      "id": 896724727,
+      "contract": "BTC_USDT",
+      "create_time": 1795634657.463,
+      "create_time_ms": 1795634657.463,
+      "size": -22515,
+      "price": "60238.9"
+    },
+    {
+      "id": 896724726,
+      "contract": "BTC_USDT",
+      "create_time": 1795634657.025,
+      "create_time_ms": 1795634657.025,
+      "size": 39,
+      "price": "60238.6"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.gateio.ws/api/v4/futures/usdt/trades?contract=BTC_USDT&limit=3",
+    "captured_at": "2026-11-25T19:24:42.270Z",
+    "note": "real captured sample"
+  }
+}

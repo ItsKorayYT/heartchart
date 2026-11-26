@@ -73,6 +73,8 @@ export interface Study {
   labels?: boolean
 }
 export const shortName = (s: string) => (s === 'MA' ? 'SMA' : s)
+/** Indicators that need traded volume: without it their values are meaningless. */
+export const volumeStudyNames = ['VOL', 'VWAP', 'AVWAP', 'OBV', 'MFI', 'CMF']
 export const defaults: Study[] = [
   { id: 'initial-ema', name: 'EMA', params: [20], color: '#b3a374' },
   { id: 'initial-vol', name: 'VOL', params: [], color: '#68b6a6' },

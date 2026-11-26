@@ -19,12 +19,14 @@
     toolNames,
     shortName,
     studyUnavailable,
+    volumeStudyNames,
     type Study,
     type Appearance,
   } from '../lib/studies'
   import { price, compact, durationMs, type Interval, type Candle } from '../lib/market'
   import type { ExchangeHub } from '../lib/exchanges/hub'
   import type { Instrument, MarketKey } from '../lib/exchanges/types'
+  import { supportsVolume } from '../lib/exchanges/types'
   import {
     DrawingBook,
     emptyDraw,
@@ -124,8 +126,16 @@
   const spacing = $derived(appearance.candleSpacing),
     rightPadding = $derived(appearance.rightSpacing)
   const sourceFrame = $derived(timeframeSource(instrument, interval))
+  /** Some venues/instruments (cash indices, FX, some commodity references) do not report volume. */
+  const volumeAvailable = $derived(supportsVolume(instrument))
   const enabledStudies = $derived(studies.filter((study) =>
+    // Advanced indicators: data that the current market/replay context cannot supply.
     !studyUnavailable(study.name, !!instrument.synthetic, !!replay, instrument.exchange === 'binance') &&
+    // Synthetic close-based series still cannot supply real VWAP volume.
+    (!instrument.synthetic || !volumeStudyNames.includes(study.name)) &&
+    // Global markets: no volume-derived studies for venues/instruments that do
+    // not report volume (cash indices, FX, some commodity references).
+    (volumeAvailable || !volumeStudyNames.includes(study.name)) &&
     (appearance.volume || study.name !== 'VOL'),
   ))
   const needsTradeFlow = $derived(instrument.exchange !== 'binance' &&
@@ -714,8 +724,17 @@
               class:down={current && current.close < current.open}
               >{price(item[1], places)}</strong
           ></span
-        >{/each}{#if !instrument.synthetic}<span class="legend-vol"
-          >Vol <strong>{current ? compact(current.volume ?? 0) : '—'}</strong
+        >{/each}{#if !instrument.synthetic}<span
+          class="legend-vol"
+          title={volumeAvailable
+            ? undefined
+            : 'This venue does not report volume for this instrument.'}
+          >Vol <strong
+            >{volumeAvailable
+              ? current
+                ? compact(current.volume ?? 0)
+                : '—'
+              : 'n/a'}</strong
           ></span
         >{/if}
       </div>

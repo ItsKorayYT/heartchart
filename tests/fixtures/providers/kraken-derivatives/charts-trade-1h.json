@@ -1,0 +1,31 @@
+{
+  "_meta": {
+    "venue": "kraken-derivatives",
+    "source": "https://futures.kraken.com/api/charts/v1/trade/PF_XBTUSD/1h",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": null,
+    "capturedAt": "2026-11-25T19:13:48.688Z",
+    "description": "Candle object {time ms, open, high, low, close, volume} with numeric strings. Response also has more_candles. Max 2000 per request; optional from/to are unix SECONDS.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "candles": [
+    {
+      "time": 1788436800000,
+      "open": "77906",
+      "high": "78765",
+      "low": "77855",
+      "close": "78623",
+      "volume": "542.8827"
+    },
+    {
+      "time": 1788440400000,
+      "open": "78623",
+      "high": "78975",
+      "low": "78429",
+      "close": "78822",
+      "volume": "506.3802"
+    }
+  ],
+  "more_candles": false
+}

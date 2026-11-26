@@ -259,7 +259,9 @@ test('exchange settings disable, default and reconnect', async ({ page }) => {
     .getByRole('button', { name: 'Workspace settings' })
     .click()
   await page.getByRole('button', { name: 'Exchanges', exact: true }).click()
-  await expect(page.locator('.exchange-card')).toHaveCount(4)
+  // The global-markets build renders one card per provider (17 providers:
+  // 15 keyless crypto venues + 2 credential-gated aggregators).
+  await expect(page.locator('.exchange-card')).toHaveCount(17)
   const binance = page
     .locator('.exchange-card')
     .filter({ hasText: 'Binance' })

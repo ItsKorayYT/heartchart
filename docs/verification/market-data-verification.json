@@ -1,0 +1,304 @@
+{
+  "generatedAt": "2026-11-25T19:57:56.022Z",
+  "origin": "http://127.0.0.1:4174",
+  "note": "Live probes of documented public endpoints. CORS is judged from the Access-Control-Allow-Origin response header with an Origin request header, which mirrors browser behaviour.",
+  "providers": [
+    {
+      "provider": "hyperliquid",
+      "endpoint": "main perp universe",
+      "ok": true,
+      "status": 200,
+      "cors": "*",
+      "instruments": 235
+    },
+    {
+      "provider": "hyperliquid",
+      "endpoint": "HIP-3 deployed DEX namespaces",
+      "ok": true,
+      "status": 200,
+      "cors": "*",
+      "namespaces": [
+        "xyz",
+        "flx",
+        "vntl",
+        "hyna",
+        "km",
+        "abcd",
+        "cash",
+        "para",
+        "mkts",
+        "io"
+      ]
+    },
+    {
+      "provider": "hyperliquid",
+      "endpoint": "HIP-3 namespace xyz",
+      "ok": true,
+      "status": 200,
+      "cors": "*",
+      "instruments": 125
+    },
+    {
+      "provider": "hyperliquid",
+      "endpoint": "HIP-3 namespace para",
+      "ok": true,
+      "status": 200,
+      "cors": "*",
+      "instruments": 33
+    },
+    {
+      "provider": "hyperliquid",
+      "endpoint": "HIP-3 namespace io",
+      "ok": true,
+      "status": 200,
+      "cors": "*",
+      "instruments": 19
+    },
+    {
+      "provider": "hyperliquid",
+      "endpoint": "HIP-3 namespace mkts",
+      "ok": true,
+      "status": 200,
+      "cors": "*",
+      "instruments": 1
+    },
+    {
+      "provider": "hyperliquid",
+      "endpoint": "HIP-3 candle + funding history",
+      "ok": true,
+      "candles": 25,
+      "fundingPoints": 24,
+      "cors": "*"
+    },
+    {
+      "provider": "binance",
+      "endpoint": "spot exchangeInfo",
+      "ok": true,
+      "status": 200,
+      "cors": "*",
+      "instruments": 3756
+    },
+    {
+      "provider": "binance",
+      "endpoint": "spot klines",
+      "ok": true,
+      "rows": 5,
+      "cors": "*"
+    },
+    {
+      "provider": "bybit",
+      "endpoint": "spot instruments",
+      "ok": true,
+      "status": 200,
+      "cors": "http://127.0.0.1:4174",
+      "instruments": 499
+    },
+    {
+      "provider": "bybit",
+      "endpoint": "linear instruments",
+      "ok": true,
+      "status": 200,
+      "instruments": 946
+    },
+    {
+      "provider": "okx",
+      "endpoint": "spot instruments",
+      "ok": true,
+      "status": 200,
+      "cors": "http://127.0.0.1:4174",
+      "instruments": 1250
+    },
+    {
+      "provider": "okx",
+      "endpoint": "swap instruments",
+      "ok": true,
+      "status": 200,
+      "instruments": 554
+    },
+    {
+      "provider": "coinbase",
+      "endpoint": "products + candles",
+      "ok": true,
+      "instruments": 499,
+      "candles": 350,
+      "cors": "*"
+    },
+    {
+      "provider": "kraken",
+      "endpoint": "AssetPairs(assetVersion=1) + OHLC",
+      "ok": true,
+      "instruments": 1436,
+      "cors": "http://127.0.0.1:4174",
+      "rows": 721
+    },
+    {
+      "provider": "kraken-futures",
+      "endpoint": "instruments + charts + funding",
+      "ok": true,
+      "instruments": 206,
+      "candles": 2000,
+      "fundingPoints": 8910,
+      "cors": "(none)"
+    },
+    {
+      "provider": "bitget",
+      "endpoint": "spot symbols + mix contracts",
+      "ok": true,
+      "spot": 3666,
+      "perps": 897,
+      "cors": "*"
+    },
+    {
+      "provider": "bitget",
+      "endpoint": "spot candles + funding history",
+      "ok": true,
+      "candles": 5,
+      "funding": 5
+    },
+    {
+      "provider": "gate",
+      "endpoint": "spot pairs + usdt contracts",
+      "ok": true,
+      "spot": 2136,
+      "perps": 1042,
+      "cors": "*"
+    },
+    {
+      "provider": "gate",
+      "endpoint": "candlesticks + funding history",
+      "ok": true,
+      "candles": 5,
+      "funding": 5
+    },
+    {
+      "provider": "mexc",
+      "endpoint": "spot exchangeInfo + klines",
+      "ok": true,
+      "spot": 1699,
+      "klines": 5,
+      "cors": "(none)"
+    },
+    {
+      "provider": "mexc",
+      "endpoint": "contract detail + funding history",
+      "ok": true,
+      "perps": 1180,
+      "funding": 0,
+      "cors": "(none)"
+    },
+    {
+      "provider": "kucoin",
+      "endpoint": "symbols + candles + CORS",
+      "ok": true,
+      "instruments": 970,
+      "candles": 100,
+      "cors": "(none — browser REST blocked)"
+    },
+    {
+      "provider": "kucoin-futures",
+      "endpoint": "active contracts + CORS",
+      "ok": true,
+      "perps": 730,
+      "candles": 200,
+      "cors": "(none — browser REST blocked)"
+    },
+    {
+      "provider": "deribit",
+      "endpoint": "instruments + chart data + funding history + CORS",
+      "ok": true,
+      "instruments": 215,
+      "candles": 25,
+      "fundingPoints": 168,
+      "cors": "http://127.0.0.1:4174",
+      "note": "Instruments/funding CORS mirrors the origin; get_tradingview_chart_data sends no Access-Control-Allow-Origin, so browser candle history is restricted (live candles stream over WS).",
+      "candleCors": "(none — browser candle history blocked)"
+    },
+    {
+      "provider": "cryptocom",
+      "endpoint": "instruments + candlestick + funding history",
+      "ok": true,
+      "instruments": 968,
+      "candles": 5,
+      "fundingPoints": 0,
+      "cors": "http://127.0.0.1:4174"
+    },
+    {
+      "provider": "bitfinex",
+      "endpoint": "pairs + candles + derivatives (CORS verdict)",
+      "ok": true,
+      "instruments": 196,
+      "candles": 5,
+      "cors": "(none — browser REST blocked; WS works)"
+    },
+    {
+      "provider": "twelvedata",
+      "endpoint": "keyless catalogue",
+      "ok": true,
+      "exchanges": 97,
+      "forexPairs": 1399,
+      "commodities": 32,
+      "searchHits": 30,
+      "cors": "*"
+    },
+    {
+      "provider": "twelvedata",
+      "endpoint": "price endpoints require key (expected 401)",
+      "ok": true,
+      "status": 401,
+      "errorCode": 401,
+      "note": "Documented behaviour: price endpoints need a free user key (or the \"demo\" sandbox for trial symbols)."
+    },
+    {
+      "provider": "twelvedata",
+      "endpoint": "demo key price access",
+      "ok": true,
+      "status": 200,
+      "rows": 5,
+      "cors": "*"
+    },
+    {
+      "provider": "eodhd",
+      "endpoint": "CORS verdict + demo EOD (expected browser-blocked)",
+      "ok": true,
+      "status": 200,
+      "rows": 11581,
+      "cors": "(none — browser access blocked; adapter requires server proxy)"
+    },
+    {
+      "provider": "gettex",
+      "endpoint": "official delayed-data service reachability",
+      "ok": false,
+      "status": 403,
+      "error": "No public API; MiFID II delayed file service is private-use only and sends no CORS headers.",
+      "cors": "(none)",
+      "note": "Documented in docs/research/gettex.md and docs/global-markets.md. Not enabled for public deployment."
+    }
+  ],
+  "summary": {
+    "providersProbed": [
+      "hyperliquid",
+      "binance",
+      "bybit",
+      "okx",
+      "coinbase",
+      "kraken",
+      "kraken-futures",
+      "bitget",
+      "gate",
+      "mexc",
+      "kucoin",
+      "kucoin-futures",
+      "deribit",
+      "cryptocom",
+      "bitfinex",
+      "twelvedata",
+      "eodhd",
+      "gettex"
+    ],
+    "totalProbes": 32,
+    "passed": 31,
+    "failed": [
+      "gettex / official delayed-data service reachability"
+    ]
+  }
+}

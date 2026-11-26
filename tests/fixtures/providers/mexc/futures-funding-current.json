@@ -1,0 +1,21 @@
+{
+  "success": true,
+  "code": 0,
+  "data": {
+    "symbol": "BTC_USDT",
+    "fundingRate": 0.000093,
+    "maxFundingRate": 0.0018,
+    "minFundingRate": -0.0018,
+    "collectCycle": 8,
+    "nextSettleTime": 1795651200000,
+    "timestamp": 1795634662976,
+    "idxPrice": 60252.7,
+    "fairPrice": 60230.1,
+    "fundingType": 0
+  },
+  "_meta": {
+    "source_url": "https://contract.mexc.com/api/v1/contract/funding_rate/BTC_USDT",
+    "captured_at": "2026-11-25T19:24:47.676Z",
+    "note": "real captured sample"
+  }
+}

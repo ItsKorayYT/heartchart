@@ -1,0 +1,25 @@
+{
+  "_meta": {
+    "source": "https://www.deribit.com/api/v2/public/get_funding_rate_history?instrument_name=BTC-PERPETUAL&start_timestamp=...&end_timestamp=...",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 of 24 hourly records)"
+  },
+  "jsonrpc": "2.0",
+  "result": [
+    {
+      "timestamp": 1795550400000,
+      "index_price": 59602.94,
+      "interest_8h": 7.082244456261556e-7,
+      "interest_1h": 0,
+      "prev_index_price": 59805.64
+    },
+    {
+      "timestamp": 1795554000000,
+      "index_price": 59706.19,
+      "interest_8h": 7.011335589346149e-7,
+      "interest_1h": 5.172393884565357e-9,
+      "prev_index_price": 59602.94
+    }
+  ],
+  "testnet": false
+}

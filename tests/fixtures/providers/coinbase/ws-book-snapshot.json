@@ -1,0 +1,34 @@
+{
+  "_meta": {
+    "venue": "coinbase-spot",
+    "source": "wss://ws-feed.exchange.coinbase.com",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.588Z",
+    "description": null,
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "type": "snapshot",
+  "product_id": "BTC-USD",
+  "asks": [
+    [
+      "60122.12",
+      "0.64573154"
+    ],
+    [
+      "60122.26",
+      "0.09698541"
+    ]
+  ],
+  "bids": [
+    [
+      "60122.11",
+      "0.00033308"
+    ],
+    [
+      "60120.61",
+      "0.00033306"
+    ]
+  ],
+  "time": "2026-11-25T19:18:10.368905Z"
+}

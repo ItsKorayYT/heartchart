@@ -1,0 +1,28 @@
+{
+  "_meta": {
+    "source": "https://api-futures.kucoin.com/api/v1/kline/query?symbol=XBTUSDTM&granularity=60&from=...&to=...",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (2 one-hour rows; row order is [startMs, open, high, low, close, volumeLots, turnoverUsdt])"
+  },
+  "code": "200000",
+  "data": [
+    [
+      1795629600000,
+      59599.2,
+      60096.1,
+      59464.4,
+      59720,
+      297623,
+      17790521.7091
+    ],
+    [
+      1795633200000,
+      59701.2,
+      60015.4,
+      59678.3,
+      59976.5,
+      30289,
+      1815009.5518
+    ]
+  ]
+}

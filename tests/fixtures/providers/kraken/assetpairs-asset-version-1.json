@@ -1,0 +1,81 @@
+{
+  "_meta": {
+    "venue": "kraken-spot",
+    "source": "https://api.kraken.com/0/public/AssetPairs?assetVersion=1",
+    "requestOrigin": "http://127.0.0.1:4174",
+    "httpStatus": 200,
+    "accessControlAllowOrigin": "http://127.0.0.1:4174",
+    "capturedAt": "2026-11-25T19:25:04.230Z",
+    "description": "Same endpoint with assetVersion=1: result keys and base/quote/fee_volume_currency switch to display names (BTC/USD, BTC, USD) while altname/wsname stay legacy (XBTUSD / XBT/USD). Trimmed to BTC/USD and ETH/USD.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "error": [],
+  "result": {
+    "BTC/USD": {
+      "altname": "XBTUSD",
+      "wsname": "XBT/USD",
+      "aclass_base": "currency",
+      "base": "BTC",
+      "aclass_quote": "currency",
+      "quote": "USD",
+      "lot": "unit",
+      "cost_decimals": 5,
+      "pair_decimals": 1,
+      "lot_decimals": 8,
+      "lot_multiplier": 1,
+      "leverage_buy": [
+        2,
+        3
+      ],
+      "leverage_sell": [
+        2,
+        3
+      ],
+      "fees": [],
+      "fees_maker": [],
+      "fee_volume_currency": "USD",
+      "margin_call": 80,
+      "margin_stop": 40,
+      "ordermin": "0.00006",
+      "costmin": "0.5",
+      "tick_size": "0.1",
+      "status": "online",
+      "execution_venue": "international",
+      "long_position_limit": 350,
+      "short_position_limit": 250
+    },
+    "ETH/USD": {
+      "altname": "ETHUSD",
+      "wsname": "ETH/USD",
+      "aclass_base": "currency",
+      "base": "ETH",
+      "aclass_quote": "currency",
+      "quote": "USD",
+      "lot": "unit",
+      "cost_decimals": 5,
+      "pair_decimals": 2,
+      "lot_decimals": 8,
+      "lot_multiplier": 1,
+      "leverage_buy": [
+        2,
+        3
+      ],
+      "leverage_sell": [
+        2,
+        3
+      ],
+      "fees": [],
+      "fees_maker": [],
+      "fee_volume_currency": "USD",
+      "margin_call": 80,
+      "margin_stop": 40,
+      "ordermin": "0.002",
+      "costmin": "0.5",
+      "tick_size": "0.01",
+      "status": "online",
+      "execution_venue": "international",
+      "long_position_limit": 6000,
+      "short_position_limit": 6000
+    }
+  }
+}

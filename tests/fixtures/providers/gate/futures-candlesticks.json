@@ -1,0 +1,27 @@
+{
+  "data": [
+    {
+      "o": "60232.2",
+      "v": 2091475,
+      "t": 1795634520,
+      "c": "60323.4",
+      "l": "60223.9",
+      "h": "60357",
+      "sum": "12611665.20263"
+    },
+    {
+      "o": "60324.2",
+      "v": 1062494,
+      "t": 1795634580,
+      "c": "60270",
+      "l": "60270",
+      "h": "60389.9",
+      "sum": "6410151.56062"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract=BTC_USDT&interval=1m&limit=3",
+    "captured_at": "2026-11-25T19:24:39.070Z",
+    "note": "real captured sample"
+  }
+}

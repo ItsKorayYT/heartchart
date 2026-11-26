@@ -137,6 +137,13 @@ export class OkxProvider implements ExchangeProvider {
     pageSize: 300,
     history: '300 candles per request; the history endpoint serves older windows.',
     orderBook: 'sequenced' as const,
+    fundingHistory: true,
+    interestHistory: true,
+    assetClasses: ['crypto' as const],
+    latency: 'realtime' as const,
+    browserAccess: 'direct' as const,
+    credentials: 'none' as const,
+    delayed: false,
   }
   private http = new ExchangeHttp('OKX', 40, 15000)
 

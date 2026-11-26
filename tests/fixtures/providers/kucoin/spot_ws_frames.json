@@ -1,0 +1,83 @@
+{
+  "_meta": {
+    "source": "wss://ws-api-spot.kucoin.com/?token=<bullet token>&connectId=<id>",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample; real captured WebSocket frames (trimmed; one ack, one ticker and one candle frame kept)"
+  },
+  "endpoint": "wss://ws-api-spot.kucoin.com/?token=...&connectId=9876543211",
+  "frames": [
+    {
+      "direction": "in",
+      "message": {
+        "id": "9876543211",
+        "type": "welcome"
+      }
+    },
+    {
+      "direction": "out",
+      "message": {
+        "id": "a1",
+        "type": "subscribe",
+        "topic": "/market/ticker:BTC-USDT",
+        "privateChannel": false,
+        "response": true
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "id": "a1",
+        "type": "ack"
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "topic": "/market/ticker:BTC-USDT",
+        "type": "message",
+        "subject": "trade.ticker",
+        "data": {
+          "bestAsk": "60079.9",
+          "bestAskSize": "0.0005",
+          "bestBid": "60079.8",
+          "bestBidSize": "0.03567456",
+          "price": "60067.3",
+          "sequence": "41297772961",
+          "size": "0.0005",
+          "time": 1795634210247
+        }
+      }
+    },
+    {
+      "direction": "out",
+      "message": {
+        "id": "a2",
+        "type": "subscribe",
+        "topic": "/market/candles:BTC-USDT_1hour",
+        "privateChannel": false,
+        "response": true
+      }
+    },
+    {
+      "direction": "in",
+      "message": {
+        "topic": "/market/candles:BTC-USDT_1hour",
+        "type": "message",
+        "subject": "trade.candles.update",
+        "data": {
+          "symbol": "BTC-USDT",
+          "candles": [
+            "1795633200",
+            "59729",
+            "60068.2",
+            "60068.2",
+            "59698.9",
+            "35.07870951",
+            "2103012.002503818"
+          ],
+          "time": 1795634210405164300
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "current": 1795634657.813,
+  "current_us": 1795634657813991,
+  "update": 1795634657.812,
+  "update_us": 1795634657812188,
+  "asks": [
+    {
+      "s": 1930,
+      "p": "60239"
+    },
+    {
+      "s": 20,
+      "p": "60242.9"
+    }
+  ],
+  "bids": [
+    {
+      "s": 39589,
+      "p": "60238.9"
+    },
+    {
+      "s": 3964,
+      "p": "60238.6"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.gateio.ws/api/v4/futures/usdt/order_book?contract=BTC_USDT&limit=5",
+    "captured_at": "2026-11-25T19:24:42.541Z",
+    "note": "real captured sample"
+  }
+}

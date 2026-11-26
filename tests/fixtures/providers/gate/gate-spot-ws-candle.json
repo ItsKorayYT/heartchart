@@ -1,0 +1,22 @@
+{
+  "time": 1795634895,
+  "time_ms": 1795634895553,
+  "channel": "spot.candlesticks",
+  "event": "update",
+  "result": {
+    "t": "1795634880",
+    "v": "258226.1421205",
+    "c": "60184.1",
+    "h": "60240.8",
+    "l": "60175.2",
+    "o": "60240.8",
+    "n": "1m_BTC_USDT",
+    "a": "4.289536",
+    "w": false
+  },
+  "_meta": {
+    "source_url": "wss://api.gateio.ws/ws/v4/",
+    "captured_at": "2026-11-25T19:28:40.556Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

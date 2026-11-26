@@ -1,0 +1,23 @@
+{
+  "action": "update",
+  "arg": {
+    "instType": "USDT-FUTURES",
+    "channel": "trade",
+    "instId": "BTCUSDT"
+  },
+  "data": [
+    {
+      "ts": "1795634889975",
+      "price": "60156.3",
+      "size": "0.0001",
+      "side": "sell",
+      "tradeId": "1509567629565378560"
+    }
+  ],
+  "ts": 1795634889976,
+  "_meta": {
+    "source_url": "wss://ws.bitget.com/v2/ws/public",
+    "captured_at": "2026-11-25T19:28:35.005Z",
+    "note": "real captured sample (WebSocket frame)"
+  }
+}

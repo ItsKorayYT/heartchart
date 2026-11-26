@@ -1,0 +1,67 @@
+{
+  "0": {
+    "channel": "market_trades",
+    "timestamp": "2026-11-25T19:18:11.841309942Z",
+    "sequence_num": 5,
+    "events": [
+      {
+        "type": "snapshot",
+        "trades": [
+          {
+            "product_id": "BTC-USD",
+            "trade_id": "1147623986",
+            "price": "60114.19",
+            "size": "0.00000002",
+            "time": "2026-11-25T19:18:11.782354Z",
+            "side": "BUY"
+          },
+          {
+            "product_id": "BTC-USD",
+            "trade_id": "1147623985",
+            "price": "60114.2",
+            "size": "0.01385147",
+            "time": "2026-11-25T19:18:11.635177Z",
+            "side": "SELL"
+          }
+        ]
+      }
+    ]
+  },
+  "1": {
+    "channel": "market_trades",
+    "timestamp": "2026-11-25T19:18:12.025122992Z",
+    "sequence_num": 8,
+    "events": [
+      {
+        "type": "update",
+        "trades": [
+          {
+            "product_id": "BTC-USD",
+            "trade_id": "1147623995",
+            "price": "60110.76",
+            "size": "0.00016656",
+            "time": "2026-11-25T19:18:11.997895Z",
+            "side": "BUY"
+          },
+          {
+            "product_id": "BTC-USD",
+            "trade_id": "1147623994",
+            "price": "60110.76",
+            "size": "0.00016656",
+            "time": "2026-11-25T19:18:11.997895Z",
+            "side": "BUY"
+          }
+        ]
+      }
+    ]
+  },
+  "_meta": {
+    "venue": "coinbase-advanced-trade",
+    "source": "wss://advanced-trade-ws.coinbase.com",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.590Z",
+    "description": "Envelope: channel + timestamp + sequence_num + events[]. Public market-data channels need no auth.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "channel": "spot@public.aggre.deals.v3.api.pb@100ms@BTCUSDT",
+  "symbol": "BTCUSDT",
+  "symbolId": null,
+  "createTime": null,
+  "sendTime": 1795634923731,
+  "publicAggreDeals": {
+    "deals": [
+      {
+        "price": "60204.94",
+        "quantity": "0.00507982",
+        "tradeType": 2,
+        "time": 1795634923630,
+        "tradeId": "754356847707672576X0_754356847707672577X0"
+      },
+      {
+        "price": "60204.94",
+        "quantity": "0.00491116",
+        "tradeType": 1,
+        "time": 1795634923630,
+        "tradeId": "754356847707672578X0_754356847707672579X0"
+      }
+    ],
+    "eventType": "spot@public.aggre.deals.v3.api.pb@100ms"
+  },
+  "_meta": {
+    "source_url": "wss://wbs-api.mexc.com/ws  (channel spot@public.aggre.deals.v3.api.pb@100ms@BTCUSDT)",
+    "captured_at": "2026-11-25T19:29:08.938Z",
+    "note": "real captured sample (WebSocket frame, protobuf binary decoded to JSON)"
+  }
+}

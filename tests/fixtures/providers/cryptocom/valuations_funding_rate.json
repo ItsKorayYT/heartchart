@@ -1,0 +1,23 @@
+{
+  "_meta": {
+    "source": "https://api.crypto.com/exchange/v1/public/get-valuations?instrument_name=BTCUSD-PERP&valuation_type=funding_rate&count=10",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed: 2 per-minute funding-rate points)"
+  },
+  "id": -1,
+  "method": "public/get-valuations",
+  "code": 0,
+  "result": {
+    "data": [
+      {
+        "v": "0.00000196",
+        "t": 1795633865000
+      },
+      {
+        "v": "0.00000196",
+        "t": 1795633805000
+      }
+    ],
+    "instrument_name": "BTCUSD-PERP"
+  }
+}

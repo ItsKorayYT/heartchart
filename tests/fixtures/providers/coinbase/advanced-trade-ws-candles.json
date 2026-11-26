@@ -1,0 +1,39 @@
+{
+  "_meta": {
+    "venue": "coinbase-advanced-trade",
+    "source": "wss://advanced-trade-ws.coinbase.com",
+    "method": "WebSocket",
+    "httpStatus": null,
+    "capturedAt": "2026-11-25T19:18:41.590Z",
+    "description": "Envelope: channel + timestamp + sequence_num + events[]. Public market-data channels need no auth.",
+    "note": "Real captured sample from the live public API (captured 2026-11-25). Arrays are trimmed to at most 2 records so the fixture stays small; field names, nesting and scalar formats are unchanged."
+  },
+  "channel": "candles",
+  "timestamp": "2026-11-25T19:18:11.841165696Z",
+  "sequence_num": 3,
+  "events": [
+    {
+      "type": "snapshot",
+      "candles": [
+        {
+          "start": "1795598700",
+          "high": "59060.23",
+          "low": "58840",
+          "open": "59009.74",
+          "close": "58853.66",
+          "volume": "28.91846633",
+          "product_id": "BTC-USD"
+        },
+        {
+          "start": "1795599000",
+          "high": "58892.33",
+          "low": "58778.57",
+          "open": "58853.66",
+          "close": "58829.93",
+          "volume": "40.32592197",
+          "product_id": "BTC-USD"
+        }
+      ]
+    }
+  ]
+}

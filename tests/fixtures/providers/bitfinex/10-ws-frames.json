@@ -1,0 +1,224 @@
+{
+  "_meta": {
+    "source": "wss://api-pub.bitfinex.com/ws/2 (Node global WebSocket / Chromium WebSocket)",
+    "capturedAt": "2026-11-25T19:18:46.228Z",
+    "note": "real captured sample. Frames are arrays: [CHANNEL_ID, PAYLOAD]. Object frames are events (info/subscribed/conf/error). Heartbeats are [CHANNEL_ID,\"hb\"]. No SEQ field exists in v2 public frames."
+  },
+  "info": {
+    "event": "info",
+    "version": 2,
+    "serverId": "0d463073-0b78-454c-8079-b0233f360272",
+    "platform": {
+      "status": 1
+    }
+  },
+  "subscribed": {
+    "ticker": {
+      "event": "subscribed",
+      "channel": "ticker",
+      "chanId": 1089,
+      "symbol": "tBTCUSD",
+      "pair": "BTCUSD"
+    },
+    "trades": {
+      "event": "subscribed",
+      "channel": "trades",
+      "chanId": 112,
+      "symbol": "tBTCUSD",
+      "pair": "BTCUSD"
+    },
+    "candles": {
+      "event": "subscribed",
+      "channel": "candles",
+      "chanId": 11173,
+      "key": "trade:1h:tBTCUSD"
+    },
+    "book": {
+      "event": "subscribed",
+      "channel": "book",
+      "chanId": 11174,
+      "symbol": "tBTCUSD",
+      "prec": "P3",
+      "freq": "F1",
+      "len": "25",
+      "pair": "BTCUSD"
+    }
+  },
+  "candle_snapshot": {
+    "chanId": 11173,
+    "note": "snapshot is [chanId, [ [MTS,O,C,H,L,V], ... ]]",
+    "candleCount": 240,
+    "first2": [
+      [
+        1795633200000,
+        59755,
+        60006,
+        60072,
+        59728,
+        6.56450704
+      ],
+      [
+        1795629600000,
+        59635,
+        59759,
+        60132,
+        59520,
+        61.96014182
+      ]
+    ]
+  },
+  "candle_update": [
+    11173,
+    [
+      1795633200000,
+      59755,
+      59994,
+      60072,
+      59728,
+      6.5881222
+    ]
+  ],
+  "ticker_snapshot": [
+    1089,
+    [
+      59986,
+      3.2923339,
+      60012,
+      2.50828039,
+      -113,
+      -0.00188004,
+      59992,
+      1292.89569907,
+      60132,
+      57336,
+      1358182043000
+    ]
+  ],
+  "trades_snapshot": {
+    "len": 30,
+    "first2": [
+      [
+        2018823978,
+        1795633987364,
+        -0.0001,
+        60000
+      ],
+      [
+        2018823977,
+        1795633986582,
+        -0.00007888,
+        60002
+      ]
+    ]
+  },
+  "trades_update": [
+    112,
+    "tu",
+    [
+      2018823996,
+      1795634004137,
+      -0.0000588,
+      59984
+    ]
+  ],
+  "book_snapshot_P3": {
+    "note": "P3/F1 snapshot: [chanId,[[PRICE,COUNT,AMOUNT],...]] 25 per side = 50 rows",
+    "first3": [
+      [
+        59000,
+        256,
+        138.48533569
+      ],
+      [
+        58000,
+        119,
+        18.16758054
+      ],
+      [
+        57000,
+        110,
+        22.13481283
+      ]
+    ]
+  },
+  "heartbeat": [
+    [
+      112,
+      "hb"
+    ],
+    [
+      1089,
+      "hb"
+    ],
+    [
+      1914,
+      "hb"
+    ],
+    [
+      11173,
+      "hb"
+    ],
+    [
+      11174,
+      "hb"
+    ]
+  ],
+  "heartbeat_count_20s": 5,
+  "status_channel": {
+    "subscribe": {
+      "event": "subscribe",
+      "channel": "status",
+      "key": "deriv:tBTCF0:USTF0"
+    },
+    "subscribed": {
+      "event": "subscribed",
+      "channel": "status",
+      "chanId": 5735,
+      "key": "deriv:tBTCF0:USTF0"
+    },
+    "note": "status channel requires key=deriv:<PERP_SYMBOL>; omitting key returns {event:\"error\",msg:\"key: invalid\",code:10300}"
+  },
+  "error_key_invalid": {
+    "channel": "status",
+    "event": "error",
+    "msg": "key: invalid",
+    "code": 10300
+  },
+  "checksum_enabled": {
+    "conf": {
+      "event": "conf",
+      "flags": 65536
+    },
+    "note": "with the checksum flag, book/status messages append a trailing integer checksum as the last array element",
+    "frames": [
+      {
+        "chanId": 5666,
+        "nUpdates": 23,
+        "checksum": 1,
+        "sample": 1795634220000
+      },
+      {
+        "chanId": 5666,
+        "nUpdates": 23,
+        "checksum": 2,
+        "sample": 1795634220000
+      },
+      {
+        "chanId": 5665,
+        "nUpdates": 50,
+        "checksum": 5,
+        "sample": [
+          60162,
+          2,
+          0.00318073
+        ]
+      },
+      {
+        "chanId": 5665,
+        "nUpdates": 3,
+        "checksum": 6,
+        "sample": 60161
+      }
+    ]
+  }
+}

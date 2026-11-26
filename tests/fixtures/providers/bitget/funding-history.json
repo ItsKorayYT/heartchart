@@ -1,0 +1,22 @@
+{
+  "code": "00000",
+  "msg": "success",
+  "requestTime": 1795634649379,
+  "data": [
+    {
+      "symbol": "BTCUSDT",
+      "fundingRate": "0.000048",
+      "fundingTime": "1795622400000"
+    },
+    {
+      "symbol": "BTCUSDT",
+      "fundingRate": "0.000055",
+      "fundingTime": "1795593600000"
+    }
+  ],
+  "_meta": {
+    "source_url": "https://api.bitget.com/api/v2/mix/market/history-fund-rate?symbol=BTCUSDT&productType=usdt-futures&pageSize=3",
+    "captured_at": "2026-11-25T19:24:34.077Z",
+    "note": "real captured sample"
+  }
+}

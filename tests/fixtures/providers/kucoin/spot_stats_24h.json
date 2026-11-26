@@ -1,0 +1,26 @@
+{
+  "_meta": {
+    "source": "https://api.kucoin.com/api/v1/market/stats?symbol=BTC-USDT",
+    "capturedAt": "2026-11-25T19:20:55.644Z",
+    "note": "real captured sample (trimmed)"
+  },
+  "code": "200000",
+  "data": {
+    "time": 1795633884425,
+    "symbol": "BTC-USDT",
+    "buy": "60004.6",
+    "sell": "60004.7",
+    "changeRate": "0.0019",
+    "changePrice": "114.4",
+    "high": "60102.9",
+    "low": "57300",
+    "vol": "5517.03434612",
+    "volValue": "325181437.589320776",
+    "last": "60004.7",
+    "averagePrice": "58957.10808547",
+    "takerFeeRate": "0.001",
+    "makerFeeRate": "0.001",
+    "takerCoefficient": "1",
+    "makerCoefficient": "1"
+  }
+}
