@@ -44,6 +44,26 @@
   let frame = $state<{ x: number; y: number; width: number; height: number }>()
   let timer: ReturnType<typeof setTimeout> | undefined
   let redraw = 0
+  const normCache = new Map<string, ReturnType<typeof normalizeComparison>>()
+
+  function normalizedFor(spec: ComparisonSpec, entry: Entry | undefined) {
+    if (!entry?.instrument) return undefined
+    const last = entry.rows.at(-1)
+    const key = [
+      spec.id,
+      spec.mode,
+      spec.baseTimestamp,
+      entry.rows.length,
+      last?.timestamp,
+      last?.close,
+    ].join('/')
+    const cached = normCache.get(key)
+    if (cached) return cached
+    const value = normalizeComparison(spec, entry.rows, quoteCurrency(entry.instrument))
+    if (normCache.size > 24) normCache.delete(normCache.keys().next().value!)
+    normCache.set(key, value)
+    return value
+  }
 
   function schedule() {
     if (timer !== undefined) return
@@ -173,12 +193,14 @@
       .map((spec) => ({
         spec,
         instrument: entries[spec.id]!.instrument!,
-        series: normalizeComparison(
-          spec,
-          entries[spec.id]!.rows,
-          quoteCurrency(entries[spec.id]!.instrument!),
-        ),
+        series: normalizedFor(spec, entries[spec.id])!,
       }))
+      .filter((entry) => {
+        // Nominal prices from different quote currencies are not directly
+        // comparable. Never draw them as though they were.
+        if (entry.spec.mode !== 'price') return true
+        return quoteCurrency(entry.instrument) === quoteCurrency(primary)
+      })
     const shared = normalizedDomain(
       normalized.map((entry) => ({ spec: entry.spec, points: entry.series.points })),
       from,
@@ -233,21 +255,23 @@
       .filter((spec) => spec.visible)
       .map((spec) => {
         const entry = entries[spec.id]
-        const normalized = entry?.instrument
-          ? normalizeComparison(spec, entry.rows, quoteCurrency(entry.instrument))
-          : undefined
+        const normalized = normalizedFor(spec, entry)
         const last = normalized?.points.at(-1)
         const exchange = parseMarketKey(spec.market)?.exchange
+        const warning = entry?.instrument ? currencyWarning(primary, entry.instrument) : undefined
+        const incompatible = spec.mode === 'price' && !!warning
         return {
           spec,
           instrument: entry?.instrument,
-          value: formatComparisonValue(last, spec),
+          value: incompatible ? '—' : formatComparisonValue(last, spec),
           label: entry?.instrument
             ? `${entry.instrument.display} · ${exchange ? exchangeMeta[exchange].label : spec.market}`
             : spec.market,
           error: entry?.error,
-          warning: entry?.instrument ? currencyWarning(primary, entry.instrument) : undefined,
-          note: normalized?.note,
+          warning,
+          note: incompatible
+            ? 'Raw nominal prices in different quote currencies are hidden. Use percent or indexed mode.'
+            : normalized?.note,
         }
       }),
   )

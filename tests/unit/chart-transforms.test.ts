@@ -241,4 +241,21 @@ describe('settings and pipeline', () => {
     expect(kagiResult.capabilities.comparison).toBe(false)
     expect(kagiResult.capabilities.indicators).toBe(false)
   })
+
+  it('separates transformed display prices from executable raw prices', () => {
+    const rows = closes([100, 110, 120])
+    const raw = transformCandles(rows, { ...defaultCharting, type: 'candles' })
+    const heikin = transformCandles(rows, { ...defaultCharting, type: 'heikinAshi' })
+    const renko = transformCandles(rows, { ...defaultCharting, type: 'renko' })
+    expect(raw.capabilities.rawPriceOverlay).toBe(true)
+    expect(heikin.capabilities.rawPriceOverlay).toBe(false)
+    expect(renko.capabilities.rawPriceOverlay).toBe(false)
+    expect(heikin.capabilities.replay).toBe(true)
+    expect(renko.capabilities.replay).toBe(false)
+    expect(renko.capabilities.timeAxis).toBe(false)
+    // Raw source coverage is preserved even when the display is transformed.
+    expect(renko.sourceFrom).toBe(rows[0].timestamp)
+    expect(renko.sourceTo).toBe(rows[1].timestamp)
+    expect(renko.sourceCount).toBe(rows.length - 1)
+  })
 })

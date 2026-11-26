@@ -218,7 +218,12 @@
   let status = $state<HistoryState>({ kind: 'loading' }),
     last = $state.raw<Candle>(),
     hover = $state.raw<KLineData>(),
-    current = $derived(hover ?? last)
+    current = $derived(
+      hover ??
+        (capabilities.transformed
+          ? (series?.bars.at(-1) as KLineData | undefined)
+          : last),
+    )
   const flowAnchor = $derived.by(() => {
     if (!last) return undefined
     if (interval !== '1M') return last.timestamp % durationMs(interval)
@@ -237,7 +242,8 @@
         (footprint.enabled && capabilities.rawPriceOverlay)),
   )
   let drawing = $state(''),
-    menu = $state<{ x: number; y: number } | null>(null)
+    menu = $state<{ x: number; y: number } | null>(null),
+    drawMessage = $state('')
   let profilePicking = $state(false)
   let profileStart = $state<number | undefined>()
   let objects = $state.raw<DrawingState>(emptyDraw),
@@ -698,6 +704,7 @@
         interval +
         ' · ' +
         exchangeLabel +
+        (capabilities.transformed ? ' · ' + chartTypeLabels[effectiveType] + ' (transformed)' : '') +
         (instrument.synthetic ? ' synthetic' : instrument.type === 'perp' ? ' perpetual' : ' spot'),
       rect,
     }
@@ -718,9 +725,11 @@
   export function csv() {
     if (!chart || status.kind === 'loading') return
     const synthetic = instrument.synthetic
-    const rows = chart
-      .getDataList()
-      .map((b) =>
+    const transformed = capabilities.transformed
+    // Transformed charts export their raw source observations rather than
+    // generated bricks, so the exported prices remain executable market data.
+    const source = transformed ? (feed?.rawCandles ?? []) : chart.getDataList()
+    const rows = source.map((b) =>
         (synthetic ? [new Date(b.timestamp).toISOString(), b.close] : [
           new Date(b.timestamp).toISOString(),
           b.open,
@@ -738,7 +747,11 @@
     const a = document.createElement('a')
     a.href = url
     a.download =
-      instrument.display.replace(/[^a-z0-9]+/gi, '-') + '-' + interval + '.csv'
+      instrument.display.replace(/[^a-z0-9]+/gi, '-') +
+      '-' +
+      interval +
+      (transformed ? '-source' : '') +
+      '.csv'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -777,10 +790,17 @@
     syncing = false
   }
   export function draw(tool: string) {
+    if (!capabilities.drawings) {
+      drawMessage =
+        'Drawings are unavailable on Kagi and Point & Figure: the x-axis is observation order and does not preserve a drawable time coordinate.'
+      return
+    }
+    drawMessage = ''
     book?.draw(tool)
   }
   export function cancel() {
     book?.cancel()
+    drawMessage = ''
     menu = null
   }
   export function undo() {
@@ -944,7 +964,10 @@
     {#if !replay && appearance.countdown && last}<small class="candle-clock"
         >Close in {countdown(last.timestamp, interval, clock)}</small
       >{/if}
-    {#if appearance.ohlc}<div class="ohlc">
+    {#if appearance.ohlc}<div class="ohlc"
+        title={capabilities.transformed
+          ? 'Transformed representation values. Execution and paper fills use the raw market prices shown in the summary.'
+          : undefined}>
         {#each (instrument.synthetic ? [['Value', current?.close]] : [['O', current?.open], ['H', current?.high], ['L', current?.low], ['C', current?.close]]) as item}<span
             >{item[0]}
             <strong
@@ -1001,7 +1024,7 @@
     style:visibility={status.kind === 'loading' ? 'hidden' : 'visible'}
   ></div>
   {#if chart && customRenderer && (status.kind === 'ready' || status.kind === 'cached')}
-    <CustomSeries {chart} {host} result={series} settings={charting} {appearance} />
+    <CustomSeries {chart} {host} result={series} settings={charting} {appearance} latest={last} />
   {/if}
   {#if chart && capabilities.comparison && comparisons?.length && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
     <ComparisonOverlay
@@ -1040,6 +1063,7 @@
       tradeRevision={tapeRevision}
       tickSize={instrument.tickSize}
       {places}
+      anchor={flowAnchor ?? 0}
     />
   {/if}
   {#if series?.note && effectiveType !== 'candles'}<div class="chart-note" role="status">
@@ -1105,6 +1129,8 @@
       <CrossIcon size={13} />{toolNames[drawing]}<button onclick={cancel}
         >Cancel</button
       >
+    </div>{:else if drawMessage}<div class="draw-hint draw-unavailable" role="status" title={drawMessage}>
+      {drawMessage}<button onclick={() => (drawMessage = '')}>Dismiss</button>
     </div>{/if}
   {#if status.kind === 'loading' || ((status.kind === 'error' || status.kind === 'empty') && !last)}
     <div class="chart-message">
@@ -1160,8 +1186,11 @@
       <button onclick={fit}>Reset chart view</button>
       <button
         disabled={contextValue.value === undefined}
+        title={capabilities.transformed
+          ? 'Transformed representation value; not an executable market price.'
+          : undefined}
         onclick={() => copy(String(contextValue.value?.toFixed(places)))}
-        >Copy price</button
+        >{capabilities.transformed ? 'Copy transformed price' : 'Copy price'}</button
       >
       <button
         disabled={!contextValue.timestamp}

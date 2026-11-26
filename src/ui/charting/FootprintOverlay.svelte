@@ -19,6 +19,7 @@
     tickSize,
     places,
     through,
+    anchor = 0,
   }: {
     chart: Chart
     host: HTMLElement
@@ -29,6 +30,7 @@
     tickSize: number
     places: number
     through?: number
+    anchor?: number
   } = $props()
 
   let canvas = $state<HTMLCanvasElement>()
@@ -36,6 +38,8 @@
   let timer: ReturnType<typeof setTimeout> | undefined
   let result = $state.raw<FootprintResult>()
   let visibleBars = $state(0)
+  let footprintKey = ''
+  let footprintCache: FootprintResult | undefined
 
   function schedule() {
     if (timer !== undefined) return
@@ -78,7 +82,21 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, area.width, area.height)
     const tick = Number.isFinite(tickSize) && tickSize > 0 ? tickSize : 0.0001
-    const next = buildFootprint(trades, interval, tick, settings, { through, maxBars: 600 })
+    const cacheKey = [
+      tradeRevision,
+      interval,
+      tick,
+      settings.priceGrouping,
+      settings.imbalanceRatio,
+      settings.stacked,
+      through,
+      anchor,
+    ].join('/')
+    if (cacheKey !== footprintKey || !footprintCache) {
+      footprintKey = cacheKey
+      footprintCache = buildFootprint(trades, interval, tick, settings, { through, maxBars: 600, anchor })
+    }
+    const next = footprintCache
     result = next
     const spacing = chart.getBarSpace().bar
     const data = chart.getDataList()

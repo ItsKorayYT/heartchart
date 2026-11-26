@@ -20,6 +20,7 @@ test('advanced chart types render, preserve raw execution labels and settings', 
   await choose('Heikin Ashi')
   await expect(page.getByTestId('transformed-warning')).toContainText('Raw prices used for execution')
   await expect(page.getByTestId('chart-kind')).toContainText('transformed')
+  await expect(page.locator('.chart-message')).toHaveCount(0)
   await page.screenshot({ path: shot('chart-heikin-ashi'), fullPage: false })
 
   await choose('Renko')

@@ -2055,3 +2055,25 @@ kbd {
 .compare-ctrl .lucide {
   color: var(--purple);
 }
+
+/* Compact charting controls on small screens */
+@media (max-width: 720px) {
+  .controls {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: none;
+  }
+  .controls::-webkit-scrollbar {
+    display: none;
+  }
+  .compare-ctrl span,
+  .flow-ctrl span,
+  .indicator-ctrl span {
+    display: none;
+  }
+  .compare-ctrl,
+  .flow-ctrl,
+  .indicator-ctrl {
+    padding-inline: 4px;
+  }
+}

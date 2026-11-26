@@ -194,6 +194,10 @@ export class ChartFeed {
   get series() {
     return this.result
   }
+  /** Raw source candles retained while a transformed chart is active. */
+  get rawCandles(): readonly Candle[] {
+    return this.raw
+  }
   /** Human label for a synthetic x coordinate (observation order). */
   xLabel(timestamp: number) {
     return this.result?.xLabels?.get(timestamp)

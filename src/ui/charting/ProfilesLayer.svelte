@@ -48,6 +48,8 @@
     { title: string; detail: string; color: string }[]
   >([])
   let tradeNote = $state('')
+  let groupCacheKey = ''
+  let groupCache: ReturnType<typeof groupSessions> = []
 
   const estimated = $derived(suite.method === 'estimated')
 
@@ -202,11 +204,22 @@
     const zone = resolveSessionZone(suite.session.zone, instrumentZone, Intl.DateTimeFormat().resolvedOptions().timeZone)
     const intervalMs = durationMs(interval)
     if (suite.session.enabled) {
-      const groups = groupSessions(
-        data,
-        { ...suite.session, zone },
+      const groupKey = [
+        zone,
+        suite.session.period,
+        suite.session.startMinutes,
+        suite.session.bins,
+        suite.session.area,
+        data.length,
+        data.at(-1)?.timestamp,
+        data.at(-1)?.close,
         intervalMs,
-      ).filter((group) => group.profile)
+      ].join('/')
+      if (groupKey !== groupCacheKey) {
+        groupCacheKey = groupKey
+        groupCache = groupSessions(data, { ...suite.session, zone }, intervalMs)
+      }
+      const groups = groupCache.filter((group) => group.profile)
       const keep = Math.max(1, suite.session.history + 1)
       const visible = groups.slice(-keep)
       for (const [index, group] of visible.entries()) {

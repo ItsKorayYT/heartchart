@@ -96,15 +96,15 @@
         </select></label>
         <label>Start (minutes after midnight)<input type="number" min="0" max="1439" value={suite.session.startMinutes}
           onchange={(event) => patchSession({ startMinutes: event.currentTarget.valueAsNumber })} /></label>
-        <label>Price bins<input type="number" min="4" max="200" value={suite.session.bins}
+        <label>Session bins<input type="number" min="4" max="200" value={suite.session.bins}
           onchange={(event) => patchSession({ bins: event.currentTarget.valueAsNumber })} /></label>
-        <label>Value area (%)<input type="number" min="1" max="100" value={suite.session.area}
+        <label>Session value area %<input type="number" min="1" max="100" value={suite.session.area}
           onchange={(event) => patchSession({ area: event.currentTarget.valueAsNumber })} /></label>
-        <label>Histogram width (px)<input type="number" min="20" max="320" value={suite.session.width}
+        <label>Session width px<input type="number" min="20" max="320" value={suite.session.width}
           onchange={(event) => patchSession({ width: event.currentTarget.valueAsNumber })} /></label>
-        <label>Opacity (%)<input type="number" min="1" max="100" value={suite.session.opacity}
+        <label>Session opacity %<input type="number" min="1" max="100" value={suite.session.opacity}
           onchange={(event) => patchSession({ opacity: event.currentTarget.valueAsNumber })} /></label>
-        <label>Historical sessions<input type="number" min="0" max="20" value={suite.session.history}
+        <label>Historical session count<input type="number" min="0" max="20" value={suite.session.history}
           onchange={(event) => patchSession({ history: event.currentTarget.valueAsNumber })} /></label>
         <label class="check"><input type="checkbox" checked={suite.session.developing}
           onchange={(event) => patchSession({ developing: event.currentTarget.checked })} /> Developing POC/VA</label>
@@ -135,13 +135,13 @@
               onchange={(event) => patchAnchor(anchored.id, { anchor: event.currentTarget.value ? new Date(event.currentTarget.value).getTime() : anchored.anchor })} /></label>
             <label>Label<input type="text" value={anchored.label} maxlength="40"
               onchange={(event) => patchAnchor(anchored.id, { label: event.currentTarget.value })} /></label>
-            <label>Price bins<input type="number" min="4" max="200" value={anchored.bins}
+            <label>Anchored bins<input type="number" min="4" max="200" value={anchored.bins}
               onchange={(event) => patchAnchor(anchored.id, { bins: event.currentTarget.valueAsNumber })} /></label>
-            <label>Value area (%)<input type="number" min="1" max="100" value={anchored.area}
+            <label>Anchored value area %<input type="number" min="1" max="100" value={anchored.area}
               onchange={(event) => patchAnchor(anchored.id, { area: event.currentTarget.valueAsNumber })} /></label>
-            <label>Width (px)<input type="number" min="20" max="320" value={anchored.width}
+            <label>Anchored width px<input type="number" min="20" max="320" value={anchored.width}
               onchange={(event) => patchAnchor(anchored.id, { width: event.currentTarget.valueAsNumber })} /></label>
-            <label>Opacity (%)<input type="number" min="1" max="100" value={anchored.opacity}
+            <label>Anchored opacity %<input type="number" min="1" max="100" value={anchored.opacity}
               onchange={(event) => patchAnchor(anchored.id, { opacity: event.currentTarget.valueAsNumber })} /></label>
           </div>
         </div>
@@ -159,9 +159,9 @@
         <div class="grid">
           <label>Trade bins<input type="number" min="4" max="200" value={suite.tradeBins}
             onchange={(event) => patchSuite({ tradeBins: event.currentTarget.valueAsNumber })} /></label>
-          <label>Value area (%)<input type="number" min="1" max="100" value={suite.tradeArea}
+          <label>Trade value area %<input type="number" min="1" max="100" value={suite.tradeArea}
             onchange={(event) => patchSuite({ tradeArea: event.currentTarget.valueAsNumber })} /></label>
-          <label>Opacity (%)<input type="number" min="1" max="100" value={suite.tradeOpacity}
+          <label>Trade opacity %<input type="number" min="1" max="100" value={suite.tradeOpacity}
             onchange={(event) => patchSuite({ tradeOpacity: event.currentTarget.valueAsNumber })} /></label>
         </div>
       {/if}
@@ -218,3 +218,4 @@
     .grid { grid-template-columns: 1fr; }
   }
 </style>
+

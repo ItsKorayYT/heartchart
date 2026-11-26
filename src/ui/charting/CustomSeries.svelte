@@ -9,12 +9,14 @@
     result,
     settings,
     appearance,
+    latest,
   }: {
     chart: Chart
     host: HTMLElement
     result?: TransformResult
     settings: ChartingSettings
     appearance: Appearance
+    latest?: unknown
   } = $props()
 
   let canvas = $state<HTMLCanvasElement>()
@@ -245,6 +247,7 @@
   })
   $effect(() => {
     void result
+    void latest
     void settings
     void appearance
     if (canvas) schedule()

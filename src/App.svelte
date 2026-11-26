@@ -87,6 +87,7 @@
   import {
     chartTypeLabels,
     defaultCharting,
+    emptyCapabilities,
     type ChartType,
     type ChartingSettings,
   } from './lib/charting/types'
@@ -517,6 +518,15 @@
           ? 'area'
           : 'candles',
   )
+  function chartTypeAllowed(type: ChartType, duringReplay = !!replay) {
+    if (!duringReplay) return true
+    if (emptyCapabilities(type).replay) return true
+    tell('Replay is unavailable on transformed non-time charts. Exit replay first.')
+    return false
+  }
+  function timeAligned(p: { charting?: ChartingSettings }) {
+    return emptyCapabilities(p.charting?.type ?? 'candles').timeAxis
+  }
   const lastPrice = $derived(
       stats ? (stats.markPrice ?? stats.midPrice ?? stats.price) : undefined,
     ),
@@ -745,6 +755,15 @@
     mobileWatch = false
   }
   function startReplay(through: number, source = pane.id) {
+    const unsupported = desk.panes
+      .slice(0, paneCount(desk.layout))
+      .find((item) => !emptyCapabilities(item.charting?.type ?? 'candles').replay)
+    if (unsupported) {
+      replayMessage =
+        'Replay is unavailable while a pane uses a non-time transformed chart. Switch that pane back to a time-based type first.'
+      tell(replayMessage)
+      return
+    }
     if (!Number.isFinite(through) || through <= 0 || through > Date.now()) {
       replayMessage = 'Choose a finished candle or a date in the past.'
       return
@@ -1710,6 +1729,7 @@
               {#each chartTypeOptions as option}<button
                   class:selected={option.value === activeChartType}
                   onclick={() => {
+                    if (!chartTypeAllowed(option.value)) return
                     pane.charting = withChartType(pane.charting ?? defaultCharting, option.value)
                     if (option.value === 'candles' || option.value === 'line' || option.value === 'area')
                       pane.appearance = { ...appearance, mode: option.value }
@@ -1736,6 +1756,7 @@
         <button
           class="ctrl indicator-ctrl"
           title={hint('Indicators', 'indicators')}
+          aria-label="Indicators"
           onclick={() => open('indicators')}
           ><ChartNoAxesCombined size={16} /><span>Indicators</span></button
         >
@@ -2013,14 +2034,15 @@
                         void open('indicators')
                       }}
                       oncross={(t) => {
-                        if (desk.linkCross && index === desk.active)
+                        if (desk.linkCross && index === desk.active && timeAligned(p))
                           for (const other of desk.panes)
-                            if (other.id !== p.id) views[other.id]?.syncCross(t)
+                            if (other.id !== p.id && timeAligned(other))
+                              views[other.id]?.syncCross(t)
                       }}
                       onwindow={(a, b) => {
-                        if (desk.linkRange && index === desk.active)
+                        if (desk.linkRange && index === desk.active && timeAligned(p))
                           for (const other of desk.panes)
-                            if (other.id !== p.id)
+                            if (other.id !== p.id && timeAligned(other))
                               views[other.id]?.syncWindow(a, b)
                       }}
                     />
@@ -2401,6 +2423,7 @@
               value={appearance}
               charting={pane.charting ?? defaultCharting}
               updateCharting={(value) => {
+                if (!chartTypeAllowed(value.type)) return
                 if (pane.charting?.type !== value.type) {
                   // Switching to a time-based native type must also reset the
                   // legacy candle/line/area mode so the two stay consistent.
