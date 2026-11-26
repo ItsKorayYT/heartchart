@@ -170,6 +170,12 @@
       view = undefined
     }
   })
+  export function focusAt(offset: number) {
+    if (!view) return
+    const anchor = Math.max(0, Math.min(view.state.doc.length, offset))
+    view.dispatch({ selection: { anchor }, scrollIntoView: true })
+    view.focus()
+  }
   $effect(() => {
     const next = value
     if (!view || next === view.state.doc.toString()) return

@@ -1,5 +1,96 @@
 export const examples = [
   {
+    name: 'Daily Trend Confirmation',
+    tags: ['multi-timeframe', 'trend'],
+    description: 'Compare price with a confirmed daily EMA.',
+    source:
+      'indicator("Daily Trend Confirmation", overlay=true)\ndaily = request.security(symbol.current, "1D", ta.ema(close, 50))\nplot(daily, "Daily EMA")\nalertcondition(ta.crossover(close, daily), "Daily trend crosses up")\n',
+  },
+  {
+    name: 'Daily Support and Resistance',
+    tags: ['multi-timeframe', 'levels'],
+    description: 'Plot completed daily support and resistance windows.',
+    source:
+      'indicator("Daily Support and Resistance", overlay=true)\nsupport = request.security(symbol.current, "1D", ta.lowest(low, 5))\nresistance = request.security(symbol.current, "1D", ta.highest(high, 5))\nplot(support, "Support", "#7bc8a8")\nplot(resistance, "Resistance", "#ef8498")\n',
+  },
+  {
+    name: 'BTC and ETH Relative Strength',
+    tags: ['multi-instrument'],
+    description: 'Compare Hyperliquid USD-quoted perpetual prices.',
+    source:
+      'indicator("BTC and ETH Relative Strength")\nbtc = request.security("hyperliquid:perp:BTC", timeframe.current, close)\neth = request.security("hyperliquid:perp:ETH", timeframe.current, close)\nratio = eth / btc\nplot(ratio, "ETH / BTC")\nplot(ta.ema(ratio, 20), "EMA", "#f59e0b")\n',
+  },
+  {
+    name: 'Cross-market Correlation',
+    tags: ['multi-instrument', 'statistics'],
+    description: 'Pearson correlation of hourly BTC and ETH returns.',
+    source:
+      'indicator("Cross-market Correlation")\nbtc = request.security("hyperliquid:perp:BTC", "1h", ta.roc(close))\neth = request.security("hyperliquid:perp:ETH", "1h", ta.roc(close))\nplot(ta.correlation(btc, eth, 24), "Return correlation")\nhline(0)\n',
+  },
+  {
+    name: 'Spread Mean Reversion',
+    tags: ['multi-instrument', 'statistics'],
+    description: 'Standardize the USD spread between a perpetual and spot Bitcoin.',
+    source:
+      'indicator("Spread Mean Reversion")\nleft = request.security("hyperliquid:perp:BTC", timeframe.current, close)\nright = request.security("coinbase:spot:BTC-USD", timeframe.current, close)\nspread = left - right\nplot(ta.zscore(spread, 20), "Spread z-score")\nhline(0)\n',
+  },
+  {
+    name: 'Persistent Session Range',
+    tags: ['state', 'levels'],
+    description: 'Track the UTC-day high and low using confirmed candles.',
+    source:
+      'indicator("Persistent Session Range", overlay=true)\nvar float ceiling = na\nvar float floor = na\nnewDay = bar.first or time.utc_day_start(time) != time.utc_day_start(time[1])\nif bar.confirmed\n    if newDay\n        ceiling := high\n        floor := low\n    else\n        ceiling := math.max(nz(ceiling, high), high)\n        floor := math.min(nz(floor, low), low)\nplot(ceiling, "High")\nplot(floor, "Low", "#7bc8a8")\n',
+  },
+  {
+    name: 'Stateful Breakout Counter',
+    tags: ['state', 'alerts'],
+    description: 'Count confirmed breaks of previous highs.',
+    source:
+      'indicator("Stateful Breakout Counter")\nlevel = ta.highest(high, 12)[1]\nbreakout = bar.confirmed and close > level\nvar count = 0\nif breakout\n    count := count + 1\nplot(count, "Breakouts")\nalertcondition(breakout, "Breakout")\ndebug.log("Breakout count", count)\n',
+  },
+  {
+    name: 'Array Rolling Statistics',
+    tags: ['arrays', 'statistics'],
+    description: 'Retain a bounded array of recent confirmed closes.',
+    source:
+      'indicator("Array Rolling Statistics", overlay=true)\nvar prices = array.new_float()\nif bar.confirmed\n    array.push(prices, close)\n    if array.size(prices) > 20\n        array.shift(prices)\nplot(array.median(prices), "Rolling median")\nplot(array.avg(prices), "Rolling average", "#f59e0b")\n',
+  },
+  {
+    name: 'Supply and Demand Zones',
+    tags: ['drawings', 'levels'],
+    description: 'Maintain the most recent swing zones with stable drawing IDs.',
+    source:
+      'indicator("Supply and Demand Zones", overlay=true)\nsupply = ta.pivothigh(high, 3, 3)\ndemand = ta.pivotlow(low, 3, 3)\nwidth = ta.atr(14)\nif not isna(supply)\n    draw.box("supply", bar_index - 3, supply, bar_index + 10, supply - width, "#ef8498")\nif not isna(demand)\n    draw.box("demand", bar_index - 3, demand + width, bar_index + 10, demand, "#7bc8a8")\nplot(ta.ema(close, 20), "EMA")\n',
+  },
+  {
+    name: 'Recent Fair Value Gap',
+    tags: ['drawings'],
+    description: 'Mark the latest confirmed three-candle gap.',
+    source:
+      'indicator("Recent Fair Value Gap", overlay=true)\nif bar.confirmed and low > high[2]\n    draw.box("gap", bar_index - 2, high[2], bar_index + 12, low, "#7bc8a8")\nif bar.confirmed and high < low[2]\n    draw.box("gap", bar_index - 2, high, bar_index + 12, low[2], "#ef8498")\nplot(ta.ema(close, 20), "EMA")\n',
+  },
+  {
+    name: 'Momentum Dashboard',
+    tags: ['drawings', 'momentum'],
+    description: 'Show RSI in a dynamically updated panel table.',
+    source:
+      'indicator("Momentum Dashboard")\nrsi = ta.rsi(close, 14)\nplot(rsi, "RSI")\ndraw.cell("momentum", 0, 0, "RSI")\ndraw.cell("momentum", 1, 0, str.tostring(math.round(rsi)), "#7bc8a8")\n',
+  },
+  {
+    name: 'Bidirectional Trend Follower',
+    tags: ['backtest', 'trend'],
+    description: 'Illustrative derivative strategy with next-open reversal.',
+    source:
+      'strategy("Bidirectional Trend Follower", reversal="reverse")\nfast = input.int(9, "Fast length", min=2, max=100)\nslow = input.int(21, "Slow length", min=3, max=200)\na = ta.ema(close, fast)\nb = ta.ema(close, slow)\nif ta.crossover(a, b)\n    strategy.entry("trend", direction.long)\nif ta.crossunder(a, b)\n    strategy.entry("trend", direction.short)\nplot(a, "Fast")\nplot(b, "Slow", "#f59e0b")\n',
+  },
+  {
+    name: 'Mean Reversion Research',
+    tags: ['backtest', 'optimization', 'walk-forward'],
+    description: 'Illustrative strategy with a numeric lookback and a boolean filter for Research.',
+    source:
+      'strategy("Mean Reversion Research")\nlength = input.int(20, "Lookback", min=5, max=80)\ncheckTrend = input.bool(true, "Trend filter")\nz = ta.zscore(close, length)\nif z < -1.5 and (not checkTrend or close > ta.ema(close, 80))\n    strategy.entry("reversion", direction.long)\nif z > 0\n    strategy.close("reversion")\nplot(z, "Z-score")\n',
+  },
+  {
     name: 'Moving Averages',
     tags: ['trend'],
     description: 'Compare a simple and exponential average with adjustable lengths.',

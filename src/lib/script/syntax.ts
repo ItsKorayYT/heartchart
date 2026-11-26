@@ -301,7 +301,8 @@ export function parse(source: string): Statement[] {
         expect('=')
         statements.push(node({ kind: 'state', name: name.text, annotation, value: expression(0), at }))
       } else if (at.kind === 'word' && tokens[index + 1]?.text === ':=') {
-        take(); take()
+        take()
+        take()
         statements.push(node({ kind: 'update', name: at.text, value: expression(0), at }))
       } else if (match('fn')) {
         take()

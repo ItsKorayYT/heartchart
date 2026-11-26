@@ -74,6 +74,8 @@ export interface CompiledScript {
   required?: number[]
   cells: number[]
   stateful?: number[]
+  variables: Record<string, number>
+  debugRequired?: number[]
 }
 
 function dependencies(instructions: Instruction[], roots: number[]) {
@@ -211,9 +213,14 @@ export function compile(source: string): CompiledScript {
     const key = JSON.stringify(request)
     let id = requestIds.get(key)
     if (id === undefined) {
-      if (requests.length >= maxScriptRequests) fail(expr.at, 'A script can request at most eight expressions.')
+      if (requests.length >= maxScriptRequests)
+        fail(expr.at, 'A script can request at most eight expressions.')
       request.dependencies = dependencies(instructions, [root])
-      if (request.dependencies.some((index) => ['request', 'cell', 'array'].includes(instructions[index].operation.op)))
+      if (
+        request.dependencies.some((index) =>
+          ['request', 'cell', 'array'].includes(instructions[index].operation.op),
+        )
+      )
         fail(expr.at, 'A requested expression cannot use another market request or persistent state.')
       id = requests.push(request) - 1
       requestIds.set(key, id)
@@ -241,9 +248,21 @@ export function compile(source: string): CompiledScript {
         if (expr.base.kind === 'name') {
           const name = expr.base.name + '.' + expr.name
           if (['market.quote', 'market.tick_size', 'market.quantity_precision'].includes(name))
-            return emit({ op: 'metadata', name: name.slice(7) }, name === 'market.quote' ? 'string' : 'number', false, at)
-          if (name === 'bar.first') return call('==', [emit({ op: 'market', name: 'bar_index' }, 'number', true, at), literal(0, at)], 'boolean', at)
-          if (name === 'bar.confirmed') return emit({ op: 'market', name: 'confirmed' }, 'boolean', true, at)
+            return emit(
+              { op: 'metadata', name: name.slice(7) },
+              name === 'market.quote' ? 'string' : 'number',
+              false,
+              at,
+            )
+          if (name === 'bar.first')
+            return call(
+              '==',
+              [emit({ op: 'market', name: 'bar_index' }, 'number', true, at), literal(0, at)],
+              'boolean',
+              at,
+            )
+          if (name === 'bar.confirmed')
+            return emit({ op: 'market', name: 'confirmed' }, 'boolean', true, at)
           if (constants.has(name)) return literal(constants.get(name), at)
         }
         const base = expression(expr.base, scope)
@@ -260,7 +279,8 @@ export function compile(source: string): CompiledScript {
       case 'history': {
         const base = expression(expr.base, scope)
         verify(base, 'any', at, 'History')
-        if (isCollectionKind(actual(base))) fail(at, 'History of an array is unavailable. Index an element with array.get.')
+        if (isCollectionKind(actual(base)))
+          fail(at, 'History of an array is unavailable. Index an element with array.get.')
         if (!instructions[base].series) fail(at, 'History requires a series.')
         const distance = constant(expression(expr.offset, scope), at)
         if (
@@ -284,7 +304,8 @@ export function compile(source: string): CompiledScript {
         const logical = ['and', 'or', '&&', '||'].includes(expr.op)
         const equality = expr.op === '==' || expr.op === '!='
         const comparison = ['<', '<=', '>', '>='].includes(expr.op)
-        if (equality && [left, right].some((id) => isCollectionKind(actual(id)))) fail(at, 'Compare array elements rather than array references.')
+        if (equality && [left, right].some((id) => isCollectionKind(actual(id))))
+          fail(at, 'Compare array elements rather than array references.')
         if (equality) compatible(actual(left), actual(right), at)
         else for (const id of [left, right]) verify(id, logical ? 'boolean' : 'number', at, expr.op)
         return call(expr.op, [left, right], logical || comparison || equality ? 'boolean' : 'number', at)
@@ -299,11 +320,21 @@ export function compile(source: string): CompiledScript {
       case 'call': {
         if (expr.name === 'request.security') return translateRequest(expr, scope)
         if (expr.name.startsWith('array.')) {
-          const name = expr.name.slice(6), signature = arrayFunctions.get(name)
+          const name = expr.name.slice(6),
+            signature = arrayFunctions.get(name)
           if (!signature) fail(at, 'Unknown array function ' + name + '.')
           const args = argsFor(expr, { ...signature, returns: 'missing' }, scope)
-          const type = arrayType(name, args.map((id) => actual(id) as Kind), (message) => fail(at, message))
-          return emit({ op: 'array', name, args, guard: scopeMask.get(scope) }, type, args.length > 0, at)
+          const type = arrayType(
+            name,
+            args.map((id) => actual(id) as Kind),
+            (message) => fail(at, message),
+          )
+          return emit(
+            { op: 'array', name, args, guard: scopeMask.get(scope) },
+            type,
+            args.length > 0,
+            at,
+          )
         }
         const helper = (captured.get(scope) ?? helpers).get(expr.name)
         if (helper) {
@@ -352,9 +383,21 @@ export function compile(source: string): CompiledScript {
   if (typeof title !== 'string' || !title.trim()) fail(start, 'Script title cannot be empty.')
   const overlay = options[kind === 'strategy' ? 2 : 1]
   if (typeof overlay !== 'boolean') fail(start, 'Overlay requires true or false.')
-  const program: CompiledScript = { kind, title, overlay, inputs, alertNames, instructions, effects, requests, cells }
+  const program: CompiledScript = {
+    kind,
+    title,
+    overlay,
+    inputs,
+    alertNames,
+    instructions,
+    effects,
+    requests,
+    cells,
+    variables: {},
+  }
   if (kind === 'strategy') {
-    const [, capital, , size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage, reversal] = options
+    const [, capital, , size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage, reversal] =
+      options
     if (
       typeof capital !== 'number' ||
       capital <= 0 ||
@@ -373,10 +416,21 @@ export function compile(source: string): CompiledScript {
         (typeof slippageBps !== 'number' || slippageBps < 0 || slippageBps >= 10_000)) ||
       typeof leverage !== 'number' ||
       leverage < 1 ||
-      leverage > 100 || (reversal !== 'flat' && reversal !== 'reverse')
+      leverage > 100 ||
+      (reversal !== 'flat' && reversal !== 'reverse')
     )
       fail(start, 'Invalid strategy capital, sizing, risk, fees, slippage or leverage.')
-    program.strategy = { capital, size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage, reversal }
+    program.strategy = {
+      capital,
+      size,
+      sizeMode,
+      stopLoss,
+      takeProfit,
+      feeBps,
+      slippageBps,
+      leverage,
+      reversal,
+    }
   }
   function declareInput(expr: Extract<Expr, { kind: 'call' }>, name: string, scope: Scope) {
     const kind = expr.name.slice('input.'.length) as InputKind
@@ -415,13 +469,21 @@ export function compile(source: string): CompiledScript {
   const entryIds = new Set<string>(),
     closeIds = new Map<string, Location>()
   type Variable = { id: number; type: Kind }
-  function block(statements: Statement[], scope: Scope, variables = new Map<string, Variable>(), guard?: number) {
+  function block(
+    statements: Statement[],
+    scope: Scope,
+    variables = new Map<string, Variable>(),
+    guard?: number,
+  ) {
     if (guard !== undefined) scopeMask.set(scope, guard)
     const update = (name: string, expressionId: number, at: Location) => {
       const variable = variables.get(name)
       if (!variable) fail(at, 'Only a persistent variable can be reassigned.')
       verify(expressionId, variable.type, at, name)
-      const assigned = guard === undefined ? expressionId : call('?:', [guard, expressionId, scope.get(name)!], variable.type, at)
+      const assigned =
+        guard === undefined
+          ? expressionId
+          : call('?:', [guard, expressionId, scope.get(name)!], variable.type, at)
       cells[variable.id] = assigned
       scope.set(name, assigned)
     }
@@ -453,7 +515,13 @@ export function compile(source: string): CompiledScript {
         const initializer = stmt.value
         if (stmt.kind === 'state') {
           const initial = expression(initializer, scope)
-          const annotations = new Map<string, Kind>([['float', 'number'], ['int', 'number'], ['bool', 'boolean'], ['string', 'string'], ['color', 'color']])
+          const annotations = new Map<string, Kind>([
+            ['float', 'number'],
+            ['int', 'number'],
+            ['bool', 'boolean'],
+            ['string', 'string'],
+            ['color', 'color'],
+          ])
           const type = stmt.annotation ? annotations.get(stmt.annotation) : actual(initial)
           if (!type || typeof type !== 'string' || type === 'missing' || instructions[initial].series)
             fail(stmt.at, 'A persistent variable requires a typed scalar initializer.')
@@ -492,7 +560,7 @@ export function compile(source: string): CompiledScript {
       const expr = stmt.value
       if (expr.kind !== 'call') fail(stmt.at, 'Expected a plot, alert or strategy statement.')
       if (expr.name.startsWith('array.') && mutations.has(expr.name.slice(6))) {
-        const first = expr.args.find((arg, i) => arg.name === 'items' || i === 0 && !arg.name)?.value
+        const first = expr.args.find((arg, i) => arg.name === 'items' || (i === 0 && !arg.name))?.value
         if (first?.kind !== 'name') fail(expr.at, 'An array mutation needs a named persistent array.')
         update(first.name, expression(expr, scope), expr.at)
         continue
@@ -518,29 +586,49 @@ export function compile(source: string): CompiledScript {
           entryIds.add(id)
         } else {
           const side = constant(args[1], expr.at)
-          if (side !== undefined && side !== 'long' && side !== 'short') fail(expr.at, 'Close side must be direction.long or direction.short.')
+          if (side !== undefined && side !== 'long' && side !== 'short')
+            fail(expr.at, 'Close side must be direction.long or direction.short.')
           closeIds.set(id, expr.at)
         }
       }
       effects.push({ id: String(effects.length), name: expr.name, args, guard, at: expr.at })
     }
   }
-  block(statements, new Map())
+  const globalScope = new Map<string, number>()
+  block(statements, globalScope)
+  program.variables = Object.fromEntries(globalScope)
   if (entryIds.size > 1) fail(start, 'A strategy uses one position ID.')
   for (const [id, at] of closeIds)
     if (!entryIds.has(id)) fail(at, 'No entry uses position ID ' + id + '.')
-  if (requests.length) {
-    const roots = effects.flatMap((effect) => effect.guard === undefined ? effect.args : [...effect.args, effect.guard])
-    program.required = dependencies(instructions, [...roots, ...cells,
-      ...instructions.flatMap(({ operation }, index) => operation.op === 'cell' ? [index] : [])])
+  if (requests.length || effects.some((effect) => effect.name === 'debug.log')) {
+    const roots = effects
+      .filter((effect) => effect.name !== 'debug.log')
+      .flatMap((effect) => (effect.guard === undefined ? effect.args : [...effect.args, effect.guard]))
+    program.required = dependencies(instructions, [
+      ...roots,
+      ...cells,
+      ...instructions.flatMap(({ operation }, index) => (operation.op === 'cell' ? [index] : [])),
+    ])
+    program.debugRequired = dependencies(instructions, [
+      ...program.required,
+      ...globalScope.values(),
+      ...effects
+        .filter((effect) => effect.name === 'debug.log')
+        .flatMap((effect) =>
+          effect.guard === undefined ? effect.args : [...effect.args, effect.guard],
+        ),
+    ])
   }
   const stateful = new Set<number>()
   for (const [i, { operation, at }] of instructions.entries()) {
-    const dependent = operation.op === 'cell' || operation.op === 'array' ||
+    const dependent =
+      operation.op === 'cell' ||
+      operation.op === 'array' ||
       ((operation.op === 'history' || operation.op === 'field') && stateful.has(operation.base)) ||
       (operation.op === 'call' && operation.args.some((id) => stateful.has(id)))
     if (!dependent) continue
-    if (operation.op === 'call' && operation.name.startsWith('ta.')) fail(at, 'Apply TA before combining it with persistent state.')
+    if (operation.op === 'call' && operation.name.startsWith('ta.'))
+      fail(at, 'Apply TA before combining it with persistent state.')
     stateful.add(i)
   }
   if (stateful.size) program.stateful = [...stateful]

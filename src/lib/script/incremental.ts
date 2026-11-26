@@ -11,10 +11,15 @@ import {
 } from './runtime'
 
 export function supportsStreamingTa(program: CompiledScript) {
-  if (program.stateful?.length || program.effects.some((effect) => effect.name.startsWith('draw.'))) return false
+  if (program.stateful?.length || program.effects.some((effect) => effect.name.startsWith('draw.')))
+    return false
   let found = false
   for (const { operation } of program.instructions) {
-    if (operation.op === 'request' || operation.op === 'market' && ['funding_rate', 'open_interest'].includes(operation.name)) return false
+    if (
+      operation.op === 'request' ||
+      (operation.op === 'market' && ['funding_rate', 'open_interest'].includes(operation.name))
+    )
+      return false
     if (operation.op === 'call' && operation.name.startsWith('ta.')) {
       if (!streamingTa.has(operation.name.slice(3))) return false
       found = true
@@ -23,14 +28,35 @@ export function supportsStreamingTa(program: CompiledScript) {
   return found
 }
 
-export function executeStreaming(program: CompiledScript, bars: ScriptBar[], inputs: ScriptInputs,
-  context: ScriptContext, previous?: RuntimeFrame, prefix = 0) {
+export function executeStreaming(
+  program: CompiledScript,
+  bars: ScriptBar[],
+  inputs: ScriptInputs,
+  context: ScriptContext,
+  previous?: RuntimeFrame,
+  prefix = 0,
+) {
   const confirmed = Math.min(bars.length, context.confirmedCount ?? bars.length)
-  const identity = JSON.stringify([program.title, inputs, context.marketKey, context.symbol, context.exchange,
-    context.market_type, context.timeframe, context.volumeAvailable, context.quote])
-  const frame = previous?.identity === identity && prefix >= previous.committed && confirmed >= previous.committed
-    ? previous : createRuntimeFrame()
+  const identity = JSON.stringify([
+    program.title,
+    inputs,
+    context.marketKey,
+    context.symbol,
+    context.exchange,
+    context.market_type,
+    context.timeframe,
+    context.volumeAvailable,
+    context.quote,
+  ])
+  const frame =
+    previous?.identity === identity &&
+    previous.program === program &&
+    prefix >= previous.committed &&
+    confirmed >= previous.committed
+      ? previous
+      : createRuntimeFrame()
   frame.identity = identity
+  frame.program = program
   return { frame, result: execute(program, bars, inputs, context, { frame }) }
 }
 
@@ -40,7 +66,8 @@ export function executeStreaming(program: CompiledScript, bars: ScriptBar[], inp
  * Technical-analysis kernels use their original batch calculations.
  */
 export function lookbackFor(program: CompiledScript): number | undefined {
-  if (program.stateful?.length || program.effects.some((effect) => effect.name.startsWith('draw.'))) return undefined
+  if (program.stateful?.length || program.effects.some((effect) => effect.name.startsWith('draw.')))
+    return undefined
   const depths: number[] = []
   for (const { operation } of program.instructions) {
     if (operation.op === 'request') return undefined

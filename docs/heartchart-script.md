@@ -26,4 +26,8 @@ alertcondition(crossing, "Price crossed EMA", "Close is above the EMA.")
 
 The examples include SMA and EMA, RSI, MACD, Bollinger Bands, EMA crossovers, Supertrend, an oscillator, breakout signals, volume, alerts, and an EMA crossover strategy.
 
+Heartchart Script 1.1 adds confirmed timeframe and instrument requests, persistent variables, typed arrays, drawing objects, and a script inspector. Strategy Tester Research supports grid and seeded random optimization and walk-forward analysis.
+
+[Confirmed data requests](script-requests.md) · [State, arrays and drawings](script-state-and-drawings.md) · [Strategy research](strategy-research.md) · [Script inspector](script-debugging.md)
+
 [Language reference](script-language-reference.md) · [Standard library](script-standard-library.md) · [Architecture and limits](script-architecture.md) · [Integration](script-integration.md)

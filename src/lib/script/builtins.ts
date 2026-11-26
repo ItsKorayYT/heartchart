@@ -62,7 +62,8 @@ export const marketKinds = new Map<string, Kind>([
 ])
 export const metadata = new Set(['symbol', 'exchange', 'market_type', 'timeframe'])
 export const constants = new Map<string, Literal>([
-  ['symbol.current', ''], ['timeframe.current', ''],
+  ['symbol.current', ''],
+  ['timeframe.current', ''],
   ['math.pi', Math.PI],
   ['math.e', Math.E],
   ['direction.long', 'long'],
@@ -106,22 +107,55 @@ export const signatures = new Map<string, Signature>([
     'alertcondition',
     effect(bool('condition'), scalar('title', 'string'), scalar('message', 'string', '')),
   ],
+  ['debug.log', effect(string('message'), { name: 'value', type: 'any', default: undefined })],
   ['strategy.entry', effect(scalar('id', 'string'), scalar('direction', 'string'))],
   ['strategy.close', effect(scalar('id', 'string'), scalar('side', 'string', undefined))],
-  ...['correlation', 'covariance', 'beta', 'weighted_mean'].map((name): [string, Signature] =>
-    ['ta.' + name, series([number('left'), number('right'), period()])]),
-  ...['median', 'mode', 'rank', 'percentile_rank', 'zscore', 'momentum', 'ulcer', 'dema', 'tema', 'zlema', 'trix']
-    .map((name): [string, Signature] => ['ta.' + name, series([price, period()])]),
+  ...['correlation', 'covariance', 'beta', 'weighted_mean'].map((name): [string, Signature] => [
+    'ta.' + name,
+    series([number('left'), number('right'), period()]),
+  ]),
+  ...[
+    'median',
+    'mode',
+    'rank',
+    'percentile_rank',
+    'zscore',
+    'momentum',
+    'ulcer',
+    'dema',
+    'tema',
+    'zlema',
+    'trix',
+  ].map((name): [string, Signature] => ['ta.' + name, series([price, period()])]),
   ['ta.percentile', series([price, period(), scalar('percent', 'number', 50)])],
-  ['ta.regression', series([price, period()], { slope: 'number', intercept: 'number', stderr: 'number' })],
+  [
+    'ta.regression',
+    series([price, period()], { slope: 'number', intercept: 'number', stderr: 'number' }),
+  ],
   ['ta.tr', series([])],
   ['ta.ad', series([])],
   ['ta.donchian', series([period(20)], { upper: 'number', middle: 'number', lower: 'number' })],
-  ['ta.keltner', series([period(20), period(10, 'atr_length'), scalar('multiplier', 'number', 2)], { upper: 'number', middle: 'number', lower: 'number' })],
+  [
+    'ta.keltner',
+    series([period(20), period(10, 'atr_length'), scalar('multiplier', 'number', 2)], {
+      upper: 'number',
+      middle: 'number',
+      lower: 'number',
+    }),
+  ],
   ['ta.dm', series([period(14)], { plus: 'number', minus: 'number' })],
   ['ta.fisher', series([period(9)], { value: 'number', trigger: 'number' })],
-  ...['chop', 'williams', 'eom', 'rvi', 'cmf'].map((name): [string, Signature] => ['ta.' + name, series([period(14)])]),
-  ['ta.stochrsi', series([period(14), period(14, 'window'), period(3, 'smooth'), period(3, 'signal')], { k: 'number', d: 'number' })],
+  ...['chop', 'williams', 'eom', 'rvi', 'cmf'].map((name): [string, Signature] => [
+    'ta.' + name,
+    series([period(14)]),
+  ]),
+  [
+    'ta.stochrsi',
+    series([period(14), period(14, 'window'), period(3, 'smooth'), period(3, 'signal')], {
+      k: 'number',
+      d: 'number',
+    }),
+  ],
   ['ta.ao', series([period(5, 'fast'), period(34, 'slow')])],
   ['ta.kama', series([price, period(10), period(2, 'fast'), period(30, 'slow')])],
   ['ta.sma', series([price, period()])],
@@ -197,12 +231,19 @@ export const signatures = new Map<string, Signature>([
     'math.' + name,
     numeric([number('value'), number('other')]),
   ]),
-  ...['hour', 'minute', 'dayofweek', 'day', 'month', 'year', 'utc_day_start'].map((name): [string, Signature] =>
-    ['time.' + name, numeric([number('timestamp')])]),
-  ['time.in_session', result('boolean', number('timestamp'), number('from_minute'), number('to_minute'))],
+  ...['hour', 'minute', 'dayofweek', 'day', 'month', 'year', 'utc_day_start'].map(
+    (name): [string, Signature] => ['time.' + name, numeric([number('timestamp')])],
+  ),
+  [
+    'time.in_session',
+    result('boolean', number('timestamp'), number('from_minute'), number('to_minute')),
+  ],
   ['timeframe.seconds', numeric([string('frame')])],
   ['price.round', numeric([number('value'), number('tick')])],
-  ...['lower', 'upper'].map((name): [string, Signature] => ['str.' + name, result('string', string('text'))]),
+  ...['lower', 'upper'].map((name): [string, Signature] => [
+    'str.' + name,
+    result('string', string('text')),
+  ]),
   ['str.length', numeric([string('text')])],
   ['str.tonumber', numeric([string('text')])],
   ['str.tostring', result('string', { name: 'value', type: 'any' })],
@@ -305,27 +346,34 @@ export function validInput(input: Input, value: unknown): value is Input['defaul
 }
 
 export const requestSignature: Signature = {
-  parameters: [scalar('symbol', 'string'), scalar('timeframe', 'string'), { name: 'expression', type: 'any' }],
-  returns: 'same', series: true,
+  parameters: [
+    scalar('symbol', 'string'),
+    scalar('timeframe', 'string'),
+    { name: 'expression', type: 'any' },
+  ],
+  returns: 'same',
+  series: true,
 }
 
 export const reference = [
   ['request.security', requestSignature] as const,
   ...signatures,
   ...[...inputSignatures].map(([key, value]) => ['input.' + key, value] as const),
-].map(([name, signature]) => ({
-  name,
-  usage:
-    name +
-    '(' +
-    signature.parameters
-      .map(
-        (p) =>
-          p.name +
-          (Object.hasOwn(p, 'default')
-            ? '=' + (p.default === undefined ? 'na' : JSON.stringify(p.default))
-            : ''),
-      )
-      .join(', ') +
-    ')',
-})).concat([...arrayFunctions.values()].map(({ name, usage }) => ({ name: 'array.' + name, usage })))
+]
+  .map(([name, signature]) => ({
+    name,
+    usage:
+      name +
+      '(' +
+      signature.parameters
+        .map(
+          (p) =>
+            p.name +
+            (Object.hasOwn(p, 'default')
+              ? '=' + (p.default === undefined ? 'na' : JSON.stringify(p.default))
+              : ''),
+        )
+        .join(', ') +
+      ')',
+  }))
+  .concat([...arrayFunctions.values()].map(({ name, usage }) => ({ name: 'array.' + name, usage })))

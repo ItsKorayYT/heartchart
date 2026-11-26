@@ -35,7 +35,7 @@
     type ScriptVersion,
   } from '../lib/script/library'
   import { ScriptRunner } from '../lib/script/runner'
-  import type { ScriptBar, ScriptContext } from '../lib/script/runtime'
+  import type { ScriptBar, ScriptContext, ScriptInspection } from '../lib/script/runtime'
   import { limits, ScriptError } from '../lib/script/syntax'
   import ScriptCode from './ScriptCode.svelte'
   import ScriptSettings from './ScriptSettings.svelte'
@@ -96,6 +96,11 @@
   let libraryOpen = $state(false)
   let status = $state('')
   let error = $state('')
+  let errorOffset = $state<number>()
+  let inspecting = $state(false)
+  let inspectIndex = $state<number>()
+  let inspection = $state.raw<ScriptInspection>()
+  let sourceEditor = $state.raw<ReturnType<typeof ScriptCode>>()
   let busy = $state(false)
   let metadataOpen = $state(false)
   let templateName = $state('')
@@ -143,6 +148,8 @@
     revision++
     busy = false
     status = error = ''
+    errorOffset = undefined
+    inspection = undefined
   }
   function change(value: string) {
     source = value
@@ -165,7 +172,8 @@
   }
   function report(errorValue: unknown) {
     if (errorValue instanceof ScriptError) {
-      const { line, column, message } = errorValue.diagnostic
+      const { line, column, message, offset } = errorValue.diagnostic
+      errorOffset = offset
       error = line + ':' + column + '  ' + message
     } else error = errorValue instanceof Error ? errorValue.message : String(errorValue)
   }
@@ -232,7 +240,7 @@
     editorKey++
     status = 'Version loaded into the editor'
   }
-  async function apply() {
+  async function apply(inspect = false) {
     resetRun()
     const request = revision
     try {
@@ -251,24 +259,41 @@
       const controller = new AbortController()
       marketLoad = controller
       if (program.requests.length && context.marketKey && isInterval(context.timeframe)) {
-        context.requested = await loadRequestedSeries(hub, program.requests, context.marketKey,
-          context.timeframe, bars, context.asOf ?? Date.now(), controller.signal)
+        context.requested = await loadRequestedSeries(
+          hub,
+          program.requests,
+          context.marketKey,
+          context.timeframe,
+          bars,
+          context.asOf ?? Date.now(),
+          controller.signal,
+        )
       }
       if (request !== revision) return
+      if (inspect) context.debug = { index: inspectIndex }
+      const inputValues = inspect && active?.version.source === source ? { ...active.inputs } : {}
       const [result] = await runner.run({
-        jobs: [{ id: instance.id, source, inputs: {} }],
+        jobs: [{ id: instance.id, source, inputs: inputValues }],
         bars,
         context,
       })
       if (request !== revision) return
       if ('diagnostic' in result) throw new ScriptError(result.diagnostic)
+      if (inspect) {
+        inspection = result.result.debug
+        status = 'Inspection complete'
+        return
+      }
       update([...instances, instance])
       activeId = instance.id
       status = 'Applied ' + program.title + ' to ' + chartName
     } catch (err) {
       if (request === revision) report(err)
     } finally {
-      if (request === revision) { marketLoad = undefined; busy = false }
+      if (request === revision) {
+        marketLoad = undefined
+        busy = false
+      }
     }
   }
   function saveTemplate() {
@@ -411,6 +436,12 @@
             {#if dirty}<span title="Unsaved version" aria-label="Unsaved version"></span>{/if}
           </div>
           <div class="file-actions">
+            <button
+              type="button"
+              aria-pressed={inspecting}
+              class:chosen={inspecting}
+              onclick={() => (inspecting = !inspecting)}>Inspect</button
+            >
             {#if selected}
               <button
                 type="button"
@@ -504,7 +535,63 @@
             >
           </div>
         {/if}
-        {#key editorKey}<ScriptCode value={source} changed={change} run={() => void apply()} />{/key}
+        {#key editorKey}<ScriptCode
+            bind:this={sourceEditor}
+            value={source}
+            changed={change}
+            run={() => void apply()}
+          />{/key}
+        {#if inspecting}
+          <section class="inspection" aria-label="Script inspector">
+            <header>
+              <label
+                >Bar index<input
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="Latest"
+                  bind:value={inspectIndex}
+                /></label
+              >
+              <button type="button" disabled={busy} onclick={() => void apply(true)}
+                >Run inspector</button
+              >
+            </header>
+            {#if inspection}
+              <p>
+                {inspection.index < 0
+                  ? 'No supplied bars'
+                  : (inspection.confirmed ? 'Confirmed' : 'Provisional') + ' bar ' + inspection.index}
+                · {inspection.executionMs.toFixed(2)} ms execution · {inspection.compilationMs?.toFixed(
+                  2,
+                ) ?? '—'} ms compilation · {inspection.work.toLocaleString()} work · {inspection.samples.toLocaleString()}
+                samples
+              </p>
+              <div class="inspector-grid">
+                <div>
+                  <strong>Variables</strong>{#each inspection.values as variable}<code
+                      >{variable.name} = {variable.value ?? 'na'}</code
+                    >{/each}
+                </div>
+                <div>
+                  <strong>Inputs and requests</strong
+                  >{#each Object.entries(inspection.inputs) as [name, value]}<code>{name} = {value}</code
+                    >{/each}
+                  {#each inspection.requests as request}<small
+                      >{request.market} · {request.timeframe} · {request.available} available candles</small
+                    >{/each}
+                </div>
+                <div>
+                  <strong>Runtime console</strong>{#each inspection.logs as entry}<code
+                      >{entry.index} · {entry.message}{entry.value === undefined
+                        ? ''
+                        : '  ' + entry.value}</code
+                    >{:else}<small>No log entries at or before this bar.</small>{/each}
+                </div>
+              </div>
+            {/if}
+          </section>
+        {/if}
       {:else if tab === 'chart'}
         <div class="chart-settings">
           <div class="chart-heading">
@@ -585,6 +672,11 @@
         </div>
       {/if}
       <div class="status" role="status" class:invalid={!!error}>
+        {#if error && errorOffset !== undefined && tab === 'editor'}<button
+            type="button"
+            aria-label="Go to source diagnostic"
+            onclick={() => sourceEditor?.focusAt(errorOffset!)}>Go to</button
+          >{/if}
         {error ||
           status ||
           (tab === 'editor'
@@ -763,6 +855,41 @@
     min-height: 30px;
     font-size: 11px;
     border-top: 1px solid var(--edge);
+  }
+  .inspection {
+    flex: 0 0 auto;
+    max-height: 42%;
+    overflow: auto;
+    padding: 8px 10px;
+    border-top: 1px solid var(--edge);
+  }
+  .inspection header,
+  .inspection label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .inspection input {
+    width: 85px;
+    padding: 4px;
+  }
+  .inspection p {
+    color: var(--muted);
+    margin: 5px 0;
+  }
+  .inspector-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+  }
+  .inspector-grid :is(code, small) {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .status button {
+    min-height: 20px;
+    margin-right: 5px;
+    color: inherit;
   }
   .invalid {
     color: #e27788;

@@ -9,6 +9,7 @@
   import { compile } from '../lib/script/compiler'
   import { displayScript, removeScriptIndicators } from '../lib/script/chart'
   import { loadRequestedSeries } from '../lib/script/market-requests'
+  import type { ScriptBar } from '../lib/script/runtime'
   import type { RequestedSeries } from '../lib/script/market-series'
   import type { ExchangeHub } from '../lib/exchanges/hub'
   import { ScriptRunner } from '../lib/script/runner'
@@ -18,6 +19,7 @@
   let {
     chart,
     hub,
+    rawData,
     instances,
     instrument,
     timeframe,
@@ -36,6 +38,7 @@
   }: {
     chart: Chart
     hub: ExchangeHub
+    rawData: () => readonly ScriptBar[]
     instances: ScriptInstance[]
     instrument: Instrument
     timeframe: Interval
@@ -66,35 +69,62 @@
   const confirmedTimestamp = $derived.by(() => {
     void revision
     const until = replay?.through ?? now
-    const rows = chart.getDataList()
+    const rows = rawData()
     let i = rows.length - 1
     while (i >= 0 && candleEnd(rows[i].timestamp, timeframe) > until) i--
     return rows[i]?.timestamp
   })
   const provisional = $derived.by(() => {
     void revision
-    return !replay && ready && confirmedTimestamp !== chart.getDataList().at(-1)?.timestamp
+    return !replay && ready && confirmedTimestamp !== rawData().at(-1)?.timestamp
   })
   const requested = $derived(definitions.flatMap(({ program }) => program.requests))
   const marketWindow = $derived.by(() => {
     if (!requested.length || !ready) return ''
     void revision
-    const bars = chart.getDataList()
+    const bars = rawData()
     const first = bars[Math.max(0, bars.length - limits.bars)]
     const last = bars.at(-1)
     if (!first || !last) return ''
     const through = Math.min(replay?.through ?? now, candleEnd(last.timestamp, timeframe))
-    return JSON.stringify([selection, first.timestamp, last.timestamp, Math.floor(through / 60000), requested])
+    return JSON.stringify([
+      selection,
+      first.timestamp,
+      last.timestamp,
+      Math.floor(through / 60000),
+      requested,
+    ])
   })
-  let marketData = $state.raw<{ window: string; selection: string; series: Record<string, RequestedSeries> }>()
+  let marketData = $state.raw<{
+    window: string
+    selection: string
+    series: Record<string, RequestedSeries>
+  }>()
   $effect(() => {
     const window = marketWindow
     if (!window) return
-    const selected = selection, key = instrument.key, frame = timeframe, feed = hub, descriptors = requested
-    const snapshot = untrack(() => ({ bars: chart.getDataList().slice(-limits.bars), through: replay?.through ?? now }))
+    const selected = selection,
+      key = instrument.key,
+      frame = timeframe,
+      feed = hub,
+      descriptors = requested
+    const snapshot = untrack(() => ({
+      bars: rawData().slice(-limits.bars),
+      through: replay?.through ?? now,
+    }))
     const controller = new AbortController()
-    void loadRequestedSeries(feed, descriptors, key, frame, snapshot.bars, snapshot.through, controller.signal)
-      .then((series) => { if (!controller.signal.aborted) marketData = { window, selection: selected, series } })
+    void loadRequestedSeries(
+      feed,
+      descriptors,
+      key,
+      frame,
+      snapshot.bars,
+      snapshot.through,
+      controller.signal,
+    )
+      .then((series) => {
+        if (!controller.signal.aborted) marketData = { window, selection: selected, series }
+      })
       .catch(() => {})
     return () => controller.abort()
   })
@@ -140,7 +170,7 @@
     }
     void revision
     const confirmed = confirmedTimestamp
-    const rows = c.getDataList()
+    const rows = rawData()
     const last = rows.at(-1)
     if (!last) {
       pending = false
@@ -168,8 +198,7 @@
     const timer = setTimeout(async () => {
       const cutoff = untrack(() => replay?.through)
       const clock = cutoff ?? Date.now()
-      const bars = c
-        .getDataList()
+      const bars = rawData()
         .slice(-limits.bars)
         .filter((bar) => cutoff === undefined || candleEnd(bar.timestamp, frame) <= cutoff)
       let count = bars.length

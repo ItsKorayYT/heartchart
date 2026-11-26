@@ -28,6 +28,7 @@ export const asPeriod = (i: Interval): Period => ({
 })
 export class ChartFeed {
   private request = new AbortController()
+  private raw: Candle[] = []
   private unsubscribe?: () => void
   private pending = new Map<number, Candle>()
   private frame = 0
@@ -90,6 +91,7 @@ export class ChartFeed {
             this.status({ kind: rows.length ? 'ready' : 'empty' })
             this.replayThrough = replay?.through
           }
+          this.recordRawHistory(rows, type === 'init')
           callback(
             rows.map((b) => ({ ...b })),
             {
@@ -121,6 +123,7 @@ export class ChartFeed {
                   },
             )
           }
+          this.recordRawHistory(rows, type === 'init')
           callback(
             rows.map((b) => ({ ...b })),
             {
@@ -155,6 +158,20 @@ export class ChartFeed {
     }
     chart.setDataLoader(loader)
   }
+  /** Normalized exchange candles before any chart-only price transformation. */
+  rawBars(): readonly Candle[] { return this.raw }
+
+  private recordRawHistory(rows: Candle[], initial: boolean) {
+    this.raw = (initial ? rows : mergeCandles(rows, this.raw)).slice(-50_000)
+  }
+  private recordRawUpdate(bar: Candle) {
+    const last = this.raw.at(-1)
+    if (last?.timestamp === bar.timestamp) this.raw[this.raw.length - 1] = bar
+    else if (!last || bar.timestamp > last.timestamp) this.raw.push(bar)
+    else return
+    if (this.raw.length > 50_000) this.raw.shift()
+  }
+
   private key() {
     return this.market + '/' + this.interval
   }
@@ -280,6 +297,7 @@ export class ChartFeed {
     for (const bar of rows) {
       this.push?.({ ...bar })
       this.last = bar
+      this.recordRawUpdate(bar)
       this.latest(bar)
     }
     if (rows.length) {
@@ -305,6 +323,7 @@ export class ChartFeed {
       )
         void remember(this.key(), [this.last])
       this.last = bar
+      this.recordRawUpdate(bar)
       changed = true
       this.liveReceivedAt = Date.now()
       this.push({ ...bar })
@@ -318,6 +337,7 @@ export class ChartFeed {
     if (changed) this.dataChanged?.()
   }
   stop() {
+    this.raw = []
     this.request.abort()
     this.replayRequest?.abort()
     this.replayThrough = undefined

@@ -1,3 +1,4 @@
+import { candleEnd } from '../replay'
 import { isInterval, type Candle } from '../market'
 import { alignRequest, resolveMarketRequest, type RequestedSeries } from './market-series'
 import { isColor, validInput } from './builtins'
@@ -23,6 +24,7 @@ export interface ScriptContext {
   quantity_precision?: number
   asOf?: number
   requested?: Record<string, RequestedSeries>
+  debug?: { index?: number }
   confirmedCount?: number
   volumeAvailable?: boolean
   funding?: Observation[]
@@ -55,17 +57,37 @@ export interface ScriptAlert {
 export interface RuntimeFrame {
   committed: number
   identity?: string
+  program?: CompiledScript
   values: Data[]
   market: Map<string, Samples>
   kernels: Map<number, KernelState>
   result?: ScriptResult
 }
-export const createRuntimeFrame = (): RuntimeFrame => ({ committed: 0, values: [], market: new Map(), kernels: new Map() })
+export const createRuntimeFrame = (): RuntimeFrame => ({
+  committed: 0,
+  values: [],
+  market: new Map(),
+  kernels: new Map(),
+})
 
+export interface ScriptInspection {
+  index: number
+  time?: number
+  confirmed: boolean
+  executionMs: number
+  compilationMs?: number
+  work: number
+  samples: number
+  values: { name: string; value?: Literal }[]
+  inputs: ScriptInputs
+  logs: { index: number; message: string; value?: Literal }[]
+  requests: { market: string; timeframe: string; available: number }[]
+}
 export interface ScriptResult {
   plots: ScriptPlot[]
   alerts: ScriptAlert[]
   drawings?: ScriptDrawing[]
+  debug?: ScriptInspection
   /** Bit 1 long, bit 2 short, bit 4 close, bits 8 and 16 close a matching side. */
   intents?: Uint8Array
   length: number
@@ -159,9 +181,15 @@ export function execute(
   bars: ScriptBar[],
   inputs: ScriptInputs = {},
   context: ScriptContext = {},
-  control: { aborted?: () => boolean; work?: number; barOffset?: number;
-    projection?: { root: number; dependencies: number[]; accept: (values: Samples) => void };
-    debit?: (cost: number) => void; reserve?: (cost: number) => void; frame?: RuntimeFrame } = {},
+  control: {
+    aborted?: () => boolean
+    work?: number
+    barOffset?: number
+    projection?: { root: number; dependencies: number[]; accept: (values: Samples) => void }
+    debit?: (cost: number) => void
+    reserve?: (cost: number) => void
+    frame?: RuntimeFrame
+  } = {},
 ): ScriptResult {
   const started = performance.now()
   const start = { offset: 0, line: 1, column: 1 }
@@ -263,7 +291,8 @@ export function execute(
   }
   const inputTable = new Map(program.inputs.map((input) => [input.id, input]))
   const values: Data[] = frame?.values ?? []
-  const schedule = control.projection?.dependencies ?? program.required ?? program.instructions.keys()
+  const normalSchedule = (context.debug ? program.debugRequired : undefined) ?? program.required
+  const schedule = control.projection?.dependencies ?? normalSchedule ?? program.instructions.keys()
   const stateful = new Set(program.stateful)
   for (const index of schedule) {
     if (stateful.has(index)) continue
@@ -272,35 +301,50 @@ export function execute(
     charge(1)
     switch (op.op) {
       case 'literal':
-        values[index] = (op.value)
+        values[index] = op.value
         break
       case 'market':
-        values[index] = (market(op.name))
+        values[index] = market(op.name)
         break
       case 'metadata': {
-        const value = context[op.name as 'symbol' | 'exchange' | 'market_type' | 'timeframe' | 'quote' | 'tick_size' | 'quantity_precision']
-        values[index] = (value)
+        const value =
+          context[
+            op.name as
+              | 'symbol'
+              | 'exchange'
+              | 'market_type'
+              | 'timeframe'
+              | 'quote'
+              | 'tick_size'
+              | 'quantity_precision'
+          ]
+        values[index] = value
         break
       }
       case 'input': {
         const input = inputTable.get(op.name)!
         const value = Object.hasOwn(inputs, input.id) ? inputs[input.id] : input.default
         if (!validInput(input, value)) fail(at, 'Invalid value for ' + input.title + '.')
-        values[index] = (input.kind === 'source' ? market(value as string) : value)
+        values[index] = input.kind === 'source' ? market(value as string) : value
         break
       }
       case 'history':
         charge(span)
         allocate(length)
-        values[index] = each((i) => sample(values[op.base], i - op.distance), values[index] as Samples | undefined)
+        values[index] = each(
+          (i) => sample(values[op.base], i - op.distance),
+          values[index] as Samples | undefined,
+        )
         break
       case 'field':
-        values[index] = ((values[op.base] as Record<string, Samples>)[op.name])
+        values[index] = (values[op.base] as Record<string, Samples>)[op.name]
         break
       case 'request': {
         const request = program.requests[op.id]
         const frame = context.timeframe
-        const resolved = isInterval(frame) ? resolveMarketRequest(request, context.marketKey, frame) : undefined
+        const resolved = isInterval(frame)
+          ? resolveMarketRequest(request, context.marketKey, frame)
+          : undefined
         const source = resolved && context.requested?.[resolved.key]
         allocate(length)
         charge(length)
@@ -308,11 +352,31 @@ export function execute(
           values[index] = Array(length).fill(undefined)
           break
         }
-        execute(program, source.bars, inputs, { ...source, confirmedCount: source.bars.length }, {
-          debit: charge, reserve: allocate, projection: { root: request.root, dependencies: request.dependencies,
-            accept: (samples) => { values[index] = alignRequest(bars, frame, source, samples, confirmedCount, context.asOf, context.evaluatedAt) },
+        execute(
+          program,
+          source.bars,
+          inputs,
+          { ...source, confirmedCount: source.bars.length },
+          {
+            debit: charge,
+            reserve: allocate,
+            projection: {
+              root: request.root,
+              dependencies: request.dependencies,
+              accept: (samples) => {
+                values[index] = alignRequest(
+                  bars,
+                  frame,
+                  source,
+                  samples,
+                  confirmedCount,
+                  context.asOf,
+                  context.evaluatedAt,
+                )
+              },
+            },
           },
-        })
+        )
         break
       }
       case 'call': {
@@ -324,8 +388,18 @@ export function execute(
             : []
           if (frame) {
             charge(span * 4)
-            values[index] = runKernel(op.name.slice(3), args, bars, volume, begin, confirmedCount,
-              values[index], frame.kernels, index, (message) => fail(at, message))
+            values[index] = runKernel(
+              op.name.slice(3),
+              args,
+              bars,
+              volume,
+              begin,
+              confirmedCount,
+              values[index],
+              frame.kernels,
+              index,
+              (message) => fail(at, message),
+            )
             break
           }
           const output = calculateTa(
@@ -344,13 +418,16 @@ export function execute(
           }
           if (Array.isArray(output)) clean(output)
           else if (output && typeof output === 'object') Object.values(output).forEach(clean)
-          values[index] = (output)
+          values[index] = output
         } else if (series) {
           charge(span)
           allocate(length)
           const [a, b, c, d] = args
-          values[index] = each((i) => point(op.name, sample(a, i), sample(b, i), sample(c, i), sample(d, i)), values[index] as Samples | undefined)
-        } else values[index] = (point(op.name, ...(args as [Literal, Literal, Literal, Literal])))
+          values[index] = each(
+            (i) => point(op.name, sample(a, i), sample(b, i), sample(c, i), sample(d, i)),
+            values[index] as Samples | undefined,
+          )
+        } else values[index] = point(op.name, ...(args as [Literal, Literal, Literal, Literal]))
       }
     }
   }
@@ -359,14 +436,17 @@ export function execute(
     type Value = Literal | Collection
     const cells = new Map<number, Value>()
     const live: Value[] = []
-    const required = program.required && new Set(program.required)
-    const evaluation = required ? program.stateful.filter((index) => required.has(index)) : program.stateful
+    const required = normalSchedule && new Set(normalSchedule)
+    const evaluation = required
+      ? program.stateful.filter((index) => required.has(index))
+      : program.stateful
     for (const index of evaluation) {
       if (isCollectionKind(program.instructions[index].type)) continue
       allocate(length)
       values[index] = Array(length)
     }
-    const read = (index: number, bar: number) => stateful.has(index) ? live[index] : sample(values[index], bar)
+    const read = (index: number, bar: number) =>
+      stateful.has(index) ? live[index] : sample(values[index], bar)
     for (let bar = 0; bar < length; bar++) {
       charge(evaluation.length)
       for (const index of evaluation) {
@@ -374,13 +454,22 @@ export function execute(
         at = location
         let value: Value
         if (operation.op === 'cell') {
-          if (!cells.has(operation.id) && (operation.guard === undefined || read(operation.guard, bar) === true))
+          if (
+            !cells.has(operation.id) &&
+            (operation.guard === undefined || read(operation.guard, bar) === true)
+          )
             cells.set(operation.id, read(operation.initial, bar))
           value = cells.get(operation.id)
         } else if (operation.op === 'array') {
-          value = operation.guard === undefined || read(operation.guard, bar) === true
-            ? collectionCall(operation.name, operation.args.map((id) => read(id, bar)), charge, (message) => fail(at, message))
-            : undefined
+          value =
+            operation.guard === undefined || read(operation.guard, bar) === true
+              ? collectionCall(
+                  operation.name,
+                  operation.args.map((id) => read(id, bar)),
+                  charge,
+                  (message) => fail(at, message),
+                )
+              : undefined
         } else if (operation.op === 'history') {
           value = sample(values[operation.base], bar - operation.distance)
         } else if (operation.op === 'call') {
@@ -391,9 +480,11 @@ export function execute(
         }
         if (typeof value === 'number') value = finite(value)
         live[index] = value
-        if (!isCollectionKind(type)) (values[index] as Samples)[bar] = isCollection(value) ? undefined : value
+        if (!isCollectionKind(type))
+          (values[index] as Samples)[bar] = isCollection(value) ? undefined : value
       }
-      for (const [id, writer] of program.cells.entries()) if (cells.has(id)) cells.set(id, read(writer, bar))
+      for (const [id, writer] of program.cells.entries())
+        if (cells.has(id)) cells.set(id, read(writer, bar))
     }
   }
   const plots: ScriptPlot[] = [],
@@ -403,21 +494,34 @@ export function execute(
     control.projection.accept(Array.isArray(data) ? data : each((i) => sample(data, i)))
     return { plots, alerts, length, confirmedCount }
   }
-  function numeric<T extends Float64Array | Uint8Array>(constructor: new (length: number) => T, fn: (i: number) => number, prior?: T) {
+  function numeric<T extends Float64Array | Uint8Array>(
+    constructor: new (length: number) => T,
+    fn: (i: number) => number,
+    prior?: T,
+  ) {
     allocate(length)
     const out = prior?.length === length ? prior : new constructor(length)
     if (prior && out !== prior) out.set(prior.subarray(0, begin))
     for (let i = begin; i < length; i++) out[i] = fn(i)
     return out
   }
-  const intents = program.kind === 'strategy' ? numeric(Uint8Array, () => 0, frame?.result?.intents) : undefined
+  const intents =
+    program.kind === 'strategy' ? numeric(Uint8Array, () => 0, frame?.result?.intents) : undefined
   function output(values: Data, active: (i: number) => boolean, from?: Data, prior?: Float64Array) {
-    return numeric(Float64Array, (i) => {
-      if (!active(i)) return NaN
-      const v =
-        from === undefined ? sample(values, i) : sample(values, i) === true ? sample(from, i) : undefined
-      return typeof v === 'number' && Number.isFinite(v) ? v : NaN
-    }, prior)
+    return numeric(
+      Float64Array,
+      (i) => {
+        if (!active(i)) return NaN
+        const v =
+          from === undefined
+            ? sample(values, i)
+            : sample(values, i) === true
+              ? sample(from, i)
+              : undefined
+        return typeof v === 'number' && Number.isFinite(v) ? v : NaN
+      },
+      prior,
+    )
   }
   const drawingEffects = program.effects.filter((effect) => effect.name.startsWith('draw.'))
   const drawings = new Map<string, ScriptDrawing>()
@@ -427,12 +531,17 @@ export function execute(
       for (const effect of drawingEffects) {
         at = effect.at
         if (effect.guard !== undefined && sample(values[effect.guard], i) !== true) continue
-        updateDrawing(drawings, effect.name.slice(5), effect.args.map((id) => sample(values[id], i)), (message) => fail(at, message))
+        updateDrawing(
+          drawings,
+          effect.name.slice(5),
+          effect.args.map((id) => sample(values[id], i)),
+          (message) => fail(at, message),
+        )
       }
     }
   }
   for (const effect of program.effects) {
-    if (effect.name.startsWith('draw.')) continue
+    if (effect.name.startsWith('draw.') || effect.name === 'debug.log') continue
     at = effect.at
     charge(span)
     const args = effect.args.map((id) => values[id])
@@ -442,14 +551,25 @@ export function execute(
       alerts.push({
         title: args[1] as string,
         message: (args[2] as string) || '',
-        matches: numeric(Uint8Array, (i) => Number(active(i) && sample(args[0], i) === true), frame?.result?.alerts[alerts.length]?.matches),
+        matches: numeric(
+          Uint8Array,
+          (i) => Number(active(i) && sample(args[0], i) === true),
+          frame?.result?.alerts[alerts.length]?.matches,
+        ),
       })
       continue
     }
     if (effect.name.startsWith('strategy.')) {
-      const flag = effect.name === 'strategy.close'
-        ? args[1] === 'long' ? 8 : args[1] === 'short' ? 16 : 4
-        : args[1] === 'long' ? 1 : 2
+      const flag =
+        effect.name === 'strategy.close'
+          ? args[1] === 'long'
+            ? 8
+            : args[1] === 'short'
+              ? 16
+              : 4
+          : args[1] === 'long'
+            ? 1
+            : 2
       for (let i = begin; i < confirmedCount; i++) if (active(i)) intents![i] |= flag
       continue
     }
@@ -511,8 +631,75 @@ export function execute(
     })
   }
   charge(0)
-  const result = { plots, alerts, intents, length, confirmedCount,
-    ...(drawingEffects.length ? { drawings: [...drawings.values()] } : {}) }
-  if (frame) { frame.committed = confirmedCount; frame.result = result }
+  const result: ScriptResult = {
+    plots,
+    alerts,
+    intents,
+    length,
+    confirmedCount,
+    ...(drawingEffects.length ? { drawings: [...drawings.values()] } : {}),
+  }
+  if (context.debug) {
+    const index = Math.min(length - 1, Math.max(0, Math.floor(context.debug.index ?? length - 1)))
+    const selectedBar = bars[index]
+    const frame = isInterval(context.timeframe) ? context.timeframe : undefined
+    const time =
+      selectedBar && frame
+        ? Math.min(
+            candleEnd(selectedBar.timestamp, frame),
+            context.evaluatedAt?.[index] ??
+              (index < confirmedCount ? Infinity : (context.asOf ?? selectedBar.timestamp)),
+          )
+        : selectedBar?.timestamp
+    const logs: ScriptInspection['logs'] = []
+    const effects = program.effects.filter((effect) => effect.name === 'debug.log').reverse()
+    for (let bar = index; bar >= 0 && logs.length < 80 && effects.length; bar--) {
+      charge(effects.length)
+      for (const effect of effects) {
+        if (logs.length >= 80) break
+        if (effect.guard !== undefined && sample(values[effect.guard], bar) !== true) continue
+        const message = sample(values[effect.args[0]], bar)
+        if (typeof message === 'string')
+          logs.push({ index: bar, message, value: sample(values[effect.args[1]], bar) })
+      }
+    }
+    result.debug = {
+      index,
+      time: selectedBar?.timestamp,
+      confirmed: index >= 0 && index < confirmedCount,
+      values: Object.entries(program.variables)
+        .slice(0, 100)
+        .map(([name, id]) => ({ name, value: sample(values[id], index) })),
+      inputs: Object.fromEntries(
+        program.inputs.map((input) => [
+          input.id,
+          Object.hasOwn(inputs, input.id) ? inputs[input.id] : input.default,
+        ]),
+      ),
+      logs: logs.reverse(),
+      requests: program.requests.map((descriptor) => {
+        const target = frame ? resolveMarketRequest(descriptor, context.marketKey, frame) : undefined
+        const source = target && context.requested?.[target.key]
+        if (source) charge(source.bars.length)
+        return {
+          market: target?.market ?? descriptor.market ?? 'current',
+          timeframe: target?.timeframe ?? 'current',
+          available:
+            time === undefined || !source
+              ? 0
+              : source.bars.filter(
+                  (bar) => candleEnd(bar.timestamp, source.timeframe) + (source.delay ?? 0) <= time,
+                ).length,
+        }
+      }),
+      executionMs: performance.now() - started,
+      work: (control.work ?? limits.work) - budget,
+      samples: limits.samples - memory,
+    }
+  }
+  if (frame) {
+    frame.committed = confirmedCount
+    frame.result = result
+  }
   return result
 }

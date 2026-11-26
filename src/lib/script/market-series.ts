@@ -1,4 +1,3 @@
-
 import { durationMs, type Interval } from '../market'
 import { candleEnd } from '../replay'
 import type { ScriptBar } from './runtime'
@@ -42,14 +41,22 @@ export function alignRequest(
   let index = -1
   return base.map((bar, i) => {
     const end = candleEnd(bar.timestamp, frame)
-    const available = Math.min(end, evaluatedAt?.[i] ?? (i < confirmedCount ? end : asOf ?? bar.timestamp))
+    const available = Math.min(
+      end,
+      asOf ?? Infinity,
+      evaluatedAt?.[i] ?? (i < confirmedCount ? end : (asOf ?? bar.timestamp)),
+    )
     while (index + 1 < source.bars.length && publish(source.bars[index + 1]) <= available) index++
     if (index < 0) return
     const row = source.bars[index]
     const published = publish(row)
+    if (published > available) return
     if (lower) {
       if (published <= bar.timestamp) return
-    } else if (available >= candleEnd(candleEnd(row.timestamp, source.timeframe), source.timeframe) + (source.delay ?? 0)) {
+    } else if (
+      available >=
+      candleEnd(candleEnd(row.timestamp, source.timeframe), source.timeframe) + (source.delay ?? 0)
+    ) {
       // A missing expected next observation turns the aligned series into a gap.
       return
     }

@@ -109,15 +109,24 @@ function drawPlots(
         run = last
       }
     }
-    if (base >= 0) for (const item of drawings)
-      if (item.kind !== 'background') drawObject(ctx, item, pointX, y, bounding.width, bounding.height, pixel)
+    if (base >= 0)
+      for (const item of drawings)
+        if (item.kind !== 'background')
+          drawObject(ctx, item, pointX, y, bounding.width, bounding.height, pixel)
     ctx.restore()
     return true
   }
 }
 
-function drawObject(ctx: CanvasRenderingContext2D, item: ScriptDrawing, x: (v: number) => number,
-  y: (v: number) => number, width: number, height: number, pixel: number) {
+function drawObject(
+  ctx: CanvasRenderingContext2D,
+  item: ScriptDrawing,
+  x: (v: number) => number,
+  y: (v: number) => number,
+  width: number,
+  height: number,
+  pixel: number,
+) {
   if (!item.visible) return
   ctx.globalAlpha = item.opacity / 100
   ctx.fillStyle = ctx.strokeStyle = item.color
@@ -128,11 +137,22 @@ function drawObject(ctx: CanvasRenderingContext2D, item: ScriptDrawing, x: (v: n
     const left = Math.min(x(a), x(b))
     ctx.fillRect(left - pixel / 2, 0, Math.abs(x(a) - x(b)) + pixel, height)
   } else if (item.kind === 'level') {
-    ctx.beginPath(); ctx.moveTo(0, y(a)); ctx.lineTo(width, y(a)); ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(0, y(a))
+    ctx.lineTo(width, y(a))
+    ctx.stroke()
   } else if (item.kind === 'box') {
-    ctx.fillRect(Math.min(x(a), x(c)), Math.min(y(b), y(d)), Math.abs(x(a) - x(c)), Math.abs(y(b) - y(d)))
+    ctx.fillRect(
+      Math.min(x(a), x(c)),
+      Math.min(y(b), y(d)),
+      Math.abs(x(a) - x(c)),
+      Math.abs(y(b) - y(d)),
+    )
   } else if (item.kind === 'line') {
-    const x1 = x(a), x2 = x(c), y1 = y(b), y2 = y(d)
+    const x1 = x(a),
+      x2 = x(c),
+      y1 = y(b),
+      y2 = y(d)
     const slope = x2 === x1 ? 0 : (y2 - y1) / (x2 - x1)
     const left = item.extend === 'both' && x1 !== x2 ? 0 : Math.min(x1, x2)
     const right = item.extend && item.extend !== 'none' && x1 !== x2 ? width : Math.max(x1, x2)
@@ -141,11 +161,15 @@ function drawObject(ctx: CanvasRenderingContext2D, item: ScriptDrawing, x: (v: n
     ctx.lineTo(right, x1 === x2 ? y2 : y1 + (right - x1) * slope)
     ctx.stroke()
   } else if (item.kind === 'marker') {
-    ctx.beginPath(); ctx.arc(x(a), y(b), 4, 0, Math.PI * 2); ctx.fill()
+    ctx.beginPath()
+    ctx.arc(x(a), y(b), 4, 0, Math.PI * 2)
+    ctx.fill()
   } else {
     ctx.font = '11px system-ui'
     if (item.kind === 'cell') {
-      const cellWidth = Math.min(96, width / 4), px = width - (b + 1) * cellWidth - 8, py = 24 + a * 19
+      const cellWidth = Math.min(96, width / 4),
+        px = width - (b + 1) * cellWidth - 8,
+        py = 24 + a * 19
       ctx.fillStyle = '#14141e'
       ctx.fillRect(px, py, cellWidth - 1, 18)
       ctx.fillStyle = item.color
@@ -218,10 +242,17 @@ export function displayScript(
     ...(paneId !== 'candle_pane' && result.plots.some((plot) => plot.kind === 'histogram')
       ? { minValue: 0, maxValue: 0 }
       : {}),
-    ...(paneId !== 'candle_pane' && levels.length ? { minValue: Math.min(...levels), maxValue: Math.max(...levels) } : {}),
+    ...(paneId !== 'candle_pane' && levels.length
+      ? { minValue: Math.min(...levels), maxValue: Math.max(...levels) }
+      : {}),
     figures,
     calc: (list) => list.map(({ timestamp }) => rows[timestamps.get(timestamp) ?? -1] ?? {}),
-    draw: drawPlots(result.plots, instance.plotColor, result.drawings, bars[0]?.timestamp) as NonNullable<IndicatorCreate['draw']>,
+    draw: drawPlots(
+      result.plots,
+      instance.plotColor,
+      result.drawings,
+      bars[0]?.timestamp,
+    ) as NonNullable<IndicatorCreate['draw']>,
     shouldUpdate: () => ({ calc: true, draw: true }),
     ...(paneId === 'candle_pane'
       ? {

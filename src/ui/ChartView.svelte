@@ -598,7 +598,7 @@
   })
   export function scriptData() {
     const cutoff = replay?.through ?? clock
-    const bars = chart?.getDataList().slice(-50_000) ?? []
+    const bars = feed?.rawBars().slice(-50_000) ?? []
     const visible = replay ? bars.filter((row) => candleEnd(row.timestamp, interval) <= cutoff) : bars
     let confirmedCount = visible.length
     while (confirmedCount && candleEnd(visible[confirmedCount - 1].timestamp, interval) > cutoff) confirmedCount--
@@ -874,7 +874,7 @@
 >
   {#if chart && scripts.length}
     {#await import('./ScriptLayer.svelte') then layer}
-      <layer.default {chart} hub={stream} instances={scripts} {instrument} timeframe={interval} {replay}
+      <layer.default {chart} hub={stream} rawData={() => feed?.rawBars() ?? []} instances={scripts} {instrument} timeframe={interval} {replay}
         revision={scriptRevision} now={clock} connected={online} ready={status.kind === 'ready' || status.kind === 'cached'}
         volumeAvailable={volumeAvailable && !instrument.synthetic} observations={analyticsRows}
         {heights} panelHeight={appearance.panelHeight}

@@ -65,6 +65,30 @@ Lookbacks are scalar integers from 1 to 5,000. Pivot offsets and value occurrenc
 | `strategy.entry(id, direction)` | Requests a simulated long or short entry |
 | `strategy.close(id)` | Requests a simulated close of the position using the same ID |
 
-Use `direction.long` or `direction.short`. One position ID is allowed per strategy. Earliest fill is the next eligible candle open. Switching direction requires an explicit close. A same-bar conflict between long and short entries leaves the simulator flat. Shorts require a supported derivative market. Stops, targets, leverage, fees and slippage use the existing simulator’s accounting and rules.
+Use `direction.long` or `direction.short`. One position ID is allowed per strategy. Earliest fill is the next eligible candle open. The default reversal policy requires an explicit close. Derivative strategies can opt into next-open reversal. A same-bar conflict between long and short entries leaves the simulator flat. Shorts require a supported derivative market. Stops, targets, leverage, fees and slippage use the existing simulator’s accounting and rules.
 
-V1 plots use a scalar style per plotted series. Independent plot styles can be expressed as multiple conditional plots. Cross-timeframe and cross-instrument requests, arbitrary drawings, and live order APIs are outside the current language.
+Plots use a scalar style per series. Independent plot styles can be expressed as multiple conditional plots. See [confirmed requests](script-requests.md) and [programmable drawings](script-state-and-drawings.md).
+
+## Heartchart Script 1.1 additions
+
+The library has 62 technical-analysis and statistics functions in the ta namespace. Additional rolling statistics require a complete window. Angle, timestamp and string utilities are also available in the editor reference.
+
+| Signatures | Calculation and availability |
+| --- | --- |
+| ta.correlation(left, right, length), ta.covariance(left, right, length), ta.beta(left, right, length) | Population paired moments. Correlation uses both variances. Beta divides covariance by right-hand variance. Zero denominator yields missing. |
+| ta.weighted_mean(left, right, length) | Weighted mean with nonnegative right-hand weights. Zero total weight yields missing. |
+| ta.median(source, length), ta.percentile(source, length, percent=50), ta.mode(source, length) | Ordered window statistics. Percentiles interpolate over positions 0 through N−1. Mode breaks ties with the smallest value. |
+| ta.rank(source, length), ta.percentile_rank(source, length) | Rank of the current sample in the rolling window with averaged ties. Percentile rank uses the midpoint of tied cumulative mass. |
+| ta.zscore(source, length) | Deviation from the population mean in units of population standard deviation. A constant window yields missing. |
+| ta.regression(source, length) | Slope, x=0 intercept, and residual standard error as slope, intercept and stderr. The standard error needs at least three values. |
+| ta.tr(), ta.dm(length=14), ta.chop(length=14) | True range, Wilder directional indicators plus and minus, and logarithmic choppiness. |
+| ta.donchian(length=20), ta.keltner(length=20, atr_length=10, multiplier=2) | High/low range and EMA with ATR bands. Fields upper, middle and lower. |
+| ta.momentum(source, length), ta.ulcer(source, length) | Sample difference and root-mean-square drawdown from a rolling peak. Ulcer uses two windows. |
+| ta.fisher(length=9), ta.williams(length=14), ta.stochrsi(length=14, window=14, smooth=3, signal=3) | Fisher returns value and trigger. Williams uses the −100 to 0 range. Stochastic RSI returns k and d. |
+| ta.kama(source, length=10, fast=2, slow=30), ta.dema(source, length), ta.tema(source, length), ta.zlema(source, length), ta.trix(source, length) | Efficiency-adjusted, double, triple, and lag-compensated exponential smoothing, plus percentage change of the triple EMA. Nested EMA warmup follows its input stages. |
+| ta.eom(length=14), ta.ad(), ta.cmf(length=14) | Smoothed range motion per reported volume, cumulative accumulation/distribution, and volume-weighted money-flow pressure. Missing volume remains missing. |
+| ta.ao(fast=5, slow=34), ta.rvi(length=14) | Difference of midpoint SMAs and smoothed weighted close–open movement over high–low range. |
+
+Time utilities accept Unix milliseconds and use UTC. time.in_session(timestamp, from_minute, to_minute) uses an inclusive start and exclusive end with overnight support. time.hour, time.minute, time.dayofweek, time.day, time.month, time.year and time.utc_day_start extract fields or boundaries. timeframe.seconds returns nominal interval duration. market.quote, market.tick_size and market.quantity_precision return supplied metadata. price.round accepts an explicit positive tick size. bar.first and bar.confirmed identify the first supplied bar and confirmed bars.
+
+String utilities include str.concat, str.length, str.substring, str.lower, str.upper, str.replace, str.contains, str.index_of, str.tonumber, str.tostring and str.format. Substrings use zero-based start and exclusive end. Replacement uses literal text. Formatting substitutes braces in the supplied template and caps output at 512 characters.
