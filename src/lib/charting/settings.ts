@@ -128,7 +128,7 @@ export const chartTypeOptions: { value: ChartType; label: string; group: string 
   { value: 'ohlc', label: 'OHLC bars', group: 'Time-based' },
   { value: 'heikinAshi', label: 'Heikin Ashi', group: 'Transformed' },
   { value: 'line', label: 'Line', group: 'Time-based' },
-  { value: 'area', label: 'Mountain / area', group: 'Time-based' },
+  { value: 'area', label: 'Area', group: 'Time-based' },
   { value: 'baseline', label: 'Baseline', group: 'Time-based' },
   { value: 'stepLine', label: 'Step line', group: 'Time-based' },
   { value: 'highLow', label: 'High-low', group: 'Time-based' },

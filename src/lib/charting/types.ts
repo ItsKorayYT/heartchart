@@ -283,7 +283,7 @@ export const chartTypeLabels: Record<ChartType, string> = {
   stepLine: 'Step line',
   highLow: 'High-low',
   line: 'Line',
-  area: 'Mountain / area',
+  area: 'Area',
 }
 
 /** Types rendered by the isolated canvas layer rather than native candles. */
