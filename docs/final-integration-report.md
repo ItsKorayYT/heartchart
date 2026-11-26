@@ -333,8 +333,8 @@ production preview with fixed Hyperliquid fixtures.
 * **Merge commit:** `2b92e6b` (`Integrate advanced charting into Heartchart Script 1.1`).
 * **Engine-correctness commit:** `64529e4` (`Fix trading engine defects and
   enforce raw-source replay boundaries`).
-* **Final integration commit:** recorded in the checkpoint commit that follows
-  this report (see the table below).
+* **Final integration commit:** `403109d` (`Document and verify the integrated
+  foundation`). A metadata commit that records this hash is its only child.
 * **Canonical preview:** restarted on `http://127.0.0.1:4173` with the final
   production build; HTTP 200 verified for `/`, `/sw.js`,
   `/manifest.webmanifest`, the main JS/CSS assets, icons and the service-worker
@@ -355,7 +355,7 @@ production preview with fixed Hyperliquid fixtures.
 | --- | --- |
 | commit `2b92e6b` | completed branch integration |
 | commit `64529e4` | trading-engine correctness fixes |
-| commit recorded below | final combined verification and documentation |
+| commit `403109d` | final combined verification and documentation |
 | `backup/pre-advanced-charting-merge-master-799af5b` | master before merge |
 | `backup/pre-advanced-charting-merge-feature-7afcec6` | feature tip before merge |
 | `backup/post-advanced-charting-merge-2b92e6b` | merge checkpoint |
