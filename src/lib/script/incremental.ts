@@ -1,11 +1,37 @@
+import { streamingTa } from './ta-stream'
 import type { CompiledScript } from './compiler'
 import {
   execute,
+  createRuntimeFrame,
+  type RuntimeFrame,
   type ScriptBar,
   type ScriptContext,
   type ScriptInputs,
   type ScriptResult,
 } from './runtime'
+
+export function supportsStreamingTa(program: CompiledScript) {
+  let found = false
+  for (const { operation } of program.instructions) {
+    if (operation.op === 'request' || operation.op === 'market' && ['funding_rate', 'open_interest'].includes(operation.name)) return false
+    if (operation.op === 'call' && operation.name.startsWith('ta.')) {
+      if (!streamingTa.has(operation.name.slice(3))) return false
+      found = true
+    }
+  }
+  return found
+}
+
+export function executeStreaming(program: CompiledScript, bars: ScriptBar[], inputs: ScriptInputs,
+  context: ScriptContext, previous?: RuntimeFrame, prefix = 0) {
+  const confirmed = Math.min(bars.length, context.confirmedCount ?? bars.length)
+  const identity = JSON.stringify([program.title, inputs, context.marketKey, context.symbol, context.exchange,
+    context.market_type, context.timeframe, context.volumeAvailable, context.quote])
+  const frame = previous?.identity === identity && prefix >= previous.committed && confirmed >= previous.committed
+    ? previous : createRuntimeFrame()
+  frame.identity = identity
+  return { frame, result: execute(program, bars, inputs, context, { frame }) }
+}
 
 /**
  * A pointwise expression has finite dependencies. Calculate their total

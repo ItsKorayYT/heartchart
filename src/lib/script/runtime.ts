@@ -3,6 +3,7 @@ import { alignRequest, resolveMarketRequest, type RequestedSeries } from './mark
 import { isColor, validInput } from './builtins'
 import type { CompiledScript } from './compiler'
 import { calculateTa, finite, sample, type Data, type Samples } from './ta'
+import { runKernel, type KernelState } from './ta-stream'
 import { fail, limits, type Literal, type Location } from './syntax'
 
 export type ScriptBar = Pick<Candle, 'timestamp' | 'open' | 'high' | 'low' | 'close'> &
@@ -46,6 +47,16 @@ export interface ScriptAlert {
   message: string
   matches: Uint8Array
 }
+export interface RuntimeFrame {
+  committed: number
+  identity?: string
+  values: Data[]
+  market: Map<string, Samples>
+  kernels: Map<number, KernelState>
+  result?: ScriptResult
+}
+export const createRuntimeFrame = (): RuntimeFrame => ({ committed: 0, values: [], market: new Map(), kernels: new Map() })
+
 export interface ScriptResult {
   plots: ScriptPlot[]
   alerts: ScriptAlert[]
@@ -143,7 +154,7 @@ export function execute(
   context: ScriptContext = {},
   control: { aborted?: () => boolean; work?: number; barOffset?: number;
     projection?: { root: number; dependencies: number[]; accept: (values: Samples) => void };
-    debit?: (cost: number) => void; reserve?: (cost: number) => void } = {},
+    debit?: (cost: number) => void; reserve?: (cost: number) => void; frame?: RuntimeFrame } = {},
 ): ScriptResult {
   const started = performance.now()
   const start = { offset: 0, line: 1, column: 1 }
@@ -164,7 +175,16 @@ export function execute(
     memory -= cost
     if (memory < 0) fail(at, 'Script exceeded its sample memory budget.')
   }
-  const each = <T>(fn: (i: number) => T) => Array.from({ length }, (_, i) => fn(i))
+  const frame = control.frame
+  const begin = frame?.committed ?? 0
+  const span = length - begin
+  function each<T>(fn: (i: number) => T, previous?: T[]): T[] {
+    if (!frame) return Array.from({ length }, (_, i) => fn(i))
+    const values = previous ?? []
+    values.length = length
+    for (let i = begin; i < length; i++) values[i] = fn(i)
+    return values
+  }
   const validVolume = (i: number) => {
     const volume = bars[i].volume
     return context.volumeAvailable === false || volume === undefined || volume < 0
@@ -172,14 +192,15 @@ export function execute(
       : finite(volume)
   }
   const confirmedCount = Math.max(0, Math.min(length, context.confirmedCount ?? length))
-  const tracked = new Map<string, Samples>()
+  const tracked = frame?.market ?? new Map<string, Samples>()
+  const loaded = new Set<string>()
   function market(name: string): Samples {
     const cached = tracked.get(name)
-    if (cached) return cached
+    if (cached && loaded.has(name)) return cached
     const observations =
       name === 'funding_rate' ? context.funding : name === 'open_interest' ? context.interest : undefined
     let cursor = -1
-    charge(length)
+    charge(span)
     allocate(length)
     const result = each((i) => {
       const row = bars[i]
@@ -228,12 +249,13 @@ export function execute(
           return cursor >= 0 ? finite(observations[cursor].value) : undefined
         }
       }
-    })
+    }, cached)
     tracked.set(name, result)
+    loaded.add(name)
     return result
   }
   const inputTable = new Map(program.inputs.map((input) => [input.id, input]))
-  const values: Data[] = []
+  const values: Data[] = frame?.values ?? []
   const schedule = control.projection?.dependencies ?? program.required ?? program.instructions.keys()
   for (const index of schedule) {
     const { operation: op, type, series, at: location } = program.instructions[index]
@@ -259,9 +281,9 @@ export function execute(
         break
       }
       case 'history':
-        charge(length)
+        charge(span)
         allocate(length)
-        values[index] = (each((i) => sample(values[op.base], i - op.distance)))
+        values[index] = each((i) => sample(values[op.base], i - op.distance), values[index] as Samples | undefined)
         break
       case 'field':
         values[index] = ((values[op.base] as Record<string, Samples>)[op.name])
@@ -291,6 +313,12 @@ export function execute(
           const volume = ['ta.vwap', 'ta.obv', 'ta.mfi'].includes(op.name)
             ? (market('volume') as (number | undefined)[])
             : []
+          if (frame) {
+            charge(span * 4)
+            values[index] = runKernel(op.name.slice(3), args, bars, volume, begin, confirmedCount,
+              values[index], frame.kernels, index, (message) => fail(at, message))
+            break
+          }
           const output = calculateTa(
             op.name.slice(3),
             args,
@@ -309,12 +337,10 @@ export function execute(
           else if (output && typeof output === 'object') Object.values(output).forEach(clean)
           values[index] = (output)
         } else if (series) {
-          charge(length)
+          charge(span)
           allocate(length)
           const [a, b, c, d] = args
-          values[index] = (
-            each((i) => point(op.name, sample(a, i), sample(b, i), sample(c, i), sample(d, i)))
-          )
+          values[index] = each((i) => point(op.name, sample(a, i), sample(b, i), sample(c, i), sample(d, i)), values[index] as Samples | undefined)
         } else values[index] = (point(op.name, ...(args as [Literal, Literal, Literal, Literal])))
       }
     }
@@ -327,34 +353,39 @@ export function execute(
     control.projection.accept(Array.isArray(data) ? data : each((i) => sample(data, i)))
     return { plots, alerts, length, confirmedCount }
   }
-  const intents = program.kind === 'strategy' ? new Uint8Array(length) : undefined
-  function output(values: Data, active: (i: number) => boolean, from?: Data) {
+  function numeric<T extends Float64Array | Uint8Array>(constructor: new (length: number) => T, fn: (i: number) => number, prior?: T) {
     allocate(length)
-    return Float64Array.from({ length }, (_, i) => {
+    const out = prior?.length === length ? prior : new constructor(length)
+    if (prior && out !== prior) out.set(prior.subarray(0, begin))
+    for (let i = begin; i < length; i++) out[i] = fn(i)
+    return out
+  }
+  const intents = program.kind === 'strategy' ? numeric(Uint8Array, () => 0, frame?.result?.intents) : undefined
+  function output(values: Data, active: (i: number) => boolean, from?: Data, prior?: Float64Array) {
+    return numeric(Float64Array, (i) => {
       if (!active(i)) return NaN
       const v =
         from === undefined ? sample(values, i) : sample(values, i) === true ? sample(from, i) : undefined
       return typeof v === 'number' && Number.isFinite(v) ? v : NaN
-    })
+    }, prior)
   }
   for (const effect of program.effects) {
     at = effect.at
-    charge(length)
+    charge(span)
     const args = effect.args.map((id) => values[id])
     const guard = effect.guard === undefined ? true : values[effect.guard]
     const active = (i: number) => sample(guard, i) === true
     if (effect.name === 'alertcondition') {
-      allocate(length)
       alerts.push({
         title: args[1] as string,
         message: (args[2] as string) || '',
-        matches: Uint8Array.from({ length }, (_, i) => Number(active(i) && sample(args[0], i) === true)),
+        matches: numeric(Uint8Array, (i) => Number(active(i) && sample(args[0], i) === true), frame?.result?.alerts[alerts.length]?.matches),
       })
       continue
     }
     if (effect.name.startsWith('strategy.')) {
       const flag = effect.name === 'strategy.close' ? 4 : args[1] === 'long' ? 1 : 2
-      for (let i = 0; i < confirmedCount; i++) if (active(i)) intents![i] |= flag
+      for (let i = begin; i < confirmedCount; i++) if (active(i)) intents![i] |= flag
       continue
     }
     const shape = effect.name === 'plotshape',
@@ -399,6 +430,7 @@ export function execute(
     )
       fail(at, 'Invalid plot color, width or opacity.')
     const position = shape ? (args[5] ?? market(marker === 'triangle_down' ? 'high' : 'low')) : undefined
+    const prior = frame?.result?.plots[plots.length]
     plots.push({
       id: effect.id,
       kind,
@@ -409,10 +441,12 @@ export function execute(
       style,
       shape: marker as ScriptPlot['shape'],
       text: shape ? (args[4] as string) : undefined,
-      values: output(args[0], active, position),
-      lower: fill ? output(args[1], active) : undefined,
+      values: output(args[0], active, position, prior?.values),
+      lower: fill ? output(args[1], active, undefined, prior?.lower) : undefined,
     })
   }
   charge(0)
-  return { plots, alerts, intents, length, confirmedCount }
+  const result = { plots, alerts, intents, length, confirmedCount }
+  if (frame) { frame.committed = confirmedCount; frame.result = result }
+  return result
 }

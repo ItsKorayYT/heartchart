@@ -1,11 +1,12 @@
 import { compile, type CompiledScript } from './compiler'
-import { executeTail, lookbackFor } from './incremental'
+import { executeStreaming, executeTail, lookbackFor, supportsStreamingTa } from './incremental'
 import {
   execute,
   type ScriptBar,
   type ScriptContext,
   type ScriptInputs,
   type ScriptResult,
+  type RuntimeFrame,
 } from './runtime'
 import { limits, ScriptError, type Diagnostic } from './syntax'
 
@@ -25,32 +26,40 @@ export interface WorkerRequest extends ScriptRequest {
 }
 export type ScriptOutcome = { id: string } & ({ result: ScriptResult } | { diagnostic: Diagnostic })
 
-const programs = new Map<string, { program: CompiledScript; lookback?: number }>()
+const programs = new Map<string, { program: CompiledScript; lookback?: number; streaming: boolean }>()
 let bars: ScriptBar[] = []
-let frames = new Map<string, { key: string; result: ScriptResult }>()
+type SavedFrame = { key: string; result: ScriptResult; state?: RuntimeFrame }
+let frames = new Map<string, SavedFrame>()
 self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
   const { jobs, context, prefix } = data
-  bars = prefix ? bars.slice(0, prefix).concat(data.bars) : data.bars
+  if (prefix) {
+    bars.length = prefix
+    for (const row of data.bars) bars.push(row)
+  } else bars = data.bars
   const { symbol, exchange, market_type, timeframe, volumeAvailable } = context
-  const market = JSON.stringify([data.stream, symbol, exchange, market_type, timeframe, volumeAvailable])
-  const next = new Map<string, { key: string; result: ScriptResult }>()
+  const market = JSON.stringify([data.stream, symbol, exchange, market_type, timeframe, volumeAvailable, context.marketKey, context.quote])
+  const next = new Map<string, SavedFrame>()
   const transfers: Transferable[] = []
   let samples = 0
+  let retained = 0
   const results: ScriptOutcome[] = jobs.map(({ id, source, inputs }) => {
     try {
       let cached = programs.get(source)
       if (!cached) {
         const program = compile(source)
-        cached = { program, lookback: lookbackFor(program) }
+        cached = { program, lookback: lookbackFor(program), streaming: supportsStreamingTa(program) }
         programs.set(source, cached)
         if (programs.size > 32) programs.delete(programs.keys().next().value!)
       }
-      const { program, lookback } = cached
+      const { program, lookback, streaming } = cached
       const outputSize =
         bars.length *
         (program.effects.length + program.effects.filter((effect) => effect.name === 'fill').length)
       if (samples + outputSize > limits.samples) throw Error('Script batch exceeded its output budget.')
-      const incremental =
+      const footprint = outputSize + bars.length * program.instructions.reduce((count, node) =>
+        count + (node.series ? typeof node.type === 'string' ? 1 : Object.keys(node.type).length : 0), 0)
+      const stateful = !!data.stream && streaming && !context.evaluatedAt && !context.funding && !context.interest && retained + footprint <= limits.samples
+      const incremental = stateful ||
         data.stream &&
         lookback !== undefined &&
         !context.funding &&
@@ -58,12 +67,14 @@ self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
         !context.evaluatedAt
       const key = incremental ? JSON.stringify([market, source, inputs]) : ''
       const previous = frames.get(id)
-      const result =
+      const updated = stateful ? executeStreaming(program, bars, inputs, context, previous?.key === key ? previous.state : undefined, prefix) : undefined
+      const result = updated?.result ?? (
         incremental && prefix && previous?.key === key
           ? executeTail(program, bars, inputs, context, previous.result, prefix, lookback!)
-          : execute(program, bars, inputs, context)
+          : execute(program, bars, inputs, context))
+      if (stateful) retained += footprint
       samples += outputSize
-      if (incremental) next.set(id, { key, result })
+      if (incremental) next.set(id, { key, result, state: updated?.frame })
       else {
         for (const plot of result.plots) {
           transfers.push(plot.values.buffer)
