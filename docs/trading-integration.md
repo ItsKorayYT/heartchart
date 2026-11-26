@@ -15,7 +15,8 @@ behaviour for persisted data, and the regression tests that must pass.
 | Worktree | `C:/Users/koray/Documents/heartchart-trading` |
 | Branch | `feature/paper-trading` |
 | **Starting commit** (shared base with `master`) | `87de86a7a4e1d2d4fc7d1204a2a11123ca04a7fd` |
-| Feature commits | `645a877` simulation engine · `79f53ed` UI, replay wiring, backtester, journal · follow-up integration commits |
+| Feature commits | `645a877` simulation engine · `79f53ed` UI, replay wiring, backtester, journal · `1a8ee1c` replay integration, eligibility rules, browser tests, docs |
+| **Final commit** | `1a8ee1c` (branch `feature/paper-trading`, worktree clean) |
 | Preview | `http://127.0.0.1:4175` (`npm run preview -- --port 4175 --strictPort`) |
 
 The canonical checkout was never modified, stashed or reset. The pre-existing
@@ -41,10 +42,12 @@ changed. Any CI or reviewer environment must use Node ≥ 22.12
 | 1 | (worktree) | Dedicated worktree from the stable checkpoint, `npm ci`, baseline verified green: type check, 182 unit tests, production build |
 | 2 | `645a877` | Paper trading simulation engine: orders, accounting, margin, liquidation, fees, slippage, funding, position management + 52 tests |
 | 3 | `79f53ed` | Paper trading panel, chart overlays, replay trading wiring, deterministic backtester + worker, visual strategy builder, results report, trading journal + 404 tests |
-| 4 | follow-ups | Cache/price seeding fix, market-type eligibility, replay account auto-alignment, browser tests, docs, performance benchmark |
+| 4 | `1a8ee1c` | Replay account isolation + price seeding, market-type eligibility, starter-account alignment, browser tests (6 trading scenarios), screenshots, performance benchmark, both docs |
+| 5 | (master analysis) | Read-only merge analysis: `git merge-tree --write-tree feature/paper-trading master` reports conflicts only in `src/App.svelte` and `src/lib/storage.ts` |
 
 Baseline at step 1 was **0 type errors, 182 unit tests passing, clean build**; the
-final state is **0 type errors, 50+ test files passing, clean production build**.
+final state is **0 type errors, 405 unit tests passing, 8/8 browser tests passing,
+clean production build**.
 
 ---
 
