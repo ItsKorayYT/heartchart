@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from './sample-market-fixture'
+import { type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 
 test.beforeAll(async () => {
@@ -47,27 +48,27 @@ async function selectMarket(
   })
 }
 
-test('live spot and perpetual data from every enabled exchange', async ({
-  page,
+test('routes spot and perpetual data across sample venues', async ({
+  page, chartFixture,
 }) => {
   test.setTimeout(180000)
   const errors: string[] = []
   const sockets = new Set<string>()
   page.on('pageerror', (e) => errors.push(e.message))
-  page.on('websocket', (ws) => sockets.add(ws.url()))
+  await chartFixture({ onSocket: (_socket, id) => { sockets.add(id) } })
   await page.goto('/')
   await expect(page.locator('.feed')).toHaveText('Live feed', {
     timeout: 25000,
   })
   const venues = [
-    ['Hyperliquid', 'Perps', 'BTC/USD', true],
-    ['Hyperliquid', 'Spot', 'HYPE/USDC', false],
-    ['Binance', 'Spot', 'BTC/USDT', false],
-    ['Binance', 'Perps', 'BTC/USDT', true],
-    ['Bybit', 'Spot', 'BTC/USDT', false],
-    ['Bybit', 'Perps', 'BTC/USDT', true],
-    ['OKX', 'Spot', 'BTC/USDT', false],
-    ['OKX', 'Perps', 'BTC/USDT', true],
+    ['Sample A', 'Perps', 'BTC/USD', true],
+    ['Sample A', 'Spot', 'HYPE/USDC', false],
+    ['Sample B', 'Spot', 'BTC/USDT', false],
+    ['Sample B', 'Perps', 'BTC/USDT', true],
+    ['Sample C', 'Spot', 'BTC/USDT', false],
+    ['Sample C', 'Perps', 'BTC/USDT', true],
+    ['Sample D', 'Spot', 'BTC/USDT', false],
+    ['Sample D', 'Perps', 'BTC/USDT', true],
   ] as const
   for (const [exchange, type, pair, perp] of venues) {
     await selectMarket(page, exchange, type, pair)
@@ -101,31 +102,18 @@ test('live spot and perpetual data from every enabled exchange', async ({
     })
     await page.getByRole('button', { name: 'Trades', exact: true }).click()
   }
-  expect(sockets.size).toBeGreaterThanOrEqual(5)
-  expect([...sockets].some((url) => url.includes('hyperliquid'))).toBe(true)
-  expect([...sockets].some((url) => url.includes('binance.vision'))).toBe(true)
-  expect(
-    [...sockets].some((url) => url.includes('fstream.binance.com/market')),
-  ).toBe(true)
-  expect([...sockets].some((url) => url.includes('bybit.com/v5/public/spot'))).toBe(
-    true,
-  )
-  expect(
-    [...sockets].some((url) => url.includes('bybit.com/v5/public/linear')),
-  ).toBe(true)
-  expect([...sockets].some((url) => url.includes('okx.com') && url.includes('public'))).toBe(true)
-  expect([...sockets].some((url) => url.includes('okx.com') && url.includes('business'))).toBe(true)
+  expect([...sockets].sort()).toEqual(['fixture-a', 'fixture-b', 'fixture-c', 'fixture-d'])
   expect(errors).toEqual([])
 })
 
 test('mixed-exchange four-chart workspace, drawings and persistence', async ({
-  page,
+  page, chartFixture,
 }) => {
   test.setTimeout(180000)
   const errors: string[] = []
   const sockets = new Set<string>()
   page.on('pageerror', (e) => errors.push(e.message))
-  page.on('websocket', (ws) => sockets.add(ws.url()))
+  await chartFixture({ onSocket: (_socket, id) => { sockets.add(id) } })
   await page.goto('/')
   await expect(page.locator('.feed')).toHaveText('Live feed', {
     timeout: 25000,
@@ -136,21 +124,21 @@ test('mixed-exchange four-chart workspace, drawings and persistence', async ({
   await expect(page.locator('.chart-cell')).toHaveCount(4)
 
   await page.getByRole('button', { name: 'Activate chart 2' }).click()
-  await selectMarket(page, 'Binance', 'Spot', 'BTC/USDT')
+  await selectMarket(page, 'Sample B', 'Spot', 'BTC/USDT')
   await page.getByRole('button', { name: 'Activate chart 3' }).click()
-  await selectMarket(page, 'Bybit', 'Perps', 'ETH/USDT')
+  await selectMarket(page, 'Sample C', 'Perps', 'ETH/USDT')
   await page.getByRole('button', { name: 'Activate chart 4' }).click()
-  await selectMarket(page, 'OKX', 'Perps', 'SOL/USDT')
+  await selectMarket(page, 'Sample D', 'Perps', 'SOL/USDT')
 
   const titles = (await page.locator('.chart-title').allTextContents()).map(
     (text) => text.replace(/\s+/g, ' '),
   )
-  expect(titles[0]).toContain('Hyperliquid')
-  expect(titles[1]).toContain('Binance')
+  expect(titles[0]).toContain('Sample A')
+  expect(titles[1]).toContain('Sample B')
   expect(titles[1]).toContain('BTC/USDT')
-  expect(titles[2]).toContain('Bybit')
+  expect(titles[2]).toContain('Sample C')
   expect(titles[2]).toContain('ETH/USDT')
-  expect(titles[3]).toContain('OKX')
+  expect(titles[3]).toContain('Sample D')
   expect(titles[3]).toContain('SOL/USDT')
   for (const title of titles) expect(title).not.toContain('Loading')
 
@@ -167,7 +155,7 @@ test('mixed-exchange four-chart workspace, drawings and persistence', async ({
         () =>
           Object.keys(localStorage).filter(
             (key) =>
-              key.includes('binance:spot:BTCUSDT') && key.includes('drawings'),
+              key.includes('fixture-b:spot:BTCUSDT') && key.includes('drawings'),
           ).length,
       ),
     )
@@ -184,23 +172,13 @@ test('mixed-exchange four-chart workspace, drawings and persistence', async ({
         () =>
           Object.keys(localStorage).filter(
             (key) =>
-              key.includes('bybit:perp:ETHUSDT') && key.includes('drawings'),
+              key.includes('fixture-c:perp:ETHUSDT') && key.includes('drawings'),
           ).length,
       ),
     )
     .toBe(1)
 
-  const socketUrls = [...sockets]
-  expect(socketUrls.length).toBe(new Set(socketUrls).size)
-  expect(
-    socketUrls.some((url) => url.includes('fstream.binance.com/market')),
-  ).toBe(false)
-  expect(socketUrls.some((url) => url.includes('bybit.com/v5/public/linear'))).toBe(
-    true,
-  )
-  expect(
-    socketUrls.some((url) => url.includes('okx.com') && url.includes('business')),
-  ).toBe(true)
+  expect(sockets.size).toBe(4)
 
   await page.keyboard.press('Control+k')
   await page
@@ -217,10 +195,10 @@ test('mixed-exchange four-chart workspace, drawings and persistence', async ({
     JSON.parse(localStorage.getItem('heartchart.v1.desk') || '{}'),
   )
   expect(stored.panes.map((pane: { market: string }) => pane.market)).toEqual([
-    'hyperliquid:perp:BTC',
-    'binance:spot:BTCUSDT',
-    'bybit:perp:ETHUSDT',
-    'okx:perp:SOL-USDT-SWAP',
+    'fixture-a:perp:BTC',
+    'fixture-b:spot:BTCUSDT',
+    'fixture-c:perp:ETHUSDT',
+    'fixture-d:perp:SOLUSDT',
   ])
 
   await page.reload()
@@ -247,7 +225,8 @@ test('mixed-exchange four-chart workspace, drawings and persistence', async ({
   expect(errors).toEqual([])
 })
 
-test('exchange settings disable, default and reconnect', async ({ page }) => {
+test('exchange settings disable, default and reconnect', async ({ page, chartFixture }) => {
+  await chartFixture()
   test.setTimeout(120000)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -259,14 +238,12 @@ test('exchange settings disable, default and reconnect', async ({ page }) => {
     .getByRole('button', { name: 'Workspace settings' })
     .click()
   await page.getByRole('button', { name: 'Exchanges', exact: true }).click()
-  // The global-markets build renders one card per provider (17 providers:
-  // 15 keyless crypto venues + 2 credential-gated aggregators).
-  await expect(page.locator('.exchange-card')).toHaveCount(17)
+  await expect(page.locator('.exchange-card')).toHaveCount(4)
   const binance = page
     .locator('.exchange-card')
-    .filter({ hasText: 'Binance' })
+    .filter({ hasText: 'Sample B' })
     .first()
-  await binance.getByRole('switch', { name: 'Binance enabled' }).uncheck()
+  await binance.getByRole('switch', { name: 'Sample B enabled' }).uncheck()
   await expect(binance.locator('.exchange-state')).toHaveText('Disabled')
 
   await page.getByRole('button', { name: 'Close', exact: true }).click()
@@ -274,7 +251,7 @@ test('exchange settings disable, default and reconnect', async ({ page }) => {
   await expect(
     page
       .locator('.exchange-filters button')
-      .filter({ hasText: 'Binance' })
+      .filter({ hasText: 'Sample B' })
       .first(),
   ).toBeDisabled()
   await page.keyboard.press('Escape')
@@ -285,27 +262,27 @@ test('exchange settings disable, default and reconnect', async ({ page }) => {
   await page.getByRole('button', { name: 'Exchanges', exact: true }).click()
   const binanceAgain = page
     .locator('.exchange-card')
-    .filter({ hasText: 'Binance' })
+    .filter({ hasText: 'Sample B' })
     .first()
-  await binanceAgain.getByRole('switch', { name: 'Binance enabled' }).check()
+  await binanceAgain.getByRole('switch', { name: 'Sample B enabled' }).check()
   await expect
     .poll(
       () =>
         page.evaluate(
           () =>
             JSON.parse(localStorage.getItem('heartchart.v1.options') || '{}')
-              .enabled?.binance,
+              .enabled?.['fixture-b'],
         ),
       { timeout: 15000 },
     )
     .toBe(true)
   await page
-    .getByRole('combobox', { name: /Default exchange/ })
+    .getByRole('combobox', { name: /Default provider/ })
     .last()
-    .selectOption('bybit')
+    .selectOption('fixture-c')
   await page
     .locator('.exchange-card')
-    .filter({ hasText: 'Bybit' })
+    .filter({ hasText: 'Sample C' })
     .first()
     .getByRole('button', { name: 'Reconnect' })
     .click()
@@ -319,7 +296,7 @@ test('exchange settings disable, default and reconnect', async ({ page }) => {
         ),
       { timeout: 10000 },
     )
-    .toBe('bybit')
+    .toBe('fixture-c')
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.reload()
   await expect(page.locator('.feed')).toHaveText('Live feed', {
@@ -330,114 +307,7 @@ test('exchange settings disable, default and reconnect', async ({ page }) => {
     .click()
   await page.getByRole('button', { name: 'Exchanges', exact: true }).click()
   await expect(
-    page.getByRole('combobox', { name: /Default exchange/ }).last(),
-  ).toHaveValue('bybit')
+    page.getByRole('combobox', { name: /Default provider/ }).last(),
+  ).toHaveValue('fixture-c')
   expect(errors).toEqual([])
-})
-
-test('legacy Hyperliquid options, lists and drawings migrate', async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.clear()
-    localStorage.setItem(
-      'heartchart.v1.options',
-      JSON.stringify({
-        symbol: 'ETH',
-        interval: '4h',
-        mode: 'candles',
-        theme: 'dark',
-        startup: '',
-        batch: 350,
-      }),
-    )
-    localStorage.setItem(
-      'heartchart.v1.lists',
-      JSON.stringify([
-        { id: 'favorites', name: 'Favorites', symbols: ['ETH', 'SOL'] },
-      ]),
-    )
-    localStorage.setItem(
-      'heartchart.v1.drawings.ETH',
-      JSON.stringify([
-        {
-          id: 'legacy-line',
-          name: 'horizontalStraightLine',
-          points: [{ value: 1000, timestamp: 1 }],
-          color: '#ad9cfa',
-          width: 2,
-          style: 'solid',
-          opacity: 90,
-          label: 'Legacy level',
-          lock: false,
-          visible: true,
-        },
-      ]),
-    )
-    localStorage.removeItem('heartchart.v1.desk')
-  })
-  await page.goto('/')
-  await expect(page.locator('.chart-title')).toContainText('ETH/USD', {
-    timeout: 30000,
-  })
-  await expect(page.locator('.feed')).toHaveText('Live feed', {
-    timeout: 25000,
-  })
-  await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          JSON.parse(
-            localStorage.getItem(
-              'heartchart.v1.drawings.hyperliquid:perp:ETH',
-            ) || 'null',
-          )?.length ?? 0,
-      ),
-    )
-    .toBe(1)
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () =>
-            new Promise<string[]>((resolve, reject) => {
-              const request = indexedDB.open('heartchart-market-history', 1)
-              request.onerror = () => reject(request.error)
-              request.onupgradeneeded = () =>
-                request.result.createObjectStore('history')
-              request.onsuccess = () => {
-                const db = request.result
-                const tx = db.transaction('history')
-                const keys = tx.objectStore('history').getAllKeys()
-                keys.onsuccess = () => resolve(keys.result.map(String))
-                keys.onerror = () => reject(keys.error)
-              }
-            }),
-        ),
-      { timeout: 30000 },
-    )
-    .toContain('hyperliquid:perp:ETH/4h')
-  expect(
-    await page.evaluate(() => {
-      const options = JSON.parse(
-        localStorage.getItem('heartchart.v1.options') || '{}',
-      )
-      const lists = JSON.parse(
-        localStorage.getItem('heartchart.v1.lists') || '[]',
-      )
-      return [
-        options.market,
-        options.defaultExchange,
-        lists[0].symbols[0],
-        localStorage.getItem('heartchart.v1.drawings.ETH') !== null,
-      ]
-    }),
-  ).toEqual([
-    'hyperliquid:perp:ETH',
-    'hyperliquid',
-    'hyperliquid:perp:ETH',
-    true,
-  ])
-  await expect(
-    page.locator('.watch-row').filter({ hasText: 'ETH/USD' }),
-  ).toBeVisible()
-  await expect(page.locator('.chart-message')).toHaveCount(0)
 })

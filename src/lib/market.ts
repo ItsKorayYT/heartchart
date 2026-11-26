@@ -57,6 +57,13 @@ export function validCandle(bar: Candle): Candle | null {
     : null
 }
 
+export function reportedBuyVolume({ buyVolume, volume }: { buyVolume?: number; volume?: number }) {
+  return volume !== undefined && Number.isFinite(volume) &&
+    buyVolume !== undefined && Number.isFinite(buyVolume) && buyVolume >= 0 && buyVolume <= volume
+    ? buyVolume
+    : undefined
+}
+
 /** Deduplicates by timestamp, preferring the update with more trades. */
 export function mergeCandles(...groups: Candle[][]) {
   const unique = new Map<number, Candle>()

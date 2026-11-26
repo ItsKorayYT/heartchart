@@ -150,7 +150,7 @@ export function parseOptions(value: unknown): GlobalOptions {
     batch: [150, 350, 1000].includes(Number(input.batch))
       ? Number(input.batch)
       : globalDefaults.batch,
-    defaultExchange,
+    defaultExchange: selectedProvider,
     enabled,
   }
 }

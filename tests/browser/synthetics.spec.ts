@@ -1,5 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { test, expect } from './sample-market-fixture'
 import { readFile } from 'node:fs/promises'
+
+test.beforeEach(async ({ chartFixture }) => chartFixture())
 
 test('charts and persists a cross-exchange synthetic with a close-only export', async ({ page }) => {
   await page.goto('/')
@@ -7,7 +9,7 @@ test('charts and persists a cross-exchange synthetic with a close-only export', 
   await page.getByRole('button', { name: 'Synthetic instruments', exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'synthetics' })
   await editor.getByLabel('Search market b').fill('ETHUSDT')
-  await editor.getByRole('combobox', { name: 'Market B', exact: true }).selectOption('bybit:perp:ETHUSDT', { timeout: 22000 })
+  await editor.getByRole('combobox', { name: 'Market B', exact: true }).selectOption('fixture-c:perp:ETHUSDT', { timeout: 22000 })
   await editor.getByLabel('Instrument name').fill('Cross-venue BTC / ETH')
   await editor.getByRole('button', { name: 'Save and open chart' }).click()
   await expect(page.locator('.chart-title')).toContainText('Cross-venue BTC / ETH')

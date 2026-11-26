@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { test, expect } from './sample-market-fixture'
+
+test.beforeEach(async ({ chartFixture }) => chartFixture())
 
 test('shows live perpetual metrics, settled funding history and a chart pane', async ({ page }) => {
   await page.goto('/')
@@ -20,8 +22,8 @@ test('shows live perpetual metrics, settled funding history and a chart pane', a
 })
 
 for (const [venue, market] of [
-  ['Binance', 'binance:perp:BTCUSDT'],
-  ['OKX', 'okx:perp:BTC-USDT-SWAP'],
+  ['Sample B', 'fixture-b:perp:BTCUSDT'],
+  ['Sample D', 'fixture-d:perp:BTCUSDT'],
 ] as const) {
   test('loads settled funding and open interest from ' + venue, async ({ page }) => {
     await page.addInitScript((key) => {
@@ -33,20 +35,17 @@ for (const [venue, market] of [
     const view = page.getByRole('dialog', { name: 'analytics' })
     await expect(view.getByText('Settled rates (%)', { exact: true })).toBeVisible({ timeout: 22000 })
     const interest = view.getByText('Open interest (BTC)', { exact: true })
-    const browserRestriction = view.getByText('OKX open interest history could not be read from this browser.', { exact: false })
-    await expect(venue === 'OKX' ? interest.or(browserRestriction) : interest).toBeVisible({ timeout: 22000 })
-    if (venue === 'OKX' && await browserRestriction.isVisible())
-      await expect(view.getByRole('region', { name: 'Historical open interest' }).getByRole('button', { name: 'Retry' })).toBeVisible()
+    await expect(interest).toBeVisible({ timeout: 22000 })
   })
 }
 
-test('shows a separately normalized Bybit open interest history on a phone', async ({ page }) => {
+test('shows a separately normalized open interest history on a phone', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('heartchart.v1.options', JSON.stringify({ market: 'bybit:perp:BTCUSDT', interval: '1h' }))
+    localStorage.setItem('heartchart.v1.options', JSON.stringify({ market: 'fixture-c:perp:BTCUSDT', interval: '1h' }))
   })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
-  await expect(page.locator('.chart-title')).toContainText('Bybit')
+  await expect(page.locator('.chart-title')).toContainText('Sample C')
   await page.getByRole('button', { name: 'More chart actions' }).click()
   await page.getByRole('button', { name: 'Market analytics', exact: true }).click()
   const view = page.getByRole('dialog', { name: 'analytics' })

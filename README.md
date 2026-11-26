@@ -56,7 +56,7 @@ Heartchart keeps the candle chart engine, all 62 indicators, drawings, replay, c
 
 ## Browser checks
 
-Run `npm run test:browser` after the production build with Chrome installed. Playwright tests the production preview on port 4173 and an isolated chart fixture build on port 4175. The fixture project exercises charting features with deterministic local candle, trade and book messages. It uses no retired exchange endpoints. Playwright records screenshots and frame timing samples under `.qa/`.
+Run `npm run test:browser` after the production build with Chrome installed. Playwright tests the production preview on port 4173 and an isolated chart fixture build on port 45173. Set `PW_FIXTURE_PORT` if the fixture port is busy. The fixture project exercises charting features with deterministic local candle, trade and book messages. It uses no retired exchange endpoints. Playwright records screenshots and frame timing samples under `.qa/`.
 
 Use `node scripts/verify-providers.mjs` with the production preview running to check the ECB catalog and history using real Chrome requests.
 

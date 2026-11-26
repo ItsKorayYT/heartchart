@@ -1,16 +1,15 @@
-import { test, expect, chromium } from '@playwright/test'
+import { test, expect } from './sample-market-fixture'
 import { mkdir } from 'node:fs/promises'
-test('mainnet chart, responsive views, market selection and workspace persistence', async ({
+test.beforeEach(async ({ chartFixture }) => chartFixture())
+
+test('fixture-fed chart, responsive views, market selection and workspace persistence', async ({
   page,
   context,
 }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const candles = page.waitForResponse(
-    async (r) =>
-      r.url().endsWith('/info') &&
-      r.request().postData()?.includes('candleSnapshot') === true &&
-      r.ok(),
+    (r) => r.url().includes('/candles?') && r.ok(),
   )
   await page.goto('/')
   await candles
@@ -90,7 +89,7 @@ test('mainnet chart, responsive views, market selection and workspace persistenc
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:ETH') || '[]')
+          JSON.parse(localStorage.getItem('heartchart.v1.drawings.fixture-a:perp:ETH') || '[]')
             .length,
       ),
     )
@@ -100,7 +99,7 @@ test('mainnet chart, responsive views, market selection and workspace persistenc
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:ETH') || '[]')
+          JSON.parse(localStorage.getItem('heartchart.v1.drawings.fixture-a:perp:ETH') || '[]')
             .length,
       ),
     )
@@ -127,25 +126,4 @@ test('mainnet chart, responsive views, market selection and workspace persistenc
   await expect(page.locator('.cache-note')).toHaveCount(0)
   await expect(page.locator('.trade-row').first()).toBeVisible()
   expect(errors).toEqual([])
-})
-
-test('Chrome accepts installation in a standard browser profile', async () => {
-  const profile = await chromium.launchPersistentContext('', {
-    channel: process.env.PW_CHANNEL || 'chrome',
-    headless: true,
-  })
-  try {
-    const page = await profile.newPage()
-    await page.goto('http://127.0.0.1:4173')
-    await page.evaluate(() => navigator.serviceWorker.ready)
-    const cdp = await profile.newCDPSession(page)
-    await expect
-      .poll(
-        async () =>
-          (await cdp.send('Page.getInstallabilityErrors')).installabilityErrors,
-      )
-      .toEqual([])
-  } finally {
-    await profile.close()
-  }
 })

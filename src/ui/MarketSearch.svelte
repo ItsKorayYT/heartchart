@@ -332,6 +332,7 @@
     <div
       id={'market-result-' + index}
       class:cursor-result={index === cursor}
+      class:reference-result={instrument.reference}
       class="result"
       class:current={instrument.key === current}
     >
@@ -417,6 +418,28 @@
     gap: 4px;
     align-items: center;
     justify-content: flex-end;
+  }
+  @media (max-width: 700px) {
+    .reference-result .result-asset {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 4px 8px;
+    }
+    .reference-result .result-asset > :global(.coin) { grid-row: 1 / 3; }
+    .reference-result .result-lines { grid-column: 2; grid-row: 1; }
+    .reference-result .result-lines small {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .reference-result .result-price { grid-column: 3; grid-row: 1; }
+    .reference-result .result-price small { display: none; }
+    .reference-result .result-venue {
+      grid-column: 2 / 4;
+      grid-row: 2;
+      justify-content: flex-start;
+      margin-left: 0;
+    }
   }
   .asset-tabs {
     display: flex;

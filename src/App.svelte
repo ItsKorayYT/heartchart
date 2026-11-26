@@ -1785,7 +1785,7 @@
         ? 'Synthetic · close-based comparison'
         : exchangeLabel(exchange) +
           ' ' +
-          marketTypeLabel(instrument?.type) +
+          (instrument?.reference ? 'reference rate' : marketTypeLabel(instrument?.type)) +
           (instrument?.listingExchange &&
           instrument.listingExchange !== exchangeLabel(exchange)
             ? ' · ' + instrument.listingExchange

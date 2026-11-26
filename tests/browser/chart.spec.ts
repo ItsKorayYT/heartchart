@@ -1,21 +1,16 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, installChartFixture } from './sample-market-fixture'
 import { writeFile, mkdir } from 'node:fs/promises'
 test('drawing overlays, backfill, crosshair and chart interaction profile', async ({
-  page,
+  page, chartFixture,
 }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   let snapshots = 0,
     frames = 0
   page.on('request', (r) => {
-    if (r.postData()?.includes('candleSnapshot')) snapshots++
+    if (r.url().includes('/candles?')) snapshots++
   })
-  page.on('websocket', (ws) =>
-    ws.on('framereceived', ({ payload }) => {
-      if (typeof payload === 'string' && payload.includes('"channel":"candle"'))
-        frames++
-    }),
-  )
+  await chartFixture({ onSubscription: (key) => { if (key.startsWith('candle|')) frames++ } })
   await page.goto('/')
   await expect(page.locator('.feed')).toHaveText('Live feed')
   await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
@@ -46,7 +41,7 @@ test('drawing overlays, backfill, crosshair and chart interaction profile', asyn
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]')
+          JSON.parse(localStorage.getItem('heartchart.v1.drawings.fixture-a:perp:BTC') || '[]')
             .length,
       ),
     )
@@ -62,15 +57,15 @@ test('drawing overlays, backfill, crosshair and chart interaction profile', asyn
     .poll(() =>
       page.evaluate(
         () =>
-          JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]')
+          JSON.parse(localStorage.getItem('heartchart.v1.drawings.fixture-a:perp:BTC') || '[]')
             .length,
       ),
     )
     .toBe(0)
   const earlier = page.waitForRequest(
     (r) => {
-      if (!r.postData()?.includes('candleSnapshot')) return false
-      return r.postDataJSON().req.endTime < Date.now() - 300 * 3600000
+      if (!r.url().includes('/candles?')) return false
+      return Number(new URL(r.url()).searchParams.get('end')) < Date.now() - 300 * 3600000
     },
     { timeout: 20000 },
   )
@@ -133,6 +128,7 @@ test('touch drawing, sheets, and rapid selection on a phone', async ({
   })
   try {
     const page = await context.newPage()
+    await installChartFixture(page)
     await page.goto('/')
     await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
     await page
@@ -150,7 +146,7 @@ test('touch drawing, sheets, and rapid selection on a phone', async ({
         page.evaluate(
           () =>
             JSON.parse(
-              localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]',
+              localStorage.getItem('heartchart.v1.drawings.fixture-a:perp:BTC') || '[]',
             ).length,
         ),
       )
@@ -189,7 +185,7 @@ test('touch drawing, sheets, and rapid selection on a phone', async ({
       .poll(() =>
         page.evaluate(() =>
           JSON.parse(
-            localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]',
+            localStorage.getItem('heartchart.v1.drawings.fixture-a:perp:BTC') || '[]',
           ).map((d: { name: string }) => d.name),
         ),
       )

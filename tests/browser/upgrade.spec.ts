@@ -1,4 +1,5 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect } from './sample-market-fixture'
+import { type Page } from '@playwright/test'
 import { mkdir, readFile } from 'node:fs/promises'
 test.beforeAll(async () => {
   await mkdir('.qa', { recursive: true })
@@ -9,8 +10,9 @@ async function command(p: Page, text: string) {
   await p.getByRole('textbox', { name: 'Search commands' }).press('Enter')
 }
 test('categorized settings, drawing properties and exports', async ({
-  page,
+  page, chartFixture,
 }) => {
+  await chartFixture()
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/')
@@ -68,8 +70,9 @@ test('categorized settings, drawing properties and exports', async ({
   expect(errors).toEqual([])
 })
 test('named watchlists, shortcut reassignment and backup restore', async ({
-  page,
+  page, chartFixture,
 }) => {
+  await chartFixture()
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto('/')
@@ -82,7 +85,7 @@ test('named watchlists, shortcut reassignment and backup restore', async ({
     .click()
   await page
     .locator('.exchange-filters button')
-    .filter({ hasText: 'Hyperliquid' })
+    .filter({ hasText: 'Sample A' })
     .first()
     .click()
   for (const symbol of ['ETH', 'SOL']) {
@@ -177,35 +180,24 @@ test('named watchlists, shortcut reassignment and backup restore', async ({
   expect(errors).toEqual([])
 })
 test('independent panes, shared candle feed, linked timeframes and named workspaces', async ({
-  page,
+  page, chartFixture,
 }) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   let btcSubs = 0
-  page.on('websocket', (ws) =>
-    ws.on('framesent', ({ payload }) => {
-      if (typeof payload === 'string') {
-        const m = JSON.parse(payload)
-        if (
-          m.method === 'subscribe' &&
-          m.subscription?.type === 'candle' &&
-          m.subscription.coin === 'BTC' &&
-          m.subscription.interval === '1h'
-        )
-          btcSubs++
-      }
-    }),
-  )
+  await chartFixture({ onSubscription: (key) => {
+    if (key === 'candle|fixture-a:perp:BTC|1h') btcSubs++
+  } })
   await page.goto('/')
   await expect(page.locator('.feed')).toHaveText('Live feed')
   await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
-  const before = btcSubs
+  await expect.poll(() => btcSubs).toBe(1)
   await page.getByRole('button', { name: 'Chart layout', exact: true }).click()
   await page.getByRole('button', { name: 'Four-chart grid' }).click()
   await page.keyboard.press('Escape')
   await expect(page.locator('.chart-cell')).toHaveCount(4)
   await expect(page.locator('.chart-message')).toHaveCount(0)
-  expect(btcSubs).toBe(before)
+  expect(btcSubs).toBe(1)
   await page.getByRole('button', { name: 'Activate chart 2' }).click()
   await page.locator('.watch-row').filter({ hasText: 'Ethereum' }).click()
   await expect(page.locator('.chart-title').nth(1)).toContainText('ETH/USD')
@@ -213,7 +205,7 @@ test('independent panes, shared candle feed, linked timeframes and named workspa
   await page.getByRole('button', { name: 'Activate chart 3' }).click()
   await page.locator('.watch-row').filter({ hasText: 'Solana' }).click()
   await page.getByRole('button', { name: 'Activate chart 4' }).click()
-  await page.locator('.watch-row').filter({ hasText: 'Hyperliquid' }).click()
+  await page.locator('.watch-row').filter({ hasText: 'HYPE' }).click()
   await page.getByRole('button', { name: 'Chart layout', exact: true }).click()
   await page.getByRole('switch', { name: 'Timeframe', exact: true }).check()
   await page.keyboard.press('Escape')

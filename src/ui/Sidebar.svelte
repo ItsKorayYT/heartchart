@@ -222,9 +222,9 @@
     setList(id)
     name = ''
   }
-  const details = $derived(tab === 'details' || !!chosen?.reference)
   const lookup = $derived(new Map(markets.map((m) => [m.key, m])))
   const chosen = $derived(lookup.get(market))
+  const details = $derived(tab === 'details' || !!chosen?.reference)
   const tick = $derived(
     chosen?.tickSize || 10 ** -priceDecimals(chosen, book?.asks[0]?.price),
   )
@@ -699,13 +699,13 @@
               </div>{/each}{/each}
         </div>{:else}<p class="empty-text">Waiting for order book…</p>{/if}
     {:else if details}
-      <button type="button" class="analytics-action" onclick={openAnalytics}><Activity size={14} /> Market analytics</button>
+      {#if !chosen?.reference}<button type="button" class="analytics-action" onclick={openAnalytics}><Activity size={14} /> Market analytics</button>{/if}
       <div class="detail-title">
         <Coin symbol={base} size={29} /><span
           >{chosen?.display ?? base}
           <small
             >{exchangeLabel(chosen?.exchange)} ·
-            {chosen?.type === 'perp' ? 'Perpetual' : 'Spot'}</small
+            {chosen?.instrumentType ?? marketTypeLabel(chosen?.type)}</small
           ></span
         >
       </div>

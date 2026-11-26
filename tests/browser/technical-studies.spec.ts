@@ -1,4 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { test, expect } from './sample-market-fixture'
+
+test.beforeEach(async ({ chartFixture }) => chartFixture())
 
 test('adds multiple instances, changes parameters and saves technical study templates', async ({ page }) => {
   await page.goto('/')

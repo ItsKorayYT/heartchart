@@ -1,5 +1,7 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './sample-market-fixture'
 import { mkdir, writeFile } from 'node:fs/promises'
+test.beforeEach(async ({ chartFixture }) => chartFixture())
+
 test('chart focus, study visibility, spacing, toolbar preferences and ultrawide profile', async ({
   page,
 }) => {

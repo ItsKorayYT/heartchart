@@ -1,5 +1,7 @@
-import { expect, test } from '@playwright/test'
+import { test, expect } from './sample-market-fixture'
 import { readFile } from 'node:fs/promises'
+
+test.beforeEach(async ({ chartFixture }) => chartFixture())
 
 test('picks candles, constrains chart exports and advances the synchronized replay cursor', async ({ page }) => {
   await page.goto('/')

@@ -1,6 +1,7 @@
 import { readdir, readFile, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+const output = process.argv[2] ?? 'dist'
 const notices = []
 for (const pkg of [
   'svelte',
@@ -18,17 +19,17 @@ for (const pkg of [
     /^(license|licence|notice|ofl)(\.|$)/i.test(f),
   )) {
     const dest = pkg.replaceAll('/', '-') + '-' + file + '.txt'
-    await mkdir('dist/licenses', { recursive: true })
-    await copyFile(join(dir, file), join('dist/licenses', dest))
+    await mkdir(join(output, 'licenses'), { recursive: true })
+    await copyFile(join(dir, file), join(output, 'licenses', dest))
     notices.push(pkg + ' — ' + dest)
   }
 }
-await writeFile('dist/licenses/index.txt', notices.join('\n'))
+await writeFile(join(output, 'licenses/index.txt'), notices.join('\n'))
 await copyFile(
   'node_modules/klinecharts/licenses/LICENSE-lightweight-charts',
-  'dist/licenses/LICENSE-lightweight-charts.txt',
+  join(output, 'licenses/LICENSE-lightweight-charts.txt'),
 )
-const files = (await readdir('dist/assets')).map((f) => '/assets/' + f)
+const files = (await readdir(join(output, 'assets'))).map((f) => '/assets/' + f)
 const shell = [
   '/',
   '/index.html',
@@ -40,12 +41,12 @@ const shell = [
   ...files,
 ]
 const hash = createHash('sha256')
-  .update(await readFile('dist/index.html'))
+  .update(await readFile(join(output, 'index.html')))
   .update(JSON.stringify(files))
   .digest('hex')
   .slice(0, 16)
 await writeFile(
-  'dist/sw.js',
+  join(output, 'sw.js'),
   `const PREFIX='heartchart-shell-', POLICY=PREFIX+'policy-1-', CACHE=POLICY+'${hash}', SHELL=${JSON.stringify(shell)};
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
