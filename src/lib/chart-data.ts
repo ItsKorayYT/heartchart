@@ -12,6 +12,7 @@ import type { MarketKey } from './exchanges/types'
 import { candleEnd, replayCandles, type ReplayCursor } from './replay'
 import { isSyntheticKey } from './exchanges/identity'
 import { chartingKey, transformCandles } from './charting/transforms'
+import { transformInWorker } from './charting/transform-async'
 import {
   defaultCharting,
   transformedChartTypes,
@@ -106,7 +107,7 @@ export class ChartFeed {
             this.status({ kind: rows.length ? 'ready' : 'empty' })
             this.replayThrough = replay?.through
           }
-          const display = this.displayRows(rows, type)
+          const display = await this.displayRows(rows, type, signal)
           callback(display.bars, {
             forward: display.forward && page.hasMore && rows.length > 0,
           })
@@ -134,7 +135,7 @@ export class ChartFeed {
                   },
             )
           }
-          const display = this.displayRows(rows, type)
+          const display = await this.displayRows(rows, type, signal)
           callback(display.bars, {
             forward:
               display.forward &&
@@ -170,12 +171,22 @@ export class ChartFeed {
     return this.market + '/' + this.interval
   }
   /** Applies the active representation to a loader page. */
-  private displayRows(rows: Candle[], type: string) {
+  private async displayRows(rows: Candle[], type: string, signal?: AbortSignal) {
     if (!this.transformedMode)
       return { bars: rows.map((b) => ({ ...b })), forward: true }
     if (type !== 'init') return { bars: [], forward: false }
     this.raw = mergeCandles(rows).slice(-MAX_TRANSFORM_SOURCE)
-    const result = transformCandles(this.raw, this.charting)
+    let result: TransformResult
+    try {
+      result =
+        this.raw.length >= 500
+          ? await transformInWorker(this.raw, this.charting, signal)
+          : transformCandles(this.raw, this.charting)
+    } catch {
+      if (signal?.aborted) return { bars: [], forward: false }
+      result = transformCandles(this.raw, this.charting)
+    }
+    if (signal?.aborted) return { bars: [], forward: false }
     this.result = result
     this.seriesListener?.(result)
     return { bars: result.bars.map((b) => ({ ...b })), forward: false }
