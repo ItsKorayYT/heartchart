@@ -627,6 +627,7 @@
 <style>
   .research {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 12px;
     max-height: 73dvh;

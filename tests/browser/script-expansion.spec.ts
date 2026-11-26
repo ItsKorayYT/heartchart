@@ -106,6 +106,7 @@ test('optimizes script inputs, renders a heatmap and saves an unseen walk-forwar
       ),
     )
     .toBe(64)
+  expect(await research.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true)
   await research.getByRole('heading', { name: 'Out-of-sample results' }).scrollIntoViewIfNeeded()
   await page.screenshot({ path: '.qa/heartchart-expansion-mobile.png' })
 })
