@@ -612,7 +612,7 @@ with a documented main-thread fallback for environments without workers.
 
 ## 15. Verification
 
-Automated coverage (`tests/unit/`, 33 files / 474 tests at the time of writing):
+Automated coverage (`tests/unit/`, 33 files / 475 tests at the time of writing):
 
 - `trading-correctness.test.ts` — the correction suite. Independent expected
   numbers and invariants for: take-profit triggers (never reached, exactly

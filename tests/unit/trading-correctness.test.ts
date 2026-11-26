@@ -763,6 +763,26 @@ describe('backtester refuses what it cannot simulate', () => {
     expect(a.trades).toEqual(b.trades)
     expect(a.equity).toEqual(b.equity)
   })
+
+  it('shares the corrected take-profit rule with the backtester', () => {
+    // Entry fills at the bar-1 open (100) with a 5% target at 105.
+    const notReached = runBacktest(
+      btOptions({
+        config: strategy({ takeProfitPct: 5 }),
+        bars: [btBar(0, 100), btBar(1, 100), btBar(2, 101), btBar(3, 102)],
+      }),
+    )
+    expect(notReached.trades.length).toBeGreaterThan(0)
+    expect(notReached.trades.some((trade) => trade.exitReason === 'take-profit')).toBe(false)
+
+    const reached = runBacktest(
+      btOptions({
+        config: strategy({ takeProfitPct: 5 }),
+        bars: [btBar(0, 100), btBar(1, 100), btBar(2, 110), btBar(3, 110)],
+      }),
+    )
+    expect(reached.trades.some((trade) => trade.exitReason === 'take-profit')).toBe(true)
+  })
 })
 
 describe('backtest metrics reconcile with the ledger', () => {
