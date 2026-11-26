@@ -35,6 +35,14 @@
   } from '../lib/drawings'
   import { drawingPrefix } from '../lib/desk'
   import { candleEnd, type ReplayCursor } from '../lib/replay'
+  import {
+    clampLevelY,
+    levelColors,
+    type ProjectedLevel,
+    type ProjectedMarker,
+    type TradeLevel,
+    type TradeMarker,
+  } from '../lib/trading/chart-overlay'
   import { timeframeSource } from '../lib/timeframes'
   import type { PriceAlert } from '../lib/alerts'
   import VolumeProfile from './VolumeProfile.svelte'
@@ -86,6 +94,11 @@
     onprofile,
     onvwapanchor,
     analytics,
+    tradeLevels = [],
+    tradeMarkers = [],
+    onTradeLevelDrag,
+    onTradeLevelSelect,
+    onTradeMarkerSelect,
   }: {
     paneId?: string
     previousClose?: number
@@ -105,6 +118,14 @@
     onprofile?: (settings: ProfileSettings) => void
     onvwapanchor?: (time: number) => void
     analytics?: WorkspaceAnalytics
+    /** Simulated trade levels projected onto the price pane. */
+    tradeLevels?: TradeLevel[]
+    /** Simulated fills projected as markers. */
+    tradeMarkers?: TradeMarker[]
+    /** Fired continuously while an editable level is dragged. */
+    onTradeLevelDrag?: (id: string, price: number) => void
+    onTradeLevelSelect?: (id: string) => void
+    onTradeMarkerSelect?: (id: string) => void
     changeStudy: (id: string, action: 'visibility' | 'remove') => void
     onstudy?: (id: string) => void
     market: MarketKey
@@ -189,6 +210,120 @@
   }
   let priorRefresh = -1,
     rangeSeq = -1
+
+  // ---- Simulated trading overlay ------------------------------------------
+  // Levels and markers are plain records projected to pixels here. The overlay
+  // never changes simulation state on its own: drags are reported upwards.
+  let overlayLevels = $state.raw<ProjectedLevel[]>([]),
+    overlayMarkers = $state.raw<ProjectedMarker[]>([]),
+    overlayFrame = 0,
+    draggingLevel = $state('')
+  let draggedPrice = 0
+
+  function projectTradeOverlay() {
+    const c = chart
+    if (!c || !host) {
+      overlayLevels = []
+      overlayMarkers = []
+      return
+    }
+    const height = host.clientHeight || 0,
+      width = host.clientWidth || 0
+    if (!height || !width) return
+    const levels: ProjectedLevel[] = []
+    for (const level of tradeLevels) {
+      if (!Number.isFinite(level.price) || level.price <= 0) continue
+      const point = c.convertToPixel({ value: level.price }, { paneId: 'candle_pane' })
+      const raw = (Array.isArray(point) ? point[0] : point)?.y
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) continue
+      if (raw < -height || raw > height * 2) continue
+      levels.push({
+        id: level.id,
+        y: clampLevelY(raw, height),
+        kind: level.kind,
+        label: level.label,
+        detail: level.detail,
+        side: level.side,
+        editable: level.editable === true,
+        dashed: level.dashed === true,
+      })
+    }
+    const markers: ProjectedMarker[] = []
+    for (const marker of tradeMarkers) {
+      if (!Number.isFinite(marker.time) || !Number.isFinite(marker.price)) continue
+      const point = c.convertToPixel(
+        { timestamp: marker.time, value: marker.price },
+        { paneId: 'candle_pane' },
+      )
+      const resolved = Array.isArray(point) ? point[0] : point
+      const x = resolved?.x,
+        y = resolved?.y
+      if (typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y))
+        continue
+      if (x < -20 || x > width + 20 || y < -10 || y > height + 10) continue
+      markers.push({ id: marker.id, x, y, label: marker.label, kind: marker.kind, side: marker.side })
+    }
+    overlayLevels = levels
+    overlayMarkers = markers
+  }
+
+  function scheduleTradeOverlay() {
+    if (overlayFrame) return
+    overlayFrame = requestAnimationFrame(() => {
+      overlayFrame = 0
+      projectTradeOverlay()
+    })
+  }
+
+  function levelPointerDown(event: PointerEvent, level: ProjectedLevel) {
+    if (!level.editable) return
+    event.preventDefault()
+    event.stopPropagation()
+    draggingLevel = level.id
+    draggedPrice = Number.NaN
+    try {
+      ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    } catch {
+      /* Pointer capture is best effort. */
+    }
+  }
+
+  function levelPointerMove(event: PointerEvent) {
+    if (!draggingLevel || !chart || !host) return
+    const box = host.getBoundingClientRect()
+    const converted = chart.convertFromPixel(
+      [{ x: box.width / 2, y: event.clientY - box.top }],
+      { paneId: 'candle_pane' },
+    )
+    const point = Array.isArray(converted) ? converted[0] : converted
+    const value = point?.value
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return
+    if (value === draggedPrice) return
+    draggedPrice = value
+    onTradeLevelDrag?.(draggingLevel, value)
+  }
+
+  function levelPointerUp(event: PointerEvent) {
+    const target = event.currentTarget as HTMLElement
+    try {
+      if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId)
+    } catch {
+      /* Ignore capture failures from synthetic events. */
+    }
+    draggingLevel = ''
+    scheduleTradeOverlay()
+  }
+
+  $effect(() => {
+    void chart
+    void tradeLevels
+    void tradeMarkers
+    void refresh
+    void clock
+    void status
+    untrack(scheduleTradeOverlay)
+  })
+
   onMount(() => {
     registerTools()
     const c = init(host, {
@@ -212,6 +347,7 @@
               .map((p) => [p.id, p.height]),
           ),
         )
+      scheduleTradeOverlay()
     })
 
     feed = new ChartFeed(
@@ -231,6 +367,7 @@
       onobjects?.(state)
     })
     c.subscribeAction('onVisibleRangeChange', () => {
+      scheduleTradeOverlay()
       if (syncing) return
       const range = c.getVisibleRange(),
         bars = c.getDataList(),
@@ -254,10 +391,13 @@
     })
     const resize = new ResizeObserver(() => {
       if (host.clientWidth && host.clientHeight) c.resize()
+      scheduleTradeOverlay()
     })
     resize.observe(host)
     chart = c
     return () => {
+      if (overlayFrame) cancelAnimationFrame(overlayFrame)
+      overlayFrame = 0
       resize.disconnect()
       feed?.stop()
       dispose(host)
@@ -772,6 +912,51 @@
     bind:this={host}
     style:visibility={status.kind === 'loading' ? 'hidden' : 'visible'}
   ></div>
+  {#if overlayLevels.length || overlayMarkers.length}
+    <div class="trade-layer" data-testid="chart-trade-overlay">
+      {#each overlayLevels as level (level.id)}
+        <div
+          class="trade-level"
+          class:dragging={draggingLevel === level.id}
+          style:top={level.y + 'px'}
+          style:--level-color={levelColors[level.kind]}
+          data-testid="chart-trade-level"
+        >
+          <span class="trade-line" class:dashed={level.dashed}></span>
+          <button
+            type="button"
+            class="trade-tag"
+            class:editable={level.editable}
+            title={level.editable
+              ? level.label + ' — drag to modify, click to select'
+              : level.label}
+            aria-label={'Simulated trading level: ' + level.label}
+            onclick={() => onTradeLevelSelect?.(level.id)}
+            onpointerdown={(event) => levelPointerDown(event, level)}
+            onpointermove={levelPointerMove}
+            onpointerup={levelPointerUp}
+            onpointercancel={levelPointerUp}>{level.label}{#if level.detail}<small
+                >{level.detail}</small
+              >{/if}{#if level.editable}<span class="grip" aria-hidden="true">↕</span
+              >{/if}</button
+          >
+        </div>
+      {/each}
+      {#each overlayMarkers as marker (marker.id)}
+        <button
+          type="button"
+          class="trade-marker"
+          class:buy={marker.side === 'buy'}
+          class:liquidation={marker.kind === 'liquidation'}
+          style:left={marker.x + 'px'}
+          style:top={marker.y + 'px'}
+          title={marker.label}
+          aria-label={'Simulated trade marker: ' + marker.label}
+          onclick={() => onTradeMarkerSelect?.(marker.id)}
+        ></button>
+      {/each}
+    </div>
+  {/if}
   {#if chart && profile && profile.mode !== 'off' && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
     <VolumeProfile {chart} {host} settings={profile} latest={last} {appearance} {places} />
   {/if}
@@ -890,6 +1075,20 @@
 </div>
 
 <style>
+  .plot { position: relative; }
+  .trade-layer { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
+  .trade-level { position: absolute; inset-inline: 0; height: 0; }
+  .trade-line { position: absolute; inset-inline: 0; top: 0; border-top: 1px solid var(--level-color); opacity: 0.7; }
+  .trade-line.dashed { border-top-style: dashed; }
+  .trade-tag { position: absolute; inset-inline-end: 4px; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border: 1px solid var(--level-color); border-radius: 3px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--level-color); font: 500 10px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: auto; }
+  .trade-tag.editable { cursor: ns-resize; }
+  .trade-tag small { color: var(--muted); font-weight: 400; }
+  .trade-tag .grip { font-size: 9px; opacity: 0.65; }
+  .trade-level.dragging .trade-tag { background: var(--level-color); color: #111115; }
+  .trade-marker { position: absolute; width: 8px; height: 8px; padding: 0; border: 1px solid #0d0d11; border-radius: 50%; background: var(--down); transform: translate(-50%, -50%); pointer-events: auto; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35); }
+  .trade-marker.buy { background: var(--up); }
+  .trade-marker.liquidation { background: #e7bf78; }
+  .trade-marker:hover { width: 11px; height: 11px; background-color: inherit; }
   .replay-picker { position: absolute; inset: 0; z-index: 5; cursor: crosshair; background: transparent; border: 0; border-radius: 0; }
   .replay-picker:hover { background: transparent; }
   .profile-pick-hint { position: absolute; top: 80px; left: 8px; z-index: 6; display: flex; align-items: center; gap: 6px; padding: 5px 7px; border: 1px solid var(--edge); border-radius: 4px; background: var(--panel); }

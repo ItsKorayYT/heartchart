@@ -4,6 +4,9 @@ import { catalogue, parseAppearance, toolNames } from './studies'
 import type { SavedBars } from './storage'
 import { isAlertEvent, isPriceAlert } from './alerts'
 import { isSyntheticDefinition } from './synthetics'
+import { parseAccount } from './trading/store'
+import { parseJournalTrade } from './journal/entries'
+import { isDataUrlWithinLimit } from './journal/screenshots'
 
 type Dictionary = Record<string, unknown>
 const record = (v: unknown): v is Dictionary =>
@@ -150,6 +153,41 @@ export function parseBackup(input: unknown) {
     requireField(record(prefs.studyTemplates), 'indicator templates')
     Object.values(prefs.studyTemplates).forEach(studies)
   }
+  // ---- Simulated trading -------------------------------------------------
+  if ('paperTradingAccounts' in prefs) {
+    requireField(Array.isArray(prefs.paperTradingAccounts), 'paper trading accounts')
+    // Each record is validated again when the desk loads; a backup must at
+    // least carry the documented shape so a corrupt file is refused loudly.
+    requireField(
+      prefs.paperTradingAccounts.every((entry) => !!parseAccount(entry)),
+      'paper trading accounts',
+    )
+  }
+  if ('tradingPreferences' in prefs) requireField(record(prefs.tradingPreferences), 'trading preferences')
+  if ('replayPracticeSessions' in prefs)
+    requireField(Array.isArray(prefs.replayPracticeSessions), 'replay practice sessions')
+  if ('backtestStrategies' in prefs) {
+    requireField(Array.isArray(prefs.backtestStrategies), 'strategy configurations')
+    requireField(
+      prefs.backtestStrategies.every((entry) => record(entry) && text(entry.id) && text(entry.name)),
+      'strategy configurations',
+    )
+  }
+  if ('backtestRuns' in prefs) {
+    requireField(Array.isArray(prefs.backtestRuns), 'backtest results')
+    requireField(
+      prefs.backtestRuns.every((entry) => record(entry) && text(entry.id) && record(entry.metrics)),
+      'backtest results',
+    )
+  }
+  if ('journalEntries' in prefs) {
+    requireField(Array.isArray(prefs.journalEntries), 'journal entries')
+    requireField(
+      prefs.journalEntries.every((entry) => !!parseJournalTrade(entry)),
+      'journal entries',
+    )
+  }
+  if ('screenshots' in prefs) requireField(record(prefs.screenshots), 'trade screenshots')
   for (const [key, entries] of Object.entries(prefs))
     if (key.startsWith('drawings.') || /^pane\..+\.drawings\./.test(key))
       drawings(entries)
@@ -174,8 +212,24 @@ export function parseBackup(input: unknown) {
       'candle history',
     )
   }
+  // Journal screenshots ride alongside the preferences in the same file.
+  let screenshots: Record<string, string> | undefined
+  if ('screenshots' in input) {
+    requireField(record(input.screenshots), 'trade screenshots')
+    screenshots = {}
+    for (const [key, value] of Object.entries(input.screenshots)) {
+      requireField(
+        text(value) && /^data:image\/(png|jpeg|webp|gif);base64,/.test(value),
+        'trade screenshot',
+      )
+      requireField(isDataUrlWithinLimit(value), 'trade screenshot')
+      requireField(/^[a-zA-Z0-9-]{1,80}$/.test(key), 'trade screenshot key')
+      screenshots[key] = value
+    }
+  }
   return {
     preferences: prefs,
     history: input.history as Record<string, SavedBars>,
+    screenshots,
   }
 }
