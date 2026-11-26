@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     ChartCandlestick,
+    ChartNoAxesCombined,
     Palette,
     Ruler,
     Radio,
@@ -17,14 +18,33 @@
     parseAppearance,
     type Appearance,
   } from '../lib/studies'
+  import {
+    chartTypeLabels,
+    defaultCharting,
+    emptyCapabilities,
+    capabilityNote,
+    sourcePriceLabels,
+    type ChartingSettings,
+    type ChartType,
+    type SourcePrice,
+  } from '../lib/charting/types'
+  import { chartTypeOptions, parseCharting } from '../lib/charting/settings'
   import { read, save, download } from '../lib/storage'
   let {
     value,
     update,
     fit,
-  }: { value: Appearance; update: (a: Appearance) => void; fit: () => void } =
-    $props()
+    charting = defaultCharting,
+    updateCharting,
+  }: {
+    value: Appearance
+    update: (a: Appearance) => void
+    fit: () => void
+    charting?: ChartingSettings
+    updateCharting?: (value: ChartingSettings) => void
+  } = $props()
   const groups = [
+    ['Chart type', ChartNoAxesCombined],
     ['Symbol', ChartCandlestick],
     ['Appearance', Palette],
     ['Scales & time', Ruler],
@@ -116,6 +136,23 @@
         : { ...value, [k]: v },
     )
   }
+  function setChart(patch: Partial<ChartingSettings>) {
+    updateCharting?.(parseCharting({ ...charting, ...patch }))
+  }
+  function setRenko(patch: Partial<ChartingSettings['renko']>) {
+    setChart({ renko: { ...charting.renko, ...patch } })
+  }
+  function setKagi(patch: Partial<ChartingSettings['kagi']>) {
+    setChart({ kagi: { ...charting.kagi, ...patch } })
+  }
+  function setPointFigure(patch: Partial<ChartingSettings['pointFigure']>) {
+    setChart({ pointFigure: { ...charting.pointFigure, ...patch } })
+  }
+  function setBaseline(patch: Partial<ChartingSettings['baseline']>) {
+    setChart({ baseline: { ...charting.baseline, ...patch } })
+  }
+  const chartNotes = $derived(capabilityNote(emptyCapabilities(charting.type)))
+  const sources = Object.keys(sourcePriceLabels) as SourcePrice[]
   async function upload(f?: File) {
     if (!f) return
     try {
@@ -151,7 +188,233 @@
       bind:value={query}
     />
     <h3>{query.trim() ? 'Matching settings' : group}</h3>
-    {#if group === 'Presets' && !query.trim()}
+    {#if group === 'Chart type'}
+      <p class="setting-hint">
+        Transformed representations (Heikin Ashi, Renko, range, Kagi, Point &amp;
+        Figure) never replace the raw market series used for execution and
+        fills.
+      </p>
+      <div class="chart-kind-grid">
+        {#each chartTypeOptions as option}<button
+            type="button"
+            class:active={charting.type === option.value}
+            data-testid={'chart-type-' + option.value}
+            onclick={() => setChart({ type: option.value })}
+            ><span>{option.label}</span><small>{option.group}</small></button
+          >{/each}
+      </div>
+      {#if charting.type === 'heikinAshi'}
+        <label class="setting-row"
+          ><span>Show provisional candle</span><input
+            type="checkbox"
+            role="switch"
+            checked={charting.heikinAshi.provisional}
+            onchange={(e) =>
+              setChart({ heikinAshi: { provisional: e.currentTarget.checked } })}
+          /></label
+        >
+      {:else if charting.type === 'renko'}
+        <label class="setting-row"><span>Brick sizing</span><select
+            value={charting.renko.sizing}
+            onchange={(e) =>
+              setRenko({ sizing: e.currentTarget.value as 'fixed' | 'atr' | 'percent' })}
+          ><option value="fixed">Fixed price</option><option value="atr">ATR (frozen)</option
+            ><option value="percent">Percent of first price</option></select
+          ></label
+        >
+        {#if charting.renko.sizing === 'fixed'}<label class="setting-row"
+            ><span>Brick size</span><input
+              type="number"
+              min="0"
+              step="any"
+              value={charting.renko.brickSize}
+              onchange={(e) => setRenko({ brickSize: Math.max(0, +e.currentTarget.value) })}
+            /></label
+          >{:else if charting.renko.sizing === 'atr'}<label class="setting-row"
+            ><span>ATR period</span><input
+              type="number"
+              min="2"
+              max="200"
+              value={charting.renko.atrPeriod}
+              onchange={(e) => setRenko({ atrPeriod: Math.round(+e.currentTarget.value) })}
+            /></label
+          ><label class="setting-row"><span>ATR multiplier</span><input
+              type="number"
+              min="0.1"
+              step="0.1"
+              value={charting.renko.atrMultiplier}
+              onchange={(e) => setRenko({ atrMultiplier: +e.currentTarget.value })}
+            /></label
+          >{:else}<label class="setting-row"><span>Brick percent</span><input
+              type="number"
+              min="0.01"
+              step="0.01"
+              value={charting.renko.percent}
+              onchange={(e) => setRenko({ percent: +e.currentTarget.value })}
+            /></label
+          >{/if}
+        <label class="setting-row"><span>Reversal</span><select
+            value={charting.renko.reversalBricks}
+            onchange={(e) =>
+              setRenko({ reversalBricks: +e.currentTarget.value === 1 ? 1 : 2 })}
+          ><option value="1">One brick</option><option value="2">Two bricks</option></select
+          ></label
+        >
+        <label class="setting-row"><span>Calculation source</span><select
+            value={charting.renko.source}
+            onchange={(e) => setRenko({ source: e.currentTarget.value as SourcePrice })}
+            >{#each sources as source}<option value={source}>{sourcePriceLabels[source]}</option
+              >{/each}</select
+          ></label
+        >
+      {:else if charting.type === 'rangeBars'}
+        <label class="setting-row"><span>Range</span><input
+            type="number"
+            min="0"
+            step="any"
+            value={charting.rangeBars.range}
+            onchange={(e) =>
+              setChart({ rangeBars: { ...charting.rangeBars, range: Math.max(0, +e.currentTarget.value) } })}
+          /></label
+        >
+        <label class="setting-row"><span>Calculation source</span><select
+            value={charting.rangeBars.source}
+            onchange={(e) =>
+              setChart({ rangeBars: { ...charting.rangeBars, source: e.currentTarget.value as SourcePrice } })}
+            >{#each sources as source}<option value={source}>{sourcePriceLabels[source]}</option
+              >{/each}</select
+          ></label
+        >
+      {:else if charting.type === 'kagi'}
+        <label class="setting-row"><span>Reversal mode</span><select
+            value={charting.kagi.reversalMode}
+            onchange={(e) =>
+              setKagi({ reversalMode: e.currentTarget.value as 'fixed' | 'percent' })}
+          ><option value="fixed">Fixed price</option><option value="percent">Percent</option></select
+          ></label
+        >
+        <label class="setting-row"><span>Reversal</span><input
+            type="number"
+            min="0.0001"
+            step="any"
+            value={charting.kagi.reversal}
+            onchange={(e) => setKagi({ reversal: +e.currentTarget.value })}
+          /></label
+        >
+        <label class="setting-row"><span>Calculation source</span><select
+            value={charting.kagi.source}
+            onchange={(e) => setKagi({ source: e.currentTarget.value as SourcePrice })}
+            >{#each sources as source}<option value={source}>{sourcePriceLabels[source]}</option
+              >{/each}</select
+          ></label
+        >
+      {:else if charting.type === 'pointFigure'}
+        <label class="setting-row"><span>Box mode</span><select
+            value={charting.pointFigure.boxMode}
+            onchange={(e) =>
+              setPointFigure({ boxMode: e.currentTarget.value as 'fixed' | 'percent' })}
+          ><option value="fixed">Fixed price</option><option value="percent">Percent</option></select
+          ></label
+        >
+        {#if charting.pointFigure.boxMode === 'fixed'}<label class="setting-row"
+            ><span>Box size</span><input
+              type="number"
+              min="0"
+              step="any"
+              value={charting.pointFigure.boxSize}
+              onchange={(e) => setPointFigure({ boxSize: Math.max(0, +e.currentTarget.value) })}
+            /></label
+          >{:else}<label class="setting-row"><span>Box percent</span><input
+              type="number"
+              min="0.001"
+              step="0.001"
+              value={charting.pointFigure.boxPercent}
+              onchange={(e) => setPointFigure({ boxPercent: +e.currentTarget.value })}
+            /></label
+          >{/if}
+        <label class="setting-row"><span>Reversal boxes</span><input
+            type="number"
+            min="1"
+            max="50"
+            value={charting.pointFigure.reversal}
+            onchange={(e) => setPointFigure({ reversal: Math.round(+e.currentTarget.value) })}
+          /></label
+        >
+        <label class="setting-row"><span>Calculation source</span><select
+            value={charting.pointFigure.source}
+            onchange={(e) =>
+              setPointFigure({ source: e.currentTarget.value as SourcePrice })}
+            >{#each sources as source}<option value={source}>{sourcePriceLabels[source]}</option
+              >{/each}</select
+          ></label
+        >
+      {:else if charting.type === 'baseline'}
+        <label class="setting-row"><span>Baseline price (blank = first visible)</span><input
+            type="number"
+            min="0"
+            step="any"
+            value={charting.baseline.price ?? ''}
+            onchange={(e) =>
+              setBaseline({ price: e.currentTarget.value ? +e.currentTarget.value : null })}
+          /></label
+        >
+        <label class="setting-row"><span>Line color</span><input
+            type="color"
+            value={charting.baseline.lineColor}
+            oninput={(e) => setBaseline({ lineColor: e.currentTarget.value })}
+          /></label
+        >
+        <label class="setting-row"><span>Above color</span><input
+            type="color"
+            value={charting.baseline.aboveColor}
+            oninput={(e) => setBaseline({ aboveColor: e.currentTarget.value })}
+          /></label
+        >
+        <label class="setting-row"><span>Below color</span><input
+            type="color"
+            value={charting.baseline.belowColor}
+            oninput={(e) => setBaseline({ belowColor: e.currentTarget.value })}
+          /></label
+        >
+      {:else if charting.type === 'stepLine'}
+        <label class="setting-row"><span>Line width</span><input
+            type="number"
+            min="0.5"
+            max="8"
+            step="0.5"
+            value={charting.stepWidth}
+            onchange={(e) => setChart({ stepWidth: +e.currentTarget.value })}
+          /></label
+        >
+      {/if}
+      {#if ['heikinAshi', 'renko', 'rangeBars', 'kagi', 'pointFigure', 'hollow'].includes(charting.type)}
+        <h4>Chart colors</h4>
+        {#each [
+          ['up', 'Up'],
+          ['down', 'Down'],
+          ['hollowUp', 'Hollow up'],
+          ['hollowDown', 'Hollow down'],
+          ['upBorder', 'Up border'],
+          ['downBorder', 'Down border'],
+        ] as [key, label]}<label class="setting-row"
+            ><span>{label}</span><input
+              type="color"
+              value={charting.colors[key as keyof ChartingSettings['colors']]}
+              oninput={(e) =>
+                setChart({ colors: { ...charting.colors, [key]: e.currentTarget.value } })}
+            /></label
+          >{/each}
+      {/if}
+      <h4>Indicator source policy</h4>
+      <p class="setting-hint" data-testid="indicator-source-policy">
+        {charting.type === 'candles' || charting.type === 'line' || charting.type === 'area'
+          ? 'Indicators read the raw market series.'
+          : charting.type === 'heikinAshi' || charting.type === 'renko' || charting.type === 'rangeBars'
+            ? 'Indicators read the displayed transformed series. Raw execution prices are kept separately for paper trading and backtests.'
+            : 'Indicators are disabled on this representation.'}
+      </p>
+      {#each chartNotes as note}<p class="setting-hint">{note}</p>{/each}
+    {:else if group === 'Presets' && !query.trim()}
       <div class="inline-form">
         <input
           placeholder="Preset name"
@@ -259,3 +522,48 @@
       </p>{/if}
   </section>
 </div>
+
+<style>
+  .chart-kind-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .chart-kind-grid button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    padding: 6px 8px;
+    border: 1px solid var(--edge);
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--text);
+    text-align: start;
+  }
+  .chart-kind-grid button.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  }
+  .chart-kind-grid small {
+    color: var(--muted);
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .setting-hint {
+    margin: 4px 0 9px;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.45;
+  }
+  h4 {
+    margin: 12px 0 5px;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+</style>

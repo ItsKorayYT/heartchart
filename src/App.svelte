@@ -12,6 +12,7 @@
     Undo2,
     Redo2,
     Ellipsis,
+    GitCompareArrows,
     FolderOpen,
     Link2,
     Plus,
@@ -78,6 +79,18 @@
   import { read, save } from './lib/storage'
   import { exportCharts, type Capture } from './lib/export-chart'
   import ChartSettings from './ui/ChartSettings.svelte'
+  import ComparisonSettings from './ui/charting/ComparisonSettings.svelte'
+  import OrderFlowPanel from './ui/charting/OrderFlowPanel.svelte'
+  import type { ComparisonSpec } from './lib/charting/comparison'
+  import { defaultProfileSuite } from './lib/charting/profiles'
+  import { defaultFootprint } from './lib/charting/footprint'
+  import {
+    chartTypeLabels,
+    defaultCharting,
+    type ChartType,
+    type ChartingSettings,
+  } from './lib/charting/types'
+  import { chartTypeOptions, withChartType } from './lib/charting/settings'
   let appDialog =
     $state.raw<Promise<typeof import('./ui/AppSettings.svelte')>>()
   import CommandPalette from './ui/CommandPalette.svelte'
@@ -149,6 +162,8 @@
     | 'screener'
     | 'synthetics'
     | 'profile'
+    | 'compare'
+    | 'flow'
     | 'analytics'
     | 'strategies'
     | 'journal'
@@ -493,6 +508,15 @@
     ['line', 'Line', ChartLine],
     ['area', 'Area', ChartArea],
   ] as const
+  const activeChartType = $derived<ChartType>(
+    pane.charting?.type && pane.charting.type !== 'candles'
+      ? pane.charting.type
+      : appearance.mode === 'line'
+        ? 'line'
+        : appearance.mode === 'area'
+          ? 'area'
+          : 'candles',
+  )
   const lastPrice = $derived(
       stats ? (stats.markPrice ?? stats.midPrice ?? stats.price) : undefined,
     ),
@@ -1672,25 +1696,43 @@
             disabled={!!instrument?.synthetic}
             title={instrument?.synthetic ? 'Synthetic instruments use matched close prices' : undefined}
             onclick={() => (pop = pop === 'mode' ? null : 'mode')}
-            >{#if instrument?.synthetic}<ChartLine size={16} />{:else if appearance.mode === 'candles'}<ChartCandlestick
+            >{#if instrument?.synthetic}<ChartLine size={16} />{:else if activeChartType === 'candles'}<ChartCandlestick
                 size={16}
-              />{:else if appearance.mode === 'line'}<ChartLine
+              />{:else if activeChartType === 'line'}<ChartLine
                 size={16}
-              />{:else}<ChartArea size={16} />{/if}<span class="type-text"
-              >{instrument?.synthetic ? 'Line' : modeItems.find((m) => m[0] === appearance.mode)?.[1]}</span
+              />{:else if activeChartType === 'area'}<ChartArea size={16} />{:else}<ChartNoAxesCombined
+                size={16}
+              />{/if}<span class="type-text"
+              >{instrument?.synthetic ? 'Line' : chartTypeLabels[activeChartType]}</span
             ><ChevronDown size={12} /></button
           >
-          {#if pop === 'mode'}<div class="pop mode-pop">
-              {#each modeItems as [key, label, Icon]}<button
-                  class:selected={key === appearance.mode}
+          {#if pop === 'mode'}<div class="pop mode-pop advanced-mode-pop">
+              {#each chartTypeOptions as option}<button
+                  class:selected={option.value === activeChartType}
                   onclick={() => {
-                    pane.appearance = { ...appearance, mode: key }
+                    pane.charting = withChartType(pane.charting ?? defaultCharting, option.value)
+                    if (option.value === 'candles' || option.value === 'line' || option.value === 'area')
+                      pane.appearance = { ...appearance, mode: option.value }
                     pop = null
-                  }}><Icon size={15} />{label}</button
+                  }}><span>{option.label}</span><small>{option.group}</small></button
                 >{/each}
             </div>{/if}
         </div>
         <div class="vr"></div>
+        <button
+          class="ctrl compare-ctrl"
+          title="Compare instruments from any enabled exchange"
+          aria-label="Compare instruments"
+          onclick={() => open('compare')}
+          ><GitCompareArrows size={16} /><span>Compare</span></button
+        >
+        <button
+          class="ctrl flow-ctrl"
+          title="Order flow, footprint coverage and depth"
+          aria-label="Order flow"
+          onclick={() => open('flow')}
+          ><Activity size={16} /><span>Flow</span></button
+        >
         <button
           class="ctrl indicator-ctrl"
           title={hint('Indicators', 'indicators')}
@@ -1753,6 +1795,8 @@
                   >{/each}
                 {#if !replay}<button onclick={() => run('synthetics')}>Synthetic instruments</button>{/if}
                 {#if !instrument?.synthetic}<button onclick={() => run('profile')}>Volume profile</button>{/if}
+                <button onclick={() => open('compare')}>Compare instruments</button>
+                <button onclick={() => open('flow')}>Order flow &amp; footprint</button>
                 {#if !replay}<button onclick={() => run('analytics')}>Market analytics</button>{/if}
                 {#each [['markets', 'Search markets'], ['palette', 'Command palette'], ['layouts', 'Chart layouts'], ['objects', 'Drawing objects'], ['immersive', immersive ? 'Exit immersive mode' : 'Immersive chart mode'], ['context', 'Chart context menu'], ['save', 'Save workspace'], ['workspaces', 'Load workspace'], ['export', 'Export chart PNG'], ['screenshot', 'Export layout PNG'], ['fullscreen', 'Full screen'], ['csv', 'Export candle CSV'], ['application', 'Application settings']] as [k, label]}<button
                     onclick={() => run(k)}>{label}</button
@@ -1904,6 +1948,33 @@
                       previousClose={paneStats?.prevDayPrice}
                       {replay}
                       profile={p.profile}
+                      charting={p.charting ?? defaultCharting}
+                      comparisons={p.comparisons ?? []}
+                      profiles={p.profiles ?? defaultProfileSuite}
+                      footprint={p.footprint ?? defaultFootprint}
+                      onanchorprofile={(time) => {
+                        const suite = p.profiles ?? defaultProfileSuite
+                        p.profiles = {
+                          ...suite,
+                          anchored: [
+                            ...suite.anchored,
+                            {
+                              id: crypto.randomUUID(),
+                              anchor: time,
+                              bins: suite.session.bins,
+                              area: suite.session.area,
+                              opacity: 55,
+                              color: '#8daacc',
+                              areaColor: '#a995f0',
+                              pocColor: '#f4bb75',
+                              visible: true,
+                              developing: true,
+                              width: 100,
+                              label: '',
+                            },
+                          ],
+                        }
+                      }}
                       analytics={p.analytics}
                       tradeLevels={p.market === market ? tradeLevels : []}
                       tradeMarkers={p.market === market ? tradeMarkers : []}
@@ -2203,7 +2274,7 @@
       ></button>
       <div
         class="dialog"
-        class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts' || modal === 'synthetics' || modal === 'analytics'}
+        class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts' || modal === 'synthetics' || modal === 'analytics' || modal === 'compare' || modal === 'flow'}
         class:screener-dialog={modal === 'screener'}
         class:strategy-dialog={modal === 'strategies'}
         class:journal-dialog={modal === 'journal'}
@@ -2254,6 +2325,8 @@
                 screener: 'Market screener',
                 synthetics: 'Synthetic instruments',
                 profile: 'Volume profile',
+                compare: 'Compare instruments',
+                flow: 'Order flow & footprint',
                 analytics: 'Market analytics',
                 strategies: 'Strategy tester',
                 journal: 'Trading journal',
@@ -2274,7 +2347,41 @@
               desk={tradingDesk} hub={session?.hub}
             />{/if}{/await}
           {:else if modal === 'profile'}<ProfileSettings value={pane.profile ?? defaultProfile}
-            update={(settings) => (pane.profile = settings)} pick={() => { close(); view?.pickProfile() }} />
+            update={(settings) => (pane.profile = settings)}
+            suite={pane.profiles ?? defaultProfileSuite}
+            updateSuite={(profiles) => (pane.profiles = profiles)}
+            footprint={pane.footprint ?? defaultFootprint}
+            updateFootprint={(footprint) => (pane.footprint = footprint)}
+            lastTimestamp={bars[pane.id]?.timestamp}
+            addAnchor={(anchor) => {
+              const suite = pane.profiles ?? defaultProfileSuite
+              pane.profiles = {
+                ...suite,
+                anchored: [
+                  ...suite.anchored,
+                  {
+                    id: crypto.randomUUID(), anchor, bins: suite.session.bins,
+                    area: suite.session.area, opacity: 55, color: '#8daacc',
+                    areaColor: '#a995f0', pocColor: '#f4bb75', visible: true,
+                    developing: true, width: 100, label: '',
+                  },
+                ],
+              }
+            }}
+            pick={() => { close(); view?.pickProfile() }} />
+          {:else if modal === 'flow'}{#if replay}<p class="empty-text">Order flow is live-only and is disabled during replay. Live trade and book observations cannot be reconstructed for a past cursor.</p>{:else if instrument && session}<OrderFlowPanel
+            hub={session.hub}
+            market={market}
+            {instrument}
+            {interval}
+            exchange={instrument.exchange}
+          />{:else}<p class="empty-text">Select an instrument to inspect order flow.</p>{/if}
+          {:else if modal === 'compare'}{#if instrument}<ComparisonSettings
+            specs={pane.comparisons ?? []}
+            update={(comparisons: ComparisonSpec[]) => (pane.comparisons = comparisons)}
+            markets={session?.markets ?? []}
+            primary={instrument}
+          />{:else}<p class="empty-text">Select an instrument to compare.</p>{/if}
           {:else if modal === 'synthetics'}{#await syntheticDialog then module}{#if module}<module.default
             markets={session?.markets ?? []} definitions={synthetics} hub={session?.hub} current={market}
             create={createSynthetic} {select} remove={removeSynthetic} inUse={workspaceMarkets}
@@ -2292,6 +2399,16 @@
           />{/if}{/await}
           {:else if modal === 'settings'}<ChartSettings
               value={appearance}
+              charting={pane.charting ?? defaultCharting}
+              updateCharting={(value) => {
+                if (pane.charting?.type !== value.type) {
+                  // Switching to a time-based native type must also reset the
+                  // legacy candle/line/area mode so the two stay consistent.
+                  if (value.type === 'candles' || value.type === 'line' || value.type === 'area')
+                    pane.appearance = { ...appearance, mode: value.type }
+                }
+                pane.charting = value
+              }}
               update={(v) => {
                 if (
                   v.volume &&

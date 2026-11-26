@@ -11,6 +11,11 @@ import {
 import { parseProfile, type ProfileSettings } from './volume-profile'
 import { parseWorkspaceAnalytics, type WorkspaceAnalytics } from './analytics'
 import { isInterval, type Interval } from './market'
+import { parseCharting } from './charting/settings'
+import type { ChartingSettings } from './charting/types'
+import { parseComparisons, type ComparisonSpec } from './charting/comparison'
+import { parseProfileSuite, type ProfileSuite } from './charting/profiles'
+import { parseFootprint, type FootprintSettings } from './charting/footprint'
 import {
   migrateMarketKey,
   migrateDrawingKey,
@@ -35,6 +40,12 @@ export interface Pane {
   interval: Interval
   studies: Study[]
   profile?: ProfileSettings
+  /** Advanced representation and its independent settings. */
+  charting?: ChartingSettings
+  comparisons?: ComparisonSpec[]
+  /** Session/anchored/trade-level volume profiles. */
+  profiles?: ProfileSuite
+  footprint?: FootprintSettings
   analytics?: WorkspaceAnalytics
   viewport?: {
     market: MarketKey
@@ -250,6 +261,10 @@ export function validateDesk(input: unknown): Desk {
     ids.add(p.id)
     p.appearance = parseAppearance(p.appearance)
     if (p.profile !== undefined) p.profile = parseProfile(p.profile)
+    if (p.charting !== undefined) p.charting = parseCharting(p.charting)
+    if (p.comparisons !== undefined) p.comparisons = parseComparisons(p.comparisons)
+    if (p.profiles !== undefined) p.profiles = parseProfileSuite(p.profiles)
+    if (p.footprint !== undefined) p.footprint = parseFootprint(p.footprint)
     if (p.analytics !== undefined) p.analytics = parseWorkspaceAnalytics(p.analytics)
   }
   return d

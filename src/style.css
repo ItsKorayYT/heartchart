@@ -2028,3 +2028,30 @@ kbd {
 .light-ui .result-venue .exchange-tag i {
   box-shadow: none;
 }
+
+/* Advanced chart type menu and labels */
+.type-text {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.advanced-mode-pop {
+  min-width: 232px;
+  max-height: min(70vh, 520px);
+  overflow: auto;
+}
+.advanced-mode-pop button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  white-space: nowrap;
+}
+.advanced-mode-pop small {
+  color: var(--muted);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.compare-ctrl .lucide {
+  color: var(--purple);
+}

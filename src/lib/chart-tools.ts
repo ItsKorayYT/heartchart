@@ -16,6 +16,7 @@ import { AdvancedStudyRunner, advancedOptions, advancedStudies, trimNativeTrix }
 import { sourcePrice, type AdvancedContext, type AdvancedResult, type AdvancedStudy } from './advanced-study-types'
 import { alignAnalytics, type AnalyticsMetric, type AnalyticsPoint } from './analytics'
 import type { Interval } from './market'
+import { customChartTypes, type ChartingSettings } from './charting/types'
 const analyticsSeries = { funding: 'HEARTCHART_FUNDING', interest: 'HEARTCHART_OPEN_INTEREST' } as const
 type PanelData = { interval: Interval; rows: AnalyticsPoint[]; cutoff?: number }
 let registered = false
@@ -79,7 +80,50 @@ export function registerTools() {
   }
   registerDrawings()
 }
-export function chartStyles(a: Appearance): DeepPartial<Styles> {
+export function chartStyles(a: Appearance, charting?: ChartingSettings): DeepPartial<Styles> {
+  const type =
+    charting && charting.type !== 'candles'
+      ? charting.type
+      : a.mode === 'candles'
+        ? 'candles'
+        : a.mode
+  const custom = customChartTypes.includes(type)
+  const hollow = type === 'hollow'
+  const barColors = custom
+    ? {
+        upColor: 'transparent',
+        upBorderColor: 'transparent',
+        upWickColor: 'transparent',
+        downColor: 'transparent',
+        downBorderColor: 'transparent',
+        downWickColor: 'transparent',
+      }
+    : hollow
+      ? {
+          upColor: charting?.colors.hollowUp ?? a.up,
+          upBorderColor: charting?.colors.hollowUp ?? a.upBorder,
+          upWickColor: charting?.colors.hollowUp ?? a.upWick,
+          downColor: charting?.colors.hollowDown ?? a.down,
+          downBorderColor: charting?.colors.hollowDown ?? a.downBorder,
+          downWickColor: charting?.colors.hollowDown ?? a.downWick,
+        }
+      : charting && charting.type !== 'candles'
+        ? {
+            upColor: charting.colors.up,
+            upBorderColor: charting.colors.upBorder,
+            upWickColor: charting.colors.upWick,
+            downColor: charting.colors.down,
+            downBorderColor: charting.colors.downBorder,
+            downWickColor: charting.colors.downWick,
+          }
+        : {
+            upColor: a.up,
+            upBorderColor: a.upBorder,
+            upWickColor: a.upWick,
+            downColor: a.down,
+            downBorderColor: a.downBorder,
+            downWickColor: a.downWick,
+          }
   const text = {
     color: a.axisColor,
     size: a.fontSize,
@@ -110,31 +154,33 @@ export function chartStyles(a: Appearance): DeepPartial<Styles> {
       },
     },
     candle: {
-      type: a.mode === 'candles' ? 'candle_solid' : 'area',
-      bar: {
-        upColor: a.up,
-        upBorderColor: a.upBorder,
-        upWickColor: a.upWick,
-        downColor: a.down,
-        downBorderColor: a.downBorder,
-        downWickColor: a.downWick,
-      },
+      type: custom
+        ? 'candle_solid'
+        : hollow
+          ? 'candle_up_stroke'
+          : type === 'ohlc'
+            ? 'ohlc'
+            : type === 'line' || type === 'area'
+              ? 'area'
+              : 'candle_solid',
+      bar: barColors,
       area: {
-        lineColor: '#ada0ff',
-        lineSize: 2,
+        lineColor: type === 'baseline' ? charting?.baseline.lineColor ?? '#ada0ff' : '#ada0ff',
+        lineSize: type === 'baseline' ? charting?.baseline.lineWidth ?? 1.5 : 2,
         backgroundColor:
-          a.mode === 'area' ? 'rgba(166,149,255,.14)' : 'transparent',
+          type === 'area' || a.mode === 'area' ? 'rgba(166,149,255,.14)' : 'transparent',
         point: { show: false },
       },
       priceMark: {
         high: { show: false },
         low: { show: false },
         last: {
+          show: !custom,
           upColor: a.up,
           downColor: a.down,
           noChangeColor: a.up,
           text: {
-            show: a.priceLabel,
+            show: !custom && a.priceLabel,
             color: a.labelColor,
             size: a.fontSize,
             family: text.family,
@@ -142,7 +188,7 @@ export function chartStyles(a: Appearance): DeepPartial<Styles> {
             paddingRight: 5,
             borderRadius: 2,
           },
-          line: { show: a.priceLine, style: 'dashed', dashedValue: [4, 4] },
+          line: { show: !custom && a.priceLine, style: 'dashed', dashedValue: [4, 4] },
         },
       },
       tooltip: { showRule: 'none' },
