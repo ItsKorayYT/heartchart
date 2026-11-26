@@ -2,6 +2,7 @@ import { compile } from '../script/compiler'
 import { validInput } from '../script/builtins'
 import { simulationEngineVersion, type EquityPoint } from '../trading/types'
 import { runBacktest } from './engine'
+import { computeDrawdown } from './metrics'
 import { createSeriesCache, normaliseRef, type SeriesCache } from './indicators'
 import type { BacktestMetrics, BacktestOptions, ConditionGroup, IndicatorRef } from './types'
 
@@ -67,6 +68,7 @@ export interface WalkResult {
   windows: WindowResult[]
   equity: EquityPoint[]
   endingCapital: number
+  maxDrawdownPct?: number
   efficiency?: number
 }
 
@@ -471,6 +473,12 @@ export function runWalkForward(
     windows,
     equity,
     endingCapital: capital,
+    maxDrawdownPct: equity.length
+      ? computeDrawdown([
+          { time: equity[0].time, equity: options.startingCapital, balance: options.startingCapital },
+          ...equity,
+        ]).reduce((worst, point) => Math.max(worst, point.pct), 0)
+      : undefined,
     efficiency:
       efficiency > 0
         ? matched.reduce((sum, row) => sum + row.testing!.returnPct, 0) / efficiency

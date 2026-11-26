@@ -127,7 +127,9 @@ export function validResearchRecord(value: unknown): value is ResearchRecord {
     !string(value.options.config.name) ||
     !parseStrategyConfig(value.options.config, 0) ||
     !object(value.options.instrument) ||
-    !isInterval(value.options.interval)
+    !isInterval(value.options.interval) ||
+    !number(value.options.startingCapital) ||
+    value.options.startingCapital <= 0
   )
     return false
   if (value.options.script !== undefined) {
@@ -173,6 +175,7 @@ export function validResearchRecord(value: unknown): value is ResearchRecord {
   return (
     object(walk) &&
     number(walk.endingCapital) &&
+    (walk.maxDrawdownPct === undefined || (number(walk.maxDrawdownPct) && walk.maxDrawdownPct >= 0)) &&
     curve(walk.equity, 2000) &&
     Array.isArray(walk.windows) &&
     walk.windows.length <= 40 &&

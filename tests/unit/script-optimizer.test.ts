@@ -3,6 +3,7 @@ import { scriptConfig } from '../../src/lib/script/backtest'
 import type { BacktestOptions } from '../../src/lib/backtest/types'
 import {
   combinations,
+  createStudyCache,
   evaluateTrial,
   parametersFor,
   planSearch,
@@ -91,6 +92,26 @@ it('plans deterministic grids and seeded unique samples and ignores no-trade can
   expect(() => withParameters(options, { constructor: 'invalid' })).toThrow('Invalid value')
 })
 
+it('reuses visual indicator series across thresholds and ranks the actual next-open fills', () => {
+  const visual: BacktestOptions = {
+    ...options,
+    script: undefined,
+    bars: bars.slice(0, 5),
+    config: {
+      ...options.config,
+      direction: 'long',
+      entry: { logic: 'all', conditions: [{ id: 'entry', left: { id: 'price' }, operator: 'gt', value: 110 }] },
+      exit: { logic: 'all', conditions: [{ id: 'exit', left: { id: 'price' }, operator: 'lt', value: 115 }] },
+    },
+  }
+  const search = { ...spec, axes: [{ id: 'entry/0/value', values: [110, 125] }], objectives: ['return'] } satisfies SearchSpec
+  const cache = createStudyCache()
+  const trials = planSearch(visual, search).map((candidate) => evaluateTrial(visual, candidate, cache))
+  expect(trials.map((trial) => trial.metrics?.netProfit)).toEqual([-12, 10])
+  expect(rankTrials(trials, search)[0].values).toEqual({ 'entry/0/value': 125 })
+  expect(visual.config.entry.conditions[0].value).toBe(110)
+})
+
 it('freezes training winners before each unseen window and includes warmup without early trades', async () => {
   const plan = { mode: 'rolling' as const, training: 6, testing: 5 }
   const schedule = walkWindows(bars.length, plan)
@@ -107,6 +128,8 @@ it('freezes training winners before each unseen window and includes warmup witho
   expect(result.windows[0].training).toEqual(rerun.windows[0].training)
   expect(result.windows[0].testing).not.toEqual(rerun.windows[0].testing)
   expect(result.equity.every((point) => point.time >= bars[6].timestamp)).toBe(true)
+  expect(result.maxDrawdownPct).toBeGreaterThanOrEqual(0)
+  expect(result.maxDrawdownPct).toBeLessThanOrEqual(100)
   expect(result.windows.some((row) => row.testing)).toBe(true)
   const identity = await researchIdentity(options)
   const saved = researchRecord(options, { search: spec, walk: plan, concurrency: 1 }, identity, {

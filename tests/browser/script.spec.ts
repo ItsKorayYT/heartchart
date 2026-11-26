@@ -73,7 +73,9 @@ test('keeps mobile drafts and reports hostile source positions', async ({ page }
   await expect(code).toContainText('fetch(')
   await expect(studio.getByRole('button', { name: 'On chart (0)' })).toBeVisible()
   await studio.locator('input[type=file]').setInputFiles({
-    name: 'invalid.hcs', mimeType: 'text/plain', buffer: Buffer.from('indicator("Import")\nplot(localStorage)')
+    name: 'invalid.hcs',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('indicator("Import")\nplot(localStorage)'),
   })
   await expect(studio.getByRole('status')).toHaveText(/Unknown name localStorage/)
 })
@@ -167,12 +169,14 @@ test('renders scripted plots across four panes and keeps replay isolated', async
   const version = {
     id: 'grid-version',
     savedAt: Date.now(),
-    source: 'indicator("Grid EMA", overlay=true)\nplot(ta.ema(close, 9), "EMA", "#be53ff", width=3)',
+    source:
+      'indicator("Grid EMA", overlay=true)\nfast = ta.ema(close, 9)\nslow = ta.sma(close, 21)\nplot(fast, "EMA", "#be53ff", width=3)\nplot(slow, "SMA")\nplot(ta.atr() + close, "ATR band", "#695cec")',
   }
   const other = {
     id: 'grid-second-version',
     savedAt: Date.now(),
-    source: 'indicator("Grid range")\nplot(high - low, "Range", "#6bf58f", kind="histogram")',
+    source:
+      'indicator("Grid range")\nmomentum = ta.macd(close)\nplot(high - low, "Range", "#6bf58f", kind="histogram")\nplot(momentum.histogram, "MACD histogram")\nplot(ta.rsi(close, 14), "RSI")',
   }
   for (const pane of workspace.panes) {
     pane.scripts = [version, other].map((item) => ({

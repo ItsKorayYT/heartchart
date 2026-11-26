@@ -3,6 +3,23 @@ import type { Literal } from './syntax'
 
 const hour = 3_600_000,
   day = 24 * hour
+const maxTextLength = 512
+
+function replaceLiteral(text: string, search: string, replacement: string) {
+  let result = ''
+  let from = 0
+  while (result.length < maxTextLength) {
+    const match = text.indexOf(search, from)
+    const remaining = maxTextLength - result.length
+    if (match < 0) return result + text.slice(from, from + remaining)
+    const end = Math.min(match, from + remaining)
+    result += text.slice(from, end)
+    result += replacement.slice(0, maxTextLength - result.length)
+    from = match + search.length
+  }
+  return result
+}
+
 export function utility(name: string, a: Literal, b: Literal, c: Literal): Literal {
   if (a === undefined) return
   if (name === 'timeframe.seconds') {
@@ -36,18 +53,18 @@ export function utility(name: string, a: Literal, b: Literal, c: Literal): Liter
     case 'str.length':
       return text.length
     case 'str.lower':
-      return text.toLowerCase().slice(0, 512)
+      return text.toLowerCase().slice(0, maxTextLength)
     case 'str.upper':
-      return text.toUpperCase().slice(0, 512)
+      return text.toUpperCase().slice(0, maxTextLength)
     case 'str.tostring':
-      return text.slice(0, 512)
+      return text.slice(0, maxTextLength)
     case 'str.tonumber': {
       if (!text.trim() || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text.trim())) return
       const value = Number(text)
       return Number.isFinite(value) ? value : undefined
     }
     case 'str.concat':
-      return typeof b === 'string' ? (text + b).slice(0, 512) : undefined
+      return typeof b === 'string' ? (text + b).slice(0, maxTextLength) : undefined
     case 'str.contains':
       return typeof b === 'string' ? text.includes(b) : undefined
     case 'str.index_of':
@@ -63,9 +80,9 @@ export function utility(name: string, a: Literal, b: Literal, c: Literal): Liter
         : undefined
     case 'str.replace':
       return typeof b === 'string' && b.length && typeof c === 'string'
-        ? text.replaceAll(b, () => c).slice(0, 512)
+        ? replaceLiteral(text, b, c)
         : undefined
     case 'str.format':
-      return b === undefined ? undefined : text.replaceAll('{}', () => String(b)).slice(0, 512)
+      return b === undefined ? undefined : replaceLiteral(text, '{}', String(b))
   }
 }

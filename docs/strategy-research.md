@@ -18,7 +18,7 @@ Results store summaries and parameters. Apply a candidate and run it in the buil
 
 Enable **Walk-forward testing** and select rolling or expanding training. For an example setup, use the **Mean Reversion Research** strategy with a reasonable history span, candidate lookbacks of 10, 20 and 30, both trend-filter values, 120 training candles and 60 unseen candles. The optimizer fits each training window, freezes a winner, and tests it only on the next disjoint window. Research reuses prior context for warmup. No execution occurs before the test boundary.
 
-Each window starts flat and closes its positions at its end with the simulator’s end-of-data rule. The next window uses the prior ending equity. A window with no qualified candidate is shown as skipped. The report shows per-window training and unseen returns, chosen parameters, total test trades and a combined out-of-sample equity curve. Walk-forward efficiency is shown only for equal-length rolling windows with positive aggregate training return.
+Each window starts flat and closes its positions at its end with the simulator’s end-of-data rule. The next window uses the prior ending equity. A window with no qualified candidate is shown as skipped. The report shows training and unseen returns by window, a count of windows that selected each parameter value, and a combined out-of-sample equity curve with net return, drawdown and trade count. Walk-forward efficiency is shown only for equal-length rolling windows with positive aggregate training return.
 
 Searching many combinations can overfit historical data. Out-of-sample results depend on selected windows, data coverage, costs and the simulation’s documented candle approximations.
 

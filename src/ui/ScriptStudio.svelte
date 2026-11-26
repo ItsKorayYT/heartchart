@@ -665,6 +665,12 @@
             or <code>nz</code> to test or replace them. Use <code>result.field</code> for multi-output
             functions and <code>test ? a : b</code> for conditional values.
           </p>
+          <p>
+            Use <code>var</code> to keep a value across candles and <code>:=</code> to update it.
+            <code>request.security</code> joins confirmed data from another timeframe or market.
+            Use <code>draw.*</code> with a stable ID to update a drawing and <code>debug.log</code>
+            to log values in Inspect.
+          </p>
           <h4>Market series and constants</h4>
           <p class="symbols">{[...marketKinds.keys(), ...metadata, ...constants.keys()].join(' · ')}</p>
           <h4>Function signatures</h4>

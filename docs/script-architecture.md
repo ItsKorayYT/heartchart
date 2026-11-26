@@ -17,11 +17,11 @@ Script source belongs to the language parser. It cannot select arbitrary object 
 | Time | 8 seconds inside the script runtime, monitored at instruction boundaries |
 | Worker timeout | 9.5 seconds for a chart/editor worker batch |
 
-Each active scripted pane owns a worker. Superseded or cancelled requests terminate the active worker. A completed worker retains up to 32 compiled scripts and reuses identical instructions within each executable. The host sends only the changed suffix of candles when it can establish an unchanged object prefix. Pointwise scripts with history references reevaluate the needed tail while retaining previous outputs. Technical-analysis functions still evaluate the current loaded history in a worker. Typed arrays carry plots, alerts and intents. The chart does not recreate its KLineCharts instance after a script change.
+Each active scripted pane owns a worker. Superseded or cancelled requests terminate the active worker. A completed worker retains up to 32 compiled scripts and reuses identical instructions within each executable. The host sends only the changed suffix of candles when it can establish an unchanged object prefix. Pointwise scripts with history references reevaluate the needed tail while retaining previous outputs. SMA, EMA, WMA, RMA, RSI, ATR, MACD, Bollinger Bands, standard deviation, variance, extrema, sums, VWAP, OBV, crosses, change and ROC can resume from an immutable confirmed prefix. A provisional replacement reuses the confirmed checkpoint and rolls back provisional work. Unsupported kernels or changed historical prefixes use batch evaluation. Typed arrays carry plots, alerts and intents. The chart does not recreate its KLineCharts instance after a script change.
 
 Replay evaluates only completed candles revealed at the current cursor. A restart changes the stream identity and clears worker history eligibility and alert state. Replay results never enter the live alert publisher. The host labels provisional chart output. Backtests use completed candles and the existing paper engine.
 
-Future multi-timeframe and multi-instrument work can extend the explicit market context, keyed by stream identity and timestamp. Historical alignment and shared feed ownership belong in the host adapter before any additional market series reaches the runtime.
+Market requests extend the explicit context with canonical instrument/timeframe snapshots. The compiler schedules the expression graph in that context, and the runtime aligns samples by publication time before returning them to the primary graph. Nested requests are rejected. [Request semantics](script-requests.md)
 
 ## Performance measurements
 
@@ -36,4 +36,18 @@ Local Windows measurements using Node 22.23.5 and deterministic synthetic candle
 | Same update with incremental evaluation | 0.27 ms |
 | Compile the EMA crossover indicator | 0.14 ms |
 
-Run the benchmark with npm exec -- vitest bench --run tests/bench/script.bench.ts. The four-pane Playwright fixture additionally measures time to visible plots and frame cadence with two scripts per pane. It writes the metrics and desktop, mobile and grid screenshots under .qa.
+The table above records the Script 1.0 baseline. With Script 1.1 on the same Node version, the corresponding EMA, multi-indicator and strategy benchmarks measured 0.67 ms, 20.91 ms and 212.92 ms. Pointwise incremental replacement measured 0.32 ms and editor recompilation measured 0.18 ms. The strategy measurements vary with simulator workload.
+
+The 1.1 streaming benchmark replaces the provisional candle of an eight-output script using EMA, MACD, Bollinger Bands, RSI, ATR, highest, VWAP and OBV. These means measure the warm execution kernel with a known unchanged prefix.
+
+| Candles | Provisional replacement | Full evaluation |
+| ---: | ---: | ---: |
+| 5,000 | 0.015 ms | 10.02 ms |
+| 20,000 | 0.026 ms | 46.79 ms |
+| 50,000 | 0.025 ms | 115.19 ms |
+
+The same benchmark measured 118 ms for a 16-candidate search on 2,000 bars and 158 ms for four walk-forward windows with 16 candidates each. These are single-process figures. The browser runs the search independently of the chart thread.
+
+The Chrome inspector fixture measured 29.8 ms elapsed for the first worker reply, including 2.9 ms compiling and 2.1 ms executing. A repeat measured 6.3 ms elapsed, including 1.6 ms executing and a compilation cache hit. The remaining 24.8 ms and 4.7 ms include message transfer, scheduling and other worker overhead.
+
+Run `npm exec -- vitest bench --run tests/bench/script.bench.ts tests/bench/script-expansion.bench.ts`. The four-pane Chrome fixture rendered eight scripts in 788 ms with about 360 candles per pane. The recorded frame intervals were 6.9 ms median and 7.1 ms at the 95th percentile. The browser fixtures write screenshots and timings under `.qa`.

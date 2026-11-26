@@ -140,7 +140,9 @@ describe('Heartchart Script integration', () => {
       history: {},
     }
     expect(parseBackup(backup).preferences.scriptLibrary).toEqual([row])
-    expect(() => parseBackup({ ...backup, preferences: { scriptLastDocument: '__proto__' } })).toThrow('Invalid last')
+    expect(() => parseBackup({ ...backup, preferences: { scriptLastDocument: '__proto__' } })).toThrow(
+      'Invalid last',
+    )
     expect(() =>
       parseBackup({
         ...backup,

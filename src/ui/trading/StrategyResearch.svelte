@@ -135,6 +135,30 @@
     }
   })
 
+  const outOfSample = $derived.by(() => {
+    if (!report?.walk) return
+    const walk = report.walk
+    const starting = report.options.startingCapital
+    let trades = 0
+    let tested = 0
+    const frequency = new Map<string, Map<ParameterValue, number>>()
+    for (const window of walk.windows) {
+      if (!window.testing || !window.selected) continue
+      tested++
+      trades += window.testing.totalTrades
+      for (const [id, value] of Object.entries(window.selected.values)) {
+        const counts = frequency.get(id) ?? new Map<ParameterValue, number>()
+        counts.set(value, (counts.get(value) ?? 0) + 1)
+        frequency.set(id, counts)
+      }
+    }
+    const stability = [...frequency].map(([id, counts]) => ({
+      id,
+      choices: [...counts].sort((a, b) => b[1] - a[1]),
+    }))
+    return { returnPct: ((walk.endingCapital - starting) / starting) * 100, trades, tested, stability }
+  })
+
   function axisValues(selection: Selection, parameter: Parameter): Axis {
     const raw = selection.explicit.trim()
     const values = raw
@@ -532,11 +556,18 @@
           </table>
         </div>
       {/if}
-    {:else if report.walk}
+    {:else if report.walk && outOfSample}
       <div class="walk-summary">
         <strong>{formatted(report.walk.endingCapital)} {report.options.currency}</strong><small
           >Ending out-of-sample capital</small
         >
+        {#if outOfSample.tested}
+          <small>{formatted(outOfSample.returnPct)}% net return</small>
+          {#if report.walk.maxDrawdownPct !== undefined}
+            <small>{formatted(report.walk.maxDrawdownPct)}% max drawdown</small>
+          {/if}
+          <small>{outOfSample.trades} trades across {outOfSample.tested} tested windows</small>
+        {/if}
         {#if report.walk.efficiency !== undefined}<small
             >Walk-forward efficiency {(report.walk.efficiency * 100).toFixed(2)}%</small
           >{/if}
@@ -572,6 +603,23 @@
           >
         </table>
       </div>
+      {#if outOfSample.stability.length}
+        <details>
+          <summary>Parameter stability</summary>
+          <div class="table-wrap">
+            <table aria-label="Walk-forward parameter selections">
+              <thead><tr><th>Parameter</th><th>Selected value</th><th>Windows</th></tr></thead>
+              <tbody>
+                {#each outOfSample.stability as parameter (parameter.id)}
+                  {#each parameter.choices as [value, count] (value)}
+                    <tr><td>{label(parameter.id)}</td><td>{String(value)}</td><td>{count} of {outOfSample.tested}</td></tr>
+                  {/each}
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      {/if}
     {/if}
   {/if}
 </section>

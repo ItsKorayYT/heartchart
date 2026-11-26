@@ -63,7 +63,7 @@ Lookbacks are scalar integers from 1 to 5,000. Pivot offsets and value occurrenc
 | `fill(upper, lower, title="", color="#a78bfa", opacity=20)` | Fill between two series where both are defined |
 | `alertcondition(condition, title, message="")` | Exposes a unique, named alert for opt-in configuration |
 | `strategy.entry(id, direction)` | Requests a simulated long or short entry |
-| `strategy.close(id)` | Requests a simulated close of the position using the same ID |
+| `strategy.close(id, side=na)` | Requests a simulated close of the current position using the same ID. An optional side limits the close to that direction. |
 
 Use `direction.long` or `direction.short`. One position ID is allowed per strategy. Earliest fill is the next eligible candle open. The default reversal policy requires an explicit close. Derivative strategies can opt into next-open reversal. A same-bar conflict between long and short entries leaves the simulator flat. Shorts require a supported derivative market. Stops, targets, leverage, fees and slippage use the existing simulator’s accounting and rules.
 

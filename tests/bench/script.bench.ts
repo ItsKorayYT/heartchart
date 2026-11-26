@@ -111,7 +111,7 @@ describe('Heartchart Script measured runtime', () => {
   bench(
     'Editor recompilation · EMA crossover example',
     () => {
-      compile(examples[4].source)
+      compile(examples.find((example) => example.name === 'EMA Crossover')!.source)
     },
     opts,
   )
