@@ -11,6 +11,7 @@ import {
 } from './runtime'
 
 export function supportsStreamingTa(program: CompiledScript) {
+  if (program.stateful?.length || program.effects.some((effect) => effect.name.startsWith('draw.'))) return false
   let found = false
   for (const { operation } of program.instructions) {
     if (operation.op === 'request' || operation.op === 'market' && ['funding_rate', 'open_interest'].includes(operation.name)) return false
@@ -39,6 +40,7 @@ export function executeStreaming(program: CompiledScript, bars: ScriptBar[], inp
  * Technical-analysis kernels use their original batch calculations.
  */
 export function lookbackFor(program: CompiledScript): number | undefined {
+  if (program.stateful?.length || program.effects.some((effect) => effect.name.startsWith('draw.'))) return undefined
   const depths: number[] = []
   for (const { operation } of program.instructions) {
     if (operation.op === 'request') return undefined

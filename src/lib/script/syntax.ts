@@ -80,7 +80,7 @@ export function tokenize(source: string): Token[] {
         const number = rest.match(/^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/)?.[0]
         const word = rest.match(/^[A-Za-z_][A-Za-z_0-9]*/)?.[0]
         const string = rest.match(/^"(?:[^"\\]|\\.)*"/)?.[0]
-        const operator = rest.match(/^(?:==|!=|>=|<=|&&|\|\||[()[\].,+*/%^<>=!?:-])/)?.[0]
+        const operator = rest.match(/^(?::=|==|!=|>=|<=|&&|\|\||[()[\].,+*/%^<>=!?:-])/)?.[0]
         if (number) {
           emit('number', number, at)
           i += number.length
@@ -131,6 +131,8 @@ export type Expr =
 export type Argument = { name?: string; value: Expr; at: Location }
 export type Statement =
   | { kind: 'let'; name: string; value: Expr; at: Location }
+  | { kind: 'state'; name: string; annotation?: string; value: Expr; at: Location }
+  | { kind: 'update'; name: string; value: Expr; at: Location }
   | { kind: 'function'; name: string; parameters: string[]; body: Expr; at: Location }
   | { kind: 'effect'; value: Expr; at: Location }
   | { kind: 'if'; test: Expr; yes: Statement[]; no: Statement[]; at: Location }
@@ -290,7 +292,18 @@ export function parse(source: string): Statement[] {
         statements.push(node({ kind: 'if', test, yes, no, at }))
         continue
       }
-      if (match('fn')) {
+      if (match('var') && tokens[index + 1]?.kind === 'word') {
+        take()
+        const first = kind('word', 'Expected a persistent variable name.')
+        const annotation = peek().kind === 'word' ? first.text : undefined
+        const name = annotation ? take() : first
+        if (reserved.has(name.text)) fail(name, 'Reserved variable name.')
+        expect('=')
+        statements.push(node({ kind: 'state', name: name.text, annotation, value: expression(0), at }))
+      } else if (at.kind === 'word' && tokens[index + 1]?.text === ':=') {
+        take(); take()
+        statements.push(node({ kind: 'update', name: at.text, value: expression(0), at }))
+      } else if (match('fn')) {
         take()
         const name = kind('word', 'Expected a function name.')
         if (reserved.has(name.text)) fail(name, 'Reserved function name.')

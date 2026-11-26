@@ -23,7 +23,7 @@
       label,
       type: 'variable',
     })),
-    ...['if', 'else', 'fn', 'true', 'false', 'na', 'and', 'or', 'not'].map((label) => ({
+    ...['if', 'else', 'fn', 'var', 'true', 'false', 'na', 'and', 'or', 'not'].map((label) => ({
       label,
       type: 'keyword',
     })),
@@ -42,7 +42,7 @@
         const name = (word as RegExpMatchArray)[0]
         if (known.has(name)) return 'builtin'
         if (marketKinds.has(name) || metadata.has(name) || constants.has(name)) return 'variableName'
-        if (/^(if|else|fn|and|or|not)$/.test(name)) return 'keyword'
+        if (/^(if|else|fn|var|and|or|not)$/.test(name)) return 'keyword'
         if (/^(true|false|na)$/.test(name)) return 'atom'
         return null
       }

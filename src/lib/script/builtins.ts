@@ -1,6 +1,8 @@
+import { drawingFunctions } from './drawing'
+import { arrayFunctions, type CollectionKind } from './collections'
 import type { Literal } from './syntax'
 
-export type Kind = 'number' | 'boolean' | 'string' | 'color' | 'missing'
+export type Kind = 'number' | 'boolean' | 'string' | 'color' | 'missing' | CollectionKind
 type Expected = Kind | 'any' | 'source'
 export interface Parameter {
   name: string
@@ -65,6 +67,7 @@ export const constants = new Map<string, Literal>([
   ['direction.short', 'short'],
 ])
 export const signatures = new Map<string, Signature>([
+  ...drawingFunctions,
   ['indicator', effect(scalar('title', 'string'), scalar('overlay', 'boolean', false))],
   [
     'strategy',
@@ -291,4 +294,4 @@ export const reference = [
       )
       .join(', ') +
     ')',
-}))
+})).concat([...arrayFunctions.values()].map(({ name, usage }) => ({ name: 'array.' + name, usage })))

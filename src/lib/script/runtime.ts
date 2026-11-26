@@ -3,6 +3,8 @@ import { alignRequest, resolveMarketRequest, type RequestedSeries } from './mark
 import { isColor, validInput } from './builtins'
 import type { CompiledScript } from './compiler'
 import { calculateTa, finite, sample, type Data, type Samples } from './ta'
+import { collectionCall, isCollection, isCollectionKind, type Collection } from './collections'
+import { updateDrawing, type ScriptDrawing } from './drawing'
 import { runKernel, type KernelState } from './ta-stream'
 import { fail, limits, type Literal, type Location } from './syntax'
 
@@ -60,6 +62,7 @@ export const createRuntimeFrame = (): RuntimeFrame => ({ committed: 0, values: [
 export interface ScriptResult {
   plots: ScriptPlot[]
   alerts: ScriptAlert[]
+  drawings?: ScriptDrawing[]
   /** Bit 1 long, bit 2 short, bit 4 close. */
   intents?: Uint8Array
   length: number
@@ -257,7 +260,9 @@ export function execute(
   const inputTable = new Map(program.inputs.map((input) => [input.id, input]))
   const values: Data[] = frame?.values ?? []
   const schedule = control.projection?.dependencies ?? program.required ?? program.instructions.keys()
+  const stateful = new Set(program.stateful)
   for (const index of schedule) {
+    if (stateful.has(index)) continue
     const { operation: op, type, series, at: location } = program.instructions[index]
     at = location
     charge(1)
@@ -346,6 +351,47 @@ export function execute(
     }
   }
 
+  if (!control.projection && program.stateful?.length) {
+    type Value = Literal | Collection
+    const cells = new Map<number, Value>()
+    const live: Value[] = []
+    const required = program.required && new Set(program.required)
+    const evaluation = required ? program.stateful.filter((index) => required.has(index)) : program.stateful
+    for (const index of evaluation) {
+      if (isCollectionKind(program.instructions[index].type)) continue
+      allocate(length)
+      values[index] = Array(length)
+    }
+    const read = (index: number, bar: number) => stateful.has(index) ? live[index] : sample(values[index], bar)
+    for (let bar = 0; bar < length; bar++) {
+      charge(evaluation.length)
+      for (const index of evaluation) {
+        const { operation, type, at: location } = program.instructions[index]
+        at = location
+        let value: Value
+        if (operation.op === 'cell') {
+          if (!cells.has(operation.id) && (operation.guard === undefined || read(operation.guard, bar) === true))
+            cells.set(operation.id, read(operation.initial, bar))
+          value = cells.get(operation.id)
+        } else if (operation.op === 'array') {
+          value = operation.guard === undefined || read(operation.guard, bar) === true
+            ? collectionCall(operation.name, operation.args.map((id) => read(id, bar)), charge, (message) => fail(at, message))
+            : undefined
+        } else if (operation.op === 'history') {
+          value = sample(values[operation.base], bar - operation.distance)
+        } else if (operation.op === 'call') {
+          const [a, b, c, d] = operation.args.map((id) => read(id, bar))
+          if (operation.name === '?:') value = a === true ? b : a === false ? c : undefined
+          else if (operation.name === 'nz') value = a ?? b
+          else value = point(operation.name, a as Literal, b as Literal, c as Literal, d as Literal)
+        }
+        if (typeof value === 'number') value = finite(value)
+        live[index] = value
+        if (!isCollectionKind(type)) (values[index] as Samples)[bar] = isCollection(value) ? undefined : value
+      }
+      for (const [id, writer] of program.cells.entries()) if (cells.has(id)) cells.set(id, read(writer, bar))
+    }
+  }
   const plots: ScriptPlot[] = [],
     alerts: ScriptAlert[] = []
   if (control.projection) {
@@ -369,7 +415,20 @@ export function execute(
       return typeof v === 'number' && Number.isFinite(v) ? v : NaN
     }, prior)
   }
+  const drawingEffects = program.effects.filter((effect) => effect.name.startsWith('draw.'))
+  const drawings = new Map<string, ScriptDrawing>()
+  if (drawingEffects.length) {
+    for (let i = 0; i < length; i++) {
+      charge(drawingEffects.length)
+      for (const effect of drawingEffects) {
+        at = effect.at
+        if (effect.guard !== undefined && sample(values[effect.guard], i) !== true) continue
+        updateDrawing(drawings, effect.name.slice(5), effect.args.map((id) => sample(values[id], i)), (message) => fail(at, message))
+      }
+    }
+  }
   for (const effect of program.effects) {
+    if (effect.name.startsWith('draw.')) continue
     at = effect.at
     charge(span)
     const args = effect.args.map((id) => values[id])
@@ -446,7 +505,8 @@ export function execute(
     })
   }
   charge(0)
-  const result = { plots, alerts, intents, length, confirmedCount }
+  const result = { plots, alerts, intents, length, confirmedCount,
+    ...(drawingEffects.length ? { drawings: [...drawings.values()] } : {}) }
   if (frame) { frame.committed = confirmedCount; frame.result = result }
   return result
 }
