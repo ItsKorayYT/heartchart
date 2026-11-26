@@ -240,6 +240,7 @@ describe('settings and pipeline', () => {
     expect(kagiResult.capabilities.profiles).toBe(false)
     expect(kagiResult.capabilities.comparison).toBe(false)
     expect(kagiResult.capabilities.indicators).toBe(false)
+    expect(kagiResult.capabilities.timeAxis).toBe(false)
   })
 
   it('separates transformed display prices from executable raw prices', () => {

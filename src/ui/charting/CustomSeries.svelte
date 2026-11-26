@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Chart } from 'klinecharts'
   import type { ChartingSettings, TransformResult } from '../../lib/charting/types'
+  import { emptyCapabilities } from '../../lib/charting/types'
   import type { Appearance } from '../../lib/studies'
 
   let {
@@ -45,10 +46,10 @@
     if (!plot || !element || !plot.width || !plot.height) return
     const outer = host.getBoundingClientRect()
     const area = {
-      x: plot.left - outer.left,
-      y: plot.top - outer.top,
-      width: plot.width,
-      height: plot.height,
+      x: 0,
+      y: 0,
+      width: outer.width,
+      height: outer.height,
     }
     frame = area
     const dpr = window.devicePixelRatio || 1
@@ -60,7 +61,7 @@
     ctx.clearRect(0, 0, area.width, area.height)
     ctx.save()
     ctx.beginPath()
-    ctx.rect(0, 0, area.width, area.height)
+    ctx.rect(0, 0, plot.width, plot.height)
     ctx.clip()
     const type = settings.type
     const bars = chart.getDataList()
@@ -71,6 +72,43 @@
     else if (type === 'baseline') drawBaseline(ctx, bars, range)
     else if (type === 'highLow') drawHighLow(ctx, bars, range)
     ctx.restore()
+    if (!emptyCapabilities(type).timeAxis) drawObservationAxis(ctx, bars, range, area, plot.height)
+  }
+
+  /**
+   * Non-time representations hide KLineChart's date labels and print their own
+   * observation-order labels inside the plot, so the axis cannot be mistaken for
+   * elapsed time.
+   */
+  function drawObservationAxis(
+    ctx: CanvasRenderingContext2D,
+    bars: ReturnType<Chart['getDataList']>,
+    range: { from: number; to: number },
+    area: { width: number; height: number },
+    plotHeight: number,
+  ) {
+    void plotHeight
+    const from = Math.max(0, range.from)
+    const to = Math.min(bars.length, range.to)
+    if (to <= from) return
+    const count = to - from
+    const step = Math.max(1, Math.ceil(count / 12))
+    // Always reserve the bottom strip of the plot for observation labels. This
+    // also removes any time-axis pixels left behind by a representation switch.
+    const stripTop = Math.max(0, area.height - 30)
+    ctx.fillStyle = appearance.background
+    ctx.fillRect(0, stripTop, area.width, area.height - stripTop)
+    ctx.fillStyle = appearance.axisColor
+    ctx.globalAlpha = 0.9
+    ctx.font = '9px IBM Plex Mono, monospace'
+    ctx.textAlign = 'center'
+    for (let index = from; index < to; index += step) {
+      const x = point(bars[index].timestamp, bars[index].close)?.x
+      if (x === undefined) continue
+      ctx.fillText('#' + (index + 1), x, area.height - 9)
+    }
+    ctx.globalAlpha = 1
+    ctx.textAlign = 'start'
   }
 
   function drawKagi(ctx: CanvasRenderingContext2D, data: TransformResult) {

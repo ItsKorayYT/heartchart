@@ -188,6 +188,7 @@
   )
   const capabilities = $derived(series?.capabilities ?? emptyCapabilities(effectiveType))
   const customRenderer = $derived(customChartTypes.includes(charting.type))
+  const observationOrder = $derived(!emptyCapabilities(charting.type).timeAxis)
   const enabledStudies = $derived(
     !capabilities.indicators
       ? []
@@ -484,6 +485,9 @@
   })
   $effect(() => {
     chart?.setStyles(chartStyles(appearance, charting))
+    // A representation switch can change the x-axis height (time vs observation
+    // order). Repaint the full canvas so no time-axis pixels remain.
+    chart?.resize()
   })
   $effect(() => {
     feed?.setCharting(charting)
@@ -589,6 +593,7 @@
   })
   $effect(() => {
     void series
+    void observationOrder
     chart?.setTimezone(
       appearance.zone === 'local'
         ? Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -597,6 +602,18 @@
     const use12 = appearance.hour12
     chart?.setFormatter({
       formatDate: ({ dateTimeFormat, timestamp, template }) => {
+        if (observationOrder) {
+          const bars = chart?.getDataList() ?? []
+          if (!bars.length) return '#1'
+          let low = 0
+          let high = bars.length - 1
+          while (low < high) {
+            const mid = (low + high) >> 1
+            if (bars[mid].timestamp < timestamp) low = mid + 1
+            else high = mid
+          }
+          return '#' + (low + 1)
+        }
         const synthetic = series?.xLabels?.get(timestamp)
         if (synthetic) return synthetic
         const normal = utils.formatDate(dateTimeFormat, timestamp, template)
@@ -611,6 +628,8 @@
         )
       },
     })
+    // KLineChart caches axis labels; force a redraw after changing the formatter.
+    chart?.resize()
   })
   $effect(() => {
     chart?.overrideYAxis({
@@ -1023,8 +1042,11 @@
     bind:this={host}
     style:visibility={status.kind === 'loading' ? 'hidden' : 'visible'}
   ></div>
-  {#if chart && customRenderer && (status.kind === 'ready' || status.kind === 'cached')}
+  {#if chart && (customRenderer || observationOrder) && (status.kind === 'ready' || status.kind === 'cached')}
     <CustomSeries {chart} {host} result={series} settings={charting} {appearance} latest={last} />
+  {/if}
+  {#if observationOrder}
+    <div class="observation-axis-cover" aria-hidden="true"></div>
   {/if}
   {#if chart && capabilities.comparison && comparisons?.length && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
     <ComparisonOverlay
@@ -1243,6 +1265,15 @@
 
 <style>
   .plot { position: relative; }
+  .observation-axis-cover {
+    position: absolute;
+    z-index: 1;
+    inset-inline: 0;
+    bottom: 0;
+    height: 30px;
+    background: var(--chart-bg);
+    pointer-events: none;
+  }
   .chart-kind { padding: 1px 5px; border: 1px solid #7b6bb3; border-radius: 3px; color: #c9bdf7; font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; }
   .chart-warning { color: #d9b37e; font-size: 9px; }
   .chart-note { position: absolute; z-index: 4; inset-inline-start: 8px; bottom: 4px; max-width: min(560px, calc(100% - 120px)); padding: 3px 6px; border: 1px solid var(--edge); border-radius: 3px; color: var(--muted); background: color-mix(in srgb, var(--chart-bg) 88%, transparent); font-size: 9px; pointer-events: none; }

@@ -162,8 +162,8 @@ export function resolveRenkoBrickSize(rows: Candle[], settings: ChartingSettings
   // A zero fixed size would generate no bricks; use a documented fallback
   // instead of silently rendering a flat chart.
   return {
-    size: Math.max(EPS, first * 0.005),
-    note: 'No fixed brick size was set; using 0.5% of the first source price.',
+    size: Math.max(EPS, first * 0.001),
+    note: 'No fixed brick size was set; using 0.1% of the first source price.',
   }
 }
 
@@ -284,11 +284,11 @@ export function rangeBars(input: Candle[], settings: ChartingSettings['rangeBars
   const cap = emptyCapabilities('rangeBars')
   if (use.length < 2) return emptyResult('rangeBars', cap, rows, 'Not enough confirmed source bars for range bars.', includeProvisional)
   const first = sourceValue(use[0], settings.source)
-  const range = settings.range > 0 ? settings.range : Math.max(EPS, first * 0.0025)
+  const range = settings.range > 0 ? settings.range : Math.max(EPS, first * 0.001)
   const note =
     settings.range > 0
       ? 'Close-based range approximation: bars close at observed source prices; intrabar path is unknown.'
-      : 'No range was set; using 0.25% of the first source price. Close-based approximation.'
+      : 'No range was set; using 0.1% of the first source price. Close-based approximation.'
   const bars: TransformedBar[] = []
   let open = first
   let high = first

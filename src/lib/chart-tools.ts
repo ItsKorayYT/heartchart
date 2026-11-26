@@ -16,7 +16,7 @@ import { AdvancedStudyRunner, advancedOptions, advancedStudies, trimNativeTrix }
 import { sourcePrice, type AdvancedContext, type AdvancedResult, type AdvancedStudy } from './advanced-study-types'
 import { alignAnalytics, type AnalyticsMetric, type AnalyticsPoint } from './analytics'
 import type { Interval } from './market'
-import { customChartTypes, type ChartingSettings } from './charting/types'
+import { customChartTypes, emptyCapabilities, type ChartingSettings } from './charting/types'
 const analyticsSeries = { funding: 'HEARTCHART_FUNDING', interest: 'HEARTCHART_OPEN_INTEREST' } as const
 type PanelData = { interval: Interval; rows: AnalyticsPoint[]; cutoff?: number }
 let registered = false
@@ -88,6 +88,7 @@ export function chartStyles(a: Appearance, charting?: ChartingSettings): DeepPar
         ? 'candles'
         : a.mode
   const custom = customChartTypes.includes(type)
+  const observationOrder = charting ? !emptyCapabilities(charting.type).timeAxis : false
   const hollow = type === 'hollow'
   const barColors = custom
     ? {
@@ -203,7 +204,12 @@ export function chartStyles(a: Appearance, charting?: ChartingSettings): DeepPar
       },
       lastValueMark: { show: false },
     },
-    xAxis: { ...axis, show: a.timeAxis, size: a.timeAxis ? 29 : 0 },
+    xAxis: {
+      ...axis,
+      show: a.timeAxis && !observationOrder,
+      size: a.timeAxis ? (observationOrder ? 0 : 29) : 0,
+      tickText: { ...text, show: a.timeAxis && !observationOrder },
+    },
     yAxis: { ...axis, size: 72 },
     separator: { color: a.gridColor, size: 1 },
     crosshair: {

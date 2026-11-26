@@ -134,7 +134,7 @@ export const defaultCharting: ChartingSettings = {
   pointFigure: {
     boxMode: 'percent',
     boxSize: 0,
-    boxPercent: 1,
+    boxPercent: 0.25,
     reversal: 3,
     source: 'close',
   },
@@ -324,7 +324,7 @@ export function emptyCapabilities(type: ChartType): ChartCapabilities {
   const custom = customChartTypes.includes(type)
   const structural = type === 'kagi' || type === 'pointFigure'
   return {
-    timeAxis: !synthetic,
+    timeAxis: !synthetic && !structural,
     indicators: !structural,
     volumeStudies: !structural,
     drawings: !structural,
