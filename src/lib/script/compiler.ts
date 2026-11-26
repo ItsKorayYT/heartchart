@@ -1,0 +1,269 @@
+
+import { constants, inputSignatures, isColor, marketKinds, metadata, signatures, sources, validInput,
+  type Input, type InputKind, type Kind, type Signature } from './builtins'
+import { fail, limits, parse, type Expr, type Literal, type Location, type Statement } from './syntax'
+
+export const runtimeVersion = '1.0.0'
+type Type = Kind | Readonly<Record<string, Kind>>
+export type Operation =
+  | { op: 'literal'; value: Literal }
+  | { op: 'market' | 'metadata' | 'input'; name: string }
+  | { op: 'history'; base: number; distance: number }
+  | { op: 'field'; base: number; name: string }
+  | { op: 'call'; name: string; args: number[] }
+export interface Instruction {
+  operation: Operation
+  type: Type
+  series: boolean
+  at: Location
+}
+export interface Effect {
+  id: string
+  name: string
+  args: number[]
+  guard?: number
+  at: Location
+}
+export interface CompiledScript {
+  title: string
+  kind: 'indicator' | 'strategy'
+  overlay: boolean
+  strategy?: {
+    capital: number; size: number; sizeMode: 'percentEquity' | 'fixedNotional' | 'fixedQty'
+    stopLoss: number; takeProfit: number; feeBps?: number; slippageBps?: number; leverage: number
+  }
+  inputs: Input[]
+  alertNames: string[]
+  instructions: Instruction[]
+  effects: Effect[]
+}
+
+export function compile(source: string): CompiledScript {
+  const statements = parse(source)
+  const start = statements[0]?.at ?? { line: 1, column: 1, offset: 0 }
+  const instructions: Instruction[] = []
+  const effects: Effect[] = []
+  const inputs: Input[] = []
+  const alertNames: string[] = []
+  const interned = new Map<string, number>()
+  function emit(operation: Operation, type: Type, series: boolean, at: Location) {
+    const key = JSON.stringify(operation)
+    const existing = interned.get(key)
+    if (existing !== undefined) return existing
+    if (instructions.length >= limits.nodes * 2) fail(at, 'Script exceeds the compiled complexity limit.')
+    const index = instructions.push({ operation, type, series, at }) - 1
+    interned.set(key, index)
+    return index
+  }
+  const literal = (value: Literal, at: Location) =>
+    emit({ op: 'literal', value }, value === undefined ? 'missing' : isColor(value) ? 'color' : typeof value as Kind, false, at)
+  const actual = (id: number) => instructions[id].type
+  const hasSeries = (args: number[]) => args.some((id) => instructions[id].series)
+  const call = (name: string, args: number[], type: Type, at: Location, series = hasSeries(args)) =>
+    emit({ op: 'call', name, args }, type, series, at)
+  function verify(id: number, desired: string, at: Location, label: string) {
+    const type = actual(id)
+    if ((desired === 'any' && typeof type === 'string') || type === desired || type === 'missing' ||
+      (desired === 'string' && type === 'color')) return
+    fail(at, label + ' expects ' + desired + ', got ' + (typeof type === 'string' ? type : 'a record') + '.')
+  }
+  function compatible(left: Type, right: Type, at: Location): Kind {
+    if (typeof left !== 'string' || typeof right !== 'string') fail(at, 'Select a field from the result first.')
+    if (left === right || right === 'missing') return left
+    if (left === 'missing') return right
+    if ([left, right].every((kind) => kind === 'color' || kind === 'string')) return 'string'
+    fail(at, 'Incompatible types ' + left + ' and ' + right + '.')
+  }
+  function constant(id: number, at: Location): Literal {
+    const operation = instructions[id].operation
+    if (operation.op === 'literal') return operation.value
+    if (operation.op === 'call' && ['u-', 'u+'].includes(operation.name)) {
+      const value = constant(operation.args[0], at)
+      if (typeof value === 'number') return operation.name === 'u-' ? -value : value
+    }
+    fail(at, 'A literal value is required here.')
+  }
+  function argsFor(expr: Extract<Expr, { kind: 'call' }>, signature: Signature, scope: Scope) {
+    const slots: (number | undefined)[] = Array(signature.parameters.length).fill(undefined)
+    let named = false
+    for (const [index, arg] of expr.args.entries()) {
+      if (!arg.name && named) fail(arg.at, 'Put positional arguments before named arguments.')
+      named ||= !!arg.name
+      const slot = arg.name ? signature.parameters.findIndex((p) => p.name === arg.name) : index
+      const parameter = signature.parameters[slot]
+      if (!parameter) fail(arg.at, arg.name ? 'Unknown argument ' + arg.name + '.' : 'Too many arguments.')
+      if (slots[slot] !== undefined) fail(arg.at, 'Duplicate argument ' + parameter.name + '.')
+      if (parameter.type === 'source') {
+        if (arg.value.kind !== 'name' || !sources.some((source) => arg.value.kind === 'name' && source === arg.value.name))
+          fail(arg.at, 'Choose a built-in price source.')
+        slots[slot] = literal(arg.value.name, arg.at)
+      } else {
+        const value = expression(arg.value, scope)
+        verify(value, parameter.type, arg.at, parameter.name)
+        if (parameter.scalar && instructions[value].series) fail(arg.at, parameter.name + ' must be scalar.')
+        slots[slot] = value
+      }
+    }
+    return slots.map((value, i) => {
+      if (value !== undefined) return value
+      const parameter = signature.parameters[i]
+      if (!Object.hasOwn(parameter, 'default')) fail(expr.at, 'Missing argument ' + parameter.name + '.')
+      return literal(parameter.default, expr.at)
+    })
+  }
+  type Scope = Map<string, number>
+  function expression(expr: Expr, scope: Scope): number {
+    const at = expr.at
+    switch (expr.kind) {
+      case 'literal': return literal(expr.value, at)
+      case 'name': {
+        const binding = scope.get(expr.name)
+        if (binding !== undefined) return binding
+        const type = marketKinds.get(expr.name)
+        if (type) return emit({ op: 'market', name: expr.name }, type, true, at)
+        if (metadata.has(expr.name)) return emit({ op: 'metadata', name: expr.name }, 'string', false, at)
+        fail(at, 'Unknown name ' + expr.name + '.')
+      }
+      case 'field': {
+        if (expr.base.kind === 'name') {
+          const name = expr.base.name + '.' + expr.name
+          if (constants.has(name)) return literal(constants.get(name), at)
+        }
+        const base = expression(expr.base, scope)
+        const type = actual(base)
+        if (typeof type === 'string' || !Object.hasOwn(type, expr.name))
+          fail(at, 'Unknown result field ' + expr.name + '.')
+        return emit({ op: 'field', base, name: expr.name }, type[expr.name], instructions[base].series, at)
+      }
+      case 'history': {
+        const base = expression(expr.base, scope)
+        verify(base, 'any', at, 'History')
+        if (!instructions[base].series) fail(at, 'History requires a series.')
+        const distance = constant(expression(expr.offset, scope), at)
+        if (typeof distance !== 'number' || !Number.isSafeInteger(distance) || distance < 0 || distance > limits.bars)
+          fail(at, 'History offset must be an integer from 0 to 50,000.')
+        return emit({ op: 'history', base, distance }, actual(base), true, at)
+      }
+      case 'unary': {
+        const value = expression(expr.value, scope)
+        const type = ['-', '+'].includes(expr.op) ? 'number' : 'boolean'
+        verify(value, type, at, expr.op)
+        return call('u' + expr.op, [value], type, at)
+      }
+      case 'binary': {
+        const left = expression(expr.left, scope), right = expression(expr.right, scope)
+        const logical = ['and', 'or', '&&', '||'].includes(expr.op)
+        const equality = expr.op === '==' || expr.op === '!='
+        const comparison = ['<', '<=', '>', '>='].includes(expr.op)
+        if (equality) compatible(actual(left), actual(right), at)
+        else for (const id of [left, right]) verify(id, logical ? 'boolean' : 'number', at, expr.op)
+        return call(expr.op, [left, right], logical || comparison || equality ? 'boolean' : 'number', at)
+      }
+      case 'choice': {
+        const test = expression(expr.test, scope)
+        verify(test, 'boolean', at, 'Conditional')
+        const yes = expression(expr.yes, scope), no = expression(expr.no, scope)
+        return call('?:', [test, yes, no], compatible(actual(yes), actual(no), at), at)
+      }
+      case 'call': {
+        const signature = signatures.get(expr.name)
+        if (!signature || signature.effect) fail(at, 'Unknown value function ' + expr.name + '.')
+        const args = argsFor(expr, signature, scope)
+        const result = signature.returns === 'same' ? compatible(actual(args[0]), actual(args[1]), at) : signature.returns
+        return call(expr.name, args, result, at, signature.series || hasSeries(args))
+      }
+    }
+  }
+
+  const header = statements.shift()
+  if (header?.kind !== 'effect' || header.value.kind !== 'call' ||
+    (header.value.name !== 'indicator' && header.value.name !== 'strategy')) {
+    fail(start, 'Start with indicator("Name") or strategy("Name").')
+  }
+  const kind = header.value.name
+  const options = argsFor(header.value, signatures.get(kind)!, new Map()).map((arg) => constant(arg, start))
+  const title = options[0]
+  if (typeof title !== 'string' || !title.trim()) fail(start, 'Script title cannot be empty.')
+  const overlay = options[kind === 'strategy' ? 2 : 1]
+  if (typeof overlay !== 'boolean') fail(start, 'Overlay requires true or false.')
+  const program: CompiledScript = { kind, title, overlay, inputs, alertNames, instructions, effects }
+  if (kind === 'strategy') {
+    const [, capital, , size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage] = options
+    if (typeof capital !== 'number' || capital <= 0 || typeof size !== 'number' || size <= 0 ||
+      (sizeMode !== 'percentEquity' && sizeMode !== 'fixedNotional' && sizeMode !== 'fixedQty') ||
+      (sizeMode === 'percentEquity' && size > 100) ||
+      typeof stopLoss !== 'number' || stopLoss < 0 || stopLoss >= 100 ||
+      typeof takeProfit !== 'number' || takeProfit < 0 || takeProfit >= 100 ||
+      (feeBps !== undefined && (typeof feeBps !== 'number' || feeBps < 0 || feeBps > 10_000)) ||
+      (slippageBps !== undefined && (typeof slippageBps !== 'number' || slippageBps < 0 || slippageBps >= 10_000)) ||
+      typeof leverage !== 'number' || leverage < 1 || leverage > 100)
+      fail(start, 'Invalid strategy capital, sizing, risk, fees, slippage or leverage.')
+    program.strategy = { capital, size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage }
+  }
+  function declareInput(expr: Extract<Expr, { kind: 'call' }>, name: string, scope: Scope) {
+    const kind = expr.name.slice('input.'.length) as InputKind
+    const signature = inputSignatures.get(kind)
+    if (!signature) fail(expr.at, 'Unknown input type ' + kind + '.')
+    const [value, title, third, fourth, fifth] = argsFor(expr, signature, scope).map((arg) => constant(arg, expr.at))
+    const numeric = kind === 'int' || kind === 'float'
+    const input: Input = { id: name, kind, default: value as Input['default'], title: String(title || name),
+      description: String((numeric ? fifth : third) ?? ''), min: numeric ? third as number | undefined : undefined,
+      max: numeric ? fourth as number | undefined : undefined }
+    if (!validInput(input, value)) fail(expr.at, 'Input default or range is invalid.')
+    inputs.push(input)
+    return emit({ op: 'input', name }, signature.returns as Kind, !!signature.series, expr.at)
+  }
+  const entryIds = new Set<string>(), closeIds = new Map<string, Location>()
+  function block(statements: Statement[], scope: Scope, guard?: number) {
+    for (const stmt of statements) {
+      if (stmt.kind === 'let') {
+        if (scope.has(stmt.name) || marketKinds.has(stmt.name) || metadata.has(stmt.name) ||
+          signatures.has(stmt.name) || ['input', 'ta', 'math', 'color', 'direction'].includes(stmt.name))
+          fail(stmt.at, 'Name ' + stmt.name + ' is already defined or reserved.')
+        const initializer = stmt.value
+        const isInput = initializer.kind === 'call' && initializer.name.startsWith('input.')
+        if (isInput && guard !== undefined) fail(stmt.at, 'Declare inputs at the top level.')
+        const value = isInput ? declareInput(initializer, stmt.name, scope) : expression(initializer, scope)
+        scope.set(stmt.name, value)
+        continue
+      }
+      if (stmt.kind === 'if') {
+        const test = expression(stmt.test, scope)
+        verify(test, 'boolean', stmt.at, 'If')
+        const yes = call('if-true', [test], 'boolean', stmt.at)
+        const no = call('if-false', [test], 'boolean', stmt.at)
+        const mask = (branch: number) => guard === undefined ? branch : call('and', [guard, branch], 'boolean', stmt.at)
+        block(stmt.yes, new Map(scope), mask(yes))
+        if (stmt.no.length) block(stmt.no, new Map(scope), mask(no))
+        continue
+      }
+      const expr = stmt.value
+      if (expr.kind !== 'call') fail(stmt.at, 'Expected a plot, alert or strategy statement.')
+      const signature = signatures.get(expr.name)
+      if (!signature?.effect || expr.name === 'indicator' || expr.name === 'strategy')
+        fail(expr.at, 'Unknown statement ' + expr.name + '.')
+      const args = argsFor(expr, signature, scope)
+      if (expr.name === 'alertcondition') {
+        const name = constant(args[1], expr.at)
+        if (typeof name !== 'string' || !name.trim() || alertNames.includes(name))
+          fail(expr.at, 'Alert titles must be nonempty and unique.')
+        alertNames.push(name)
+      }
+      if (expr.name.startsWith('strategy.')) {
+        if (kind !== 'strategy') fail(expr.at, 'Strategy orders require a strategy declaration.')
+        const id = constant(args[0], expr.at)
+        if (typeof id !== 'string' || !id.trim()) fail(expr.at, 'Order ID must be a nonempty string.')
+        if (expr.name === 'strategy.entry') {
+          const direction = constant(args[1], expr.at)
+          if (direction !== 'long' && direction !== 'short') fail(expr.at, 'Expected direction.long or direction.short.')
+          entryIds.add(id)
+        } else closeIds.set(id, expr.at)
+      }
+      effects.push({ id: String(effects.length), name: expr.name, args, guard, at: expr.at })
+    }
+  }
+  block(statements, new Map())
+  if (entryIds.size > 1) fail(start, 'A strategy uses one position ID.')
+  for (const [id, at] of closeIds) if (!entryIds.has(id)) fail(at, 'No entry uses position ID ' + id + '.')
+  return program
+}
