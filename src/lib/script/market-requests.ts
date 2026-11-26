@@ -114,6 +114,8 @@ export async function loadRequestedSeries(
         return {
           market: target.market, timeframe: target.timeframe, bars: rows, symbol: instrument.symbol,
           exchange: instrument.exchange, market_type: instrument.type, quote: instrument.quote,
+          tick_size: instrument.tickSize > 0 ? instrument.tickSize : undefined,
+          quantity_precision: instrument.sizePrecision >= 0 ? instrument.sizePrecision : undefined,
           volumeAvailable: !instrument.synthetic && supportsVolume(instrument), delay,
         } satisfies RequestedSeries
       })

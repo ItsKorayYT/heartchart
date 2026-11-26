@@ -606,7 +606,8 @@
     const evaluatedAt = funding || interest ? visible.map((bar) => Math.min(cutoff, candleEnd(bar.timestamp, interval))) : undefined
     return { bars: visible, context: { confirmedCount, volumeAvailable: volumeAvailable && !instrument.synthetic,
       symbol: instrument.symbol, market_type: instrument.type, exchange: instrument.exchange, timeframe: interval,
-      marketKey: market, quote: instrument.quote, asOf: cutoff, funding, interest, evaluatedAt } }
+      marketKey: market, quote: instrument.quote, tick_size: instrument.tickSize > 0 ? instrument.tickSize : undefined,
+      quantity_precision: instrument.sizePrecision >= 0 ? instrument.sizePrecision : undefined, asOf: cutoff, funding, interest, evaluatedAt } }
   }
   export function selectObject(id: string) {
     book?.select(id)

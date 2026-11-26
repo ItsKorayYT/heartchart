@@ -1,6 +1,7 @@
 import { atr, emaValues, rsiValues, smaValues, supertrend, type Series } from '../backtest/indicators'
 import { regression, rollingMoments } from '../advanced-math'
 import { extrema, rollingAverage, technicalStudy, wilder } from '../technical-studies'
+import { additionalTa, extraTa } from './extra-ta'
 import type { ScriptBar } from './runtime'
 import type { Literal } from './syntax'
 
@@ -21,6 +22,7 @@ export function calculateTa(
   charge: (cost: number) => void,
   invalid: (message: string) => never,
 ): Data {
+  if (extraTa.has(name)) return additionalTa(name, args, bars, volume, charge, invalid)
   const n = bars.length
   const each = <T>(f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i))
   const numbers = (arg: number): Series =>

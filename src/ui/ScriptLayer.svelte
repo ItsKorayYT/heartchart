@@ -187,6 +187,8 @@
               timeframe: frame,
               marketKey: market.key,
               quote: market.quote,
+              tick_size: market.tickSize > 0 ? market.tickSize : undefined,
+              quantity_precision: market.sizePrecision >= 0 ? market.sizePrecision : undefined,
               asOf: clock,
               requested: external?.series,
               volumeAvailable,

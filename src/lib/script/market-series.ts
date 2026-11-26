@@ -13,6 +13,8 @@ export interface RequestedSeries {
   exchange?: string
   market_type?: string
   quote?: string
+  tick_size?: number
+  quantity_precision?: number
   volumeAvailable?: boolean
   /** Conservative publication delay for session-based date bars. */
   delay?: number

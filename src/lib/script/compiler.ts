@@ -207,7 +207,6 @@ export function compile(source: string): CompiledScript {
       fail(expr.at, 'Use timeframe.current or a timeframe from one minute to one year.')
     const root = args[2]
     const request = { market: market || undefined, timeframe: raw || undefined, root } as RequestProgram
-    if (!instructions[root].series) fail(expr.at, 'request.security needs a series expression.')
     const key = JSON.stringify(request)
     let id = requestIds.get(key)
     if (id === undefined) {
@@ -240,6 +239,9 @@ export function compile(source: string): CompiledScript {
       case 'field': {
         if (expr.base.kind === 'name') {
           const name = expr.base.name + '.' + expr.name
+          if (['market.quote', 'market.tick_size', 'market.quantity_precision'].includes(name))
+            return emit({ op: 'metadata', name: name.slice(7) }, name === 'market.quote' ? 'string' : 'number', false, at)
+          if (name === 'bar.first') return call('==', [emit({ op: 'market', name: 'bar_index' }, 'number', true, at), literal(0, at)], 'boolean', at)
           if (name === 'bar.confirmed') return emit({ op: 'market', name: 'confirmed' }, 'boolean', true, at)
           if (constants.has(name)) return literal(constants.get(name), at)
         }

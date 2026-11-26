@@ -4,6 +4,7 @@ import { isColor, validInput } from './builtins'
 import type { CompiledScript } from './compiler'
 import { calculateTa, finite, sample, type Data, type Samples } from './ta'
 import { collectionCall, isCollection, isCollectionKind, type Collection } from './collections'
+import { utility } from './utilities'
 import { updateDrawing, type ScriptDrawing } from './drawing'
 import { runKernel, type KernelState } from './ta-stream'
 import { fail, limits, type Literal, type Location } from './syntax'
@@ -18,6 +19,8 @@ export interface ScriptContext {
   timeframe?: string
   marketKey?: string
   quote?: string
+  tick_size?: number
+  quantity_precision?: number
   asOf?: number
   requested?: Record<string, RequestedSeries>
   confirmedCount?: number
@@ -114,6 +117,7 @@ function point(name: string, a: Literal, b: Literal, c: Literal, d: Literal): Li
     if ([a, b, c].some((channel) => typeof channel !== 'number' || channel < 0 || channel > 255)) return
     return '#' + hex(a as number) + hex(b as number) + hex(c as number) + alpha
   }
+  if (/^(str|time|timeframe|price)\./.test(name)) return utility(name, a, b, c)
   const fn = name.startsWith('math.') ? math.get(name.slice(5)) : undefined
   if (fn)
     return b === undefined && fn.length > 1
@@ -274,7 +278,7 @@ export function execute(
         values[index] = (market(op.name))
         break
       case 'metadata': {
-        const value = context[op.name as 'symbol' | 'exchange' | 'market_type' | 'timeframe' | 'quote']
+        const value = context[op.name as 'symbol' | 'exchange' | 'market_type' | 'timeframe' | 'quote' | 'tick_size' | 'quantity_precision']
         values[index] = (value)
         break
       }
@@ -315,7 +319,7 @@ export function execute(
         const args = op.args.map((id) => values[id])
         if (op.name.startsWith('ta.')) {
           allocate(length * (typeof type === 'string' ? 1 : Object.keys(type).length))
-          const volume = ['ta.vwap', 'ta.obv', 'ta.mfi'].includes(op.name)
+          const volume = ['ta.vwap', 'ta.obv', 'ta.mfi', 'ta.ad', 'ta.cmf', 'ta.eom'].includes(op.name)
             ? (market('volume') as (number | undefined)[])
             : []
           if (frame) {
