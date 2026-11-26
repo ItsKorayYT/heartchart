@@ -75,8 +75,9 @@ Settings:
   series**. Later bars never recalculate confirmed bricks.
 * Percent: `first source price × percent / 100`, frozen for the series.
 
-If a fixed size is left at zero, 0.5% of the first source price is used and the
-chart note says so (no silent flat/empty chart).
+If a fixed size is left at zero, 0.1% of the first source price is used and the
+chart note says so (no silent flat/empty chart). The default Point & Figure box
+is 0.25% of the first price and can be changed in Chart settings.
 
 ### Generation
 

@@ -31,6 +31,8 @@ b3fb3bc Add advanced chart types, comparison overlays, volume profiles, footprin
 f34c08b Document independent adversarial trading engine review
 04bf907 Harden advanced chart interactions, memoize overlays and preserve raw CSV exports
 cf4f25d Run large chart transformations in a cancellable Web Worker
+295199d Keep legacy Area chart mode label compatible
+ba661e8 Fix observation-order axis and Kagi/Point & Figure capabilities
 ```
 
 Documentation and final verification follow in separate commits. The branch is
@@ -211,14 +213,37 @@ asserts output sanity and records both duration and heap delta.
 Existing 475 unit tests and 43 Playwright tests are preserved. Final counts are
 reported in the branch summary after the complete verification run.
 
-## 10. Limitations / blockers
+## 11. Final verification (2026-11-26)
+
+| Check | Result |
+| --- | --- |
+| `npm run check` | 0 errors, 0 warnings |
+| `npm test` | **524 passed** in 39 files (475 existing + 49 new) |
+| `npm run build` | passed (production `dist/`) |
+| `npx playwright test --retries=1` | **48 passed** in 4.6 min |
+| Preview `http://127.0.0.1:4176` | HTTP 200 |
+| Canonical checkout | not switched/merged/committed; only pre-existing `NUL` and Sol's own `src/lib/script/**` changes |
+
+The suite uses live market data. Without retries, full-suite runs produced
+44–46/48 because a transient Hyperliquid discovery failure left a pane on
+"Connecting" with no OHLC element; every such test passed immediately when
+rerun individually, and the final one-retry run passed 48/48. No charting,
+comparison, profile, footprint, depth or drawing test failed for an assertion
+in any run.
+
+## 12. Known limitations / blockers
 
 * Historical trade tapes and historical order-book snapshots are not available
   from the providers; footprint/heatmap are live-accumulated and labelled.
 * Renko/range/Kagi/P&F are close-derived; they are not tick-accurate.
 * Forward paging is disabled for transformed representations to avoid
   re-anchoring confirmed history.
-* Kagi/P&F disable indicators and volume studies; Heikin Ashi/Renko/range use
-  the displayed transformed series and label the policy.
+* Kagi/P&F disable indicators, volume studies and drawings; the x-axis is
+  observation order (`#n`) rather than elapsed time.
+* Heikin Ashi/Renko/range use the displayed transformed series for studies; raw
+  execution prices remain separate.
 * Four-chart mobile layout remains dense; the single-chart mobile layout and
-  horizontal toolbar scrolling are the supported small-screen experience.
+  the horizontally scrollable toolbar are the supported small-screen
+  experience.
+* PNG export excludes the separate canvas analytics layers; the in-app
+  screenshot path is used for those layers.
