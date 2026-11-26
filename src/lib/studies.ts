@@ -99,6 +99,20 @@ export const toolNames: Record<string, string> = {
   fibonacciLine: 'Fibonacci retracement',
   rectangle: 'Rectangle',
   priceRange: 'Price range',
+  fibonacciTimeZones: 'Fibonacci time zones',
+  fibonacciFan: 'Fibonacci fan',
+  gannFan: 'Gann fan',
+  andrewsPitchfork: "Andrews' pitchfork",
+  regressionChannel: 'Regression channel',
+  trendFibExtension: 'Trend-based Fibonacci extension',
+  anchoredVwap: 'Anchored VWAP',
+  anchoredVolumeProfile: 'Anchored volume profile',
+  elliottWave: 'Elliott Wave labels',
+  priceTimeProjection: 'Price and time projection',
+  supportResistance: 'Support / resistance zone',
+  brush: 'Brush / freehand',
+  callout: 'Callout',
+  measure: 'Measured move',
 }
 export type Mode = 'candles' | 'line' | 'area'
 export const defaultAppearance = {

@@ -10,6 +10,7 @@ import {
 } from 'klinecharts'
 import { read, save } from './storage'
 import { toolNames } from './studies'
+import { calculateVolumeProfile } from './volume-profile'
 export interface Ink {
   color: string
   width: number
@@ -84,6 +85,23 @@ const poly = (coordinates: Coordinate[]): OverlayFigure => ({
   attrs: { coordinates },
 })
 export function registerDrawings() {
+  const steps: Record<string, number> = {
+    note: 2,
+    callout: 2,
+    anchoredVwap: 2,
+    anchoredVolumeProfile: 2,
+    brush: 1,
+    elliottWave: 7,
+    priceTimeProjection: 4,
+    fibonacciTimeZones: 3,
+    fibonacciFan: 3,
+    gannFan: 3,
+    andrewsPitchfork: 4,
+    regressionChannel: 3,
+    trendFibExtension: 4,
+    supportResistance: 3,
+    measure: 3,
+  }
   for (const name of Object.keys(toolNames)) {
     const Base = getOverlayClass(name),
       base = Base ? new Base() : null
@@ -95,7 +113,8 @@ export function registerDrawings() {
     ].includes(name)
     registerOverlay({
       name: 'hc_' + name,
-      totalStep: base?.totalStep ?? (name === 'note' ? 2 : three ? 4 : 3),
+      totalStep: base?.totalStep ?? steps[name] ?? (three ? 4 : 3),
+      drawingMode: name === 'brush' ? 'continuous' : 'step',
       needDefaultPointFigure: true,
       needDefaultXAxisFigure: base?.needDefaultXAxisFigure,
       needDefaultYAxisFigure: base?.needDefaultYAxisFigure,
@@ -116,7 +135,235 @@ export function registerDrawings() {
             ...txt(a, d.label || 'Text annotation'),
             ignoreEvent: false,
           })
-        else if (b) {
+        else if (name === 'callout') {
+          figs.push(
+            poly([
+              { x: a.x - 8, y: a.y + 8 },
+              { x: a.x + 8, y: a.y + 8 },
+              { x: a.x, y: a.y },
+            ]),
+            {
+              ...txt(a, d.label || 'Callout'),
+              attrs: { x: a.x + 8, y: a.y - 6, text: d.label || 'Callout', baseline: 'bottom' },
+            },
+          )
+        } else if (name === 'brush') {
+          for (let index = 1; index < coordinates.length; index++)
+            figs.push(line(coordinates[index - 1], coordinates[index]))
+        } else if (name === 'elliottWave') {
+          for (let index = 1; index < coordinates.length; index++)
+            figs.push(line(coordinates[index - 1], coordinates[index]))
+          const labels = ['1', '2', '3', '4', '5', 'A', 'B', 'C']
+          coordinates.forEach((point, index) =>
+            figs.push(txt({ x: point.x, y: point.y - 14 }, d.label || labels[index] || String(index + 1))),
+          )
+        } else if (name === 'supportResistance') {
+          if (b) {
+            const top = Math.min(a.y, b.y)
+            const bottom = Math.max(a.y, b.y)
+            figs.push({
+              ...poly([
+                { x: a.x, y: top },
+                { x: b.x, y: top },
+                { x: b.x, y: bottom },
+                { x: a.x, y: bottom },
+              ]),
+              styles: {
+                ...graphics(d).polygon,
+                color: rgba('#d9b37e', 18),
+                borderColor: rgba('#d9b37e', 70),
+              },
+            })
+            figs.push(txt({ x: Math.min(a.x, b.x), y: top }, d.label || 'Support / resistance'))
+          }
+        } else if (name === 'fibonacciTimeZones') {
+          if (b) {
+            const span = b.x - a.x
+            for (const ratio of [0, 1, 2, 3, 5, 8, 13, 21]) {
+              const x = a.x + span * ratio
+              figs.push(line({ x, y: 0 }, { x, y: args.bounding.height }))
+              figs.push(txt({ x, y: 10 }, String(ratio)))
+            }
+          }
+        } else if (name === 'fibonacciFan') {
+          if (b) {
+            for (const ratio of [0.236, 0.382, 0.5, 0.618, 0.786, 1]) {
+              const target = { x: a.x + (b.x - a.x) * ratio, y: a.y + (b.y - a.y) * ratio }
+              const dx = target.x - a.x
+              const dy = target.y - a.y
+              const end =
+                Math.abs(dx) < 1
+                  ? target
+                  : {
+                      x: dx >= 0 ? args.bounding.width : 0,
+                      y: a.y + (dy / dx) * ((dx >= 0 ? args.bounding.width : 0) - a.x),
+                    }
+              figs.push(line(a, end))
+              figs.push(txt(target, ratio.toFixed(3)))
+            }
+          }
+        } else if (name === 'gannFan') {
+          if (b) {
+            const dx = b.x - a.x
+            const dy = b.y - a.y
+            for (const ratio of [0.125, 0.25, 0.333, 0.5, 1, 2, 3, 4, 8]) {
+              const endX = args.bounding.width
+              const endY = a.y + (dy / (dx || 1)) * ratio * (endX - a.x)
+              figs.push(line(a, { x: endX, y: endY }))
+              figs.push(txt({ x: a.x + (endX - a.x) * 0.55, y: a.y + (endY - a.y) * 0.55 }, ratio + 'x'))
+            }
+          }
+        } else if (name === 'andrewsPitchfork') {
+          if (b && c) {
+            const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+            const dx = mid.x - c.x
+            const dy = mid.y - c.y
+            const extend = (point: Coordinate) => ({
+              x: point.x + dx * 6,
+              y: point.y + dy * 6,
+            })
+            figs.push(line(c, extend(c)))
+            figs.push(line(a, extend(a)))
+            figs.push(line(b, extend(b)))
+            figs.push(txt(extend(c), d.label || "Andrews' pitchfork"))
+          }
+        } else if (name === 'trendFibExtension') {
+          if (b && c) {
+            const span = w - v
+            for (const ratio of [0.618, 1, 1.272, 1.618, 2, 2.618]) {
+              const value = z + span * ratio
+              const y = args.yAxis?.convertToPixel(value)
+              if (y === undefined) continue
+              figs.push(line({ x: c.x, y }, { x: args.bounding.width, y }))
+              figs.push(txt({ x: c.x, y }, ratio + ' · ' + value.toPrecision(6)))
+            }
+          }
+        } else if (name === 'regressionChannel') {
+          if (b) {
+            const rows = args.chart
+              .getDataList()
+              .filter(
+                (row) =>
+                  row.timestamp >= (overlay.points[0]?.timestamp ?? 0) &&
+                  row.timestamp <= (overlay.points[1]?.timestamp ?? 0),
+              )
+            if (rows.length >= 2) {
+              const x0 = rows[0].timestamp
+              const xs = rows.map((row) => row.timestamp - x0)
+              const ys = rows.map((row) => row.close)
+              const meanX = xs.reduce((sum, item) => sum + item, 0) / xs.length
+              const meanY = ys.reduce((sum, item) => sum + item, 0) / ys.length
+              let numerator = 0
+              let denominator = 0
+              for (let i = 0; i < xs.length; i++) {
+                numerator += (xs[i] - meanX) * (ys[i] - meanY)
+                denominator += (xs[i] - meanX) ** 2
+              }
+              const slope = denominator ? numerator / denominator : 0
+              const intercept = meanY - slope * meanX
+              let above = -Infinity
+              let below = Infinity
+              for (let i = 0; i < xs.length; i++) {
+                const residual = ys[i] - (intercept + slope * xs[i])
+                above = Math.max(above, residual)
+                below = Math.min(below, residual)
+              }
+              const valueAt = (timestamp: number) => intercept + slope * (timestamp - x0)
+              const start = args.chart.convertToPixel(
+                [{ timestamp: rows[0].timestamp, value: valueAt(rows[0].timestamp) }],
+                { paneId: 'candle_pane' },
+              )
+              const end = args.chart.convertToPixel(
+                [{ timestamp: rows.at(-1)!.timestamp, value: valueAt(rows.at(-1)!.timestamp) }],
+                { paneId: 'candle_pane' },
+              )
+              const s = Array.isArray(start) ? start[0] : start
+              const e = Array.isArray(end) ? end[0] : end
+              if (s && e && typeof s.x === 'number' && typeof e.x === 'number') {
+                figs.push(line({ x: s.x, y: s.y! }, { x: e.x, y: e.y! }))
+                for (const residual of [above, below]) {
+                  const y0 = args.yAxis?.convertToPixel(valueAt(rows[0].timestamp) + residual)
+                  const y1 = args.yAxis?.convertToPixel(valueAt(rows.at(-1)!.timestamp) + residual)
+                  if (y0 !== undefined && y1 !== undefined)
+                    figs.push(line({ x: s.x, y: y0 }, { x: e.x, y: y1 }))
+                }
+                figs.push(txt({ x: s.x, y: s.y! }, d.label || 'Regression channel'))
+              }
+            }
+          }
+        } else if (name === 'priceTimeProjection') {
+          if (b && c) {
+            const wave = { x: b.x - a.x, y: b.y - a.y }
+            const target = { x: c.x + wave.x, y: c.y + wave.y }
+            figs.push(line(a, b), line(b, c))
+            figs.push(
+              {
+                ...poly([
+                  c,
+                  { x: target.x, y: c.y },
+                  target,
+                  { x: c.x, y: target.y },
+                ]),
+                styles: { ...graphics(d).polygon, color: rgba(d.color, 12) },
+              },
+              txt(target, d.label || 'Projection'),
+            )
+          }
+        } else if (name === 'anchoredVwap') {
+          const anchor = overlay.points[0]?.timestamp ?? 0
+          const rows = args.chart.getDataList().filter((row) => row.timestamp >= anchor && (row.volume ?? 0) > 0)
+          if (rows.length > 1) {
+            let pv = 0
+            let volume = 0
+            const points: Coordinate[] = []
+            const step = Math.max(1, Math.ceil(rows.length / 240))
+            for (let i = 0; i < rows.length; i += step) {
+              const row = rows[i]
+              const typical = (row.high + row.low + row.close) / 3
+              pv += typical * (row.volume ?? 0)
+              volume += row.volume ?? 0
+              const y = args.yAxis?.convertToPixel(pv / volume)
+              const converted = args.chart.convertToPixel(
+                [{ timestamp: row.timestamp, value: pv / volume }],
+                { paneId: 'candle_pane' },
+              )
+              const point = Array.isArray(converted) ? converted[0] : converted
+              if (y !== undefined && typeof point?.x === 'number') points.push({ x: point.x, y })
+            }
+            for (let i = 1; i < points.length; i++) figs.push(line(points[i - 1], points[i]))
+            if (points.length) figs.push(txt(points.at(-1)!, d.label || 'Anchored VWAP'))
+          }
+        } else if (name === 'anchoredVolumeProfile') {
+          const anchor = overlay.points[0]?.timestamp ?? 0
+          const rows = args.chart.getDataList().filter((row) => row.timestamp >= anchor)
+          if (rows.length) {
+            const profile = calculateVolumeProfile(rows, 32, 70)
+            if (profile) {
+              const width = 90
+              const peak = profile.bins[profile.point].volume || 1
+              for (const [index, bin] of profile.bins.entries()) {
+                const y0 = args.yAxis?.convertToPixel(bin.high)
+                const y1 = args.yAxis?.convertToPixel(bin.low)
+                if (y0 === undefined || y1 === undefined) continue
+                const w = (bin.volume / peak) * width
+                figs.push({
+                  ...poly([
+                    { x: a.x, y: y0 },
+                    { x: a.x + w, y: y0 },
+                    { x: a.x + w, y: y1 },
+                    { x: a.x, y: y1 },
+                  ]),
+                  styles: {
+                    ...graphics(d).polygon,
+                    color: rgba(index === profile.point ? d.color : d.color, 30),
+                    borderColor: rgba(d.color, 50),
+                  },
+                })
+              }
+              figs.push(txt({ x: a.x, y: args.yAxis?.convertToPixel(profile.poc) ?? a.y }, d.label || 'Anchored profile'))
+            }
+          }
+        } else if (b) {
           const corners = [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }]
           if (name === 'circle' || name === 'ellipse') {
             const x = (a.x + b.x) / 2,
