@@ -48,6 +48,7 @@
   import { dateTimeLabel, money, signedMoney, signedPct } from './format'
   import BacktestReport from './BacktestReport.svelte'
   import StrategyBuilder from './StrategyBuilder.svelte'
+  import { loadRequestedSeries } from '../../lib/script/market-requests'
   import { compile, runtimeVersion } from '../../lib/script/compiler'
   import { scriptConfig, usesShorts, type ScriptBacktestSource } from '../../lib/script/backtest'
   import type { ScriptInstance } from '../../lib/script/library'
@@ -626,6 +627,18 @@
     runNotice = notice
     progress = { phase: 'preparing', completed: 0, total: 1, message: 'Starting backtest' }
     try {
+      if (scriptProgram?.requests.length) {
+        const controller = new AbortController()
+        runAbort = controller
+        progress = { phase: 'preparing', completed: 0, total: 1, message: 'Loading requested market histories' }
+        try {
+          options.scriptRequested = await loadRequestedSeries(hub, scriptProgram.requests, options.instrument.key,
+            options.interval, options.bars, Date.now(), controller.signal)
+        } catch (error) {
+          if (!controller.signal.aborted) runError = errorMessage(error)
+          return
+        } finally { runAbort = undefined }
+      }
       const outcome = mainThreadOnly
         ? await runOnMainThread(options)
         : await runInWorker(options)

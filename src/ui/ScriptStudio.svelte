@@ -40,6 +40,10 @@
   import ScriptCode from './ScriptCode.svelte'
   import ScriptSettings from './ScriptSettings.svelte'
 
+  import { loadRequestedSeries } from '../lib/script/market-requests'
+  import type { ExchangeHub } from '../lib/exchanges/hub'
+  import { isInterval } from '../lib/market'
+
   let {
     instances,
     update,
@@ -47,6 +51,7 @@
     chartName,
     replay,
     previewData,
+    hub,
     backtest,
   }: {
     instances: ScriptInstance[]
@@ -54,6 +59,7 @@
     initialId?: string
     chartName: string
     replay: boolean
+    hub?: ExchangeHub
     previewData: () => { bars: ScriptBar[]; context: ScriptContext }
     backtest: (instance: ScriptInstance) => void
   } = $props()
@@ -96,6 +102,7 @@
   let file: HTMLInputElement
   const runner = new ScriptRunner()
   let revision = 0
+  let marketLoad: AbortController | undefined
   const savedSource = $derived(
     selected?.versions[0].source ?? examples.find((_, i) => 'example-' + i === docId)?.source,
   )
@@ -131,6 +138,7 @@
     save(draftsKey, next)
   }
   function resetRun() {
+    marketLoad?.abort()
     if (busy) runner.close()
     revision++
     busy = false
@@ -240,6 +248,13 @@
       }
       busy = true
       const { bars, context } = previewData()
+      const controller = new AbortController()
+      marketLoad = controller
+      if (program.requests.length && context.marketKey && isInterval(context.timeframe)) {
+        context.requested = await loadRequestedSeries(hub, program.requests, context.marketKey,
+          context.timeframe, bars, context.asOf ?? Date.now(), controller.signal)
+      }
+      if (request !== revision) return
       const [result] = await runner.run({
         jobs: [{ id: instance.id, source, inputs: {} }],
         bars,
@@ -253,7 +268,7 @@
     } catch (err) {
       if (request === revision) report(err)
     } finally {
-      if (request === revision) busy = false
+      if (request === revision) { marketLoad = undefined; busy = false }
     }
   }
   function saveTemplate() {
@@ -275,6 +290,7 @@
     save(scriptTemplatesKey, next)
   }
   onDestroy(() => {
+    marketLoad?.abort()
     revision++
     runner.close()
   })

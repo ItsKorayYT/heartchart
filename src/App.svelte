@@ -2316,7 +2316,7 @@
           {:else if modal === 'scripts'}{#await scriptDialog then module}{#if module}<module.default
               instances={pane.scripts ?? []} update={(rows) => (pane.scripts = rows)} initialId={scriptId}
               chartName={(instrument?.display ?? marketLabel(market)) + ' · ' + interval} replay={!!replay}
-              previewData={() => view?.scriptData() ?? { bars: [], context: {} }} backtest={backtestScript}
+              previewData={() => view?.scriptData() ?? { bars: [], context: {} }} hub={session?.hub} backtest={backtestScript}
             />{/if}{/await}
           {:else if modal === 'strategies'}{#await strategyDialog then module}{#if module}<module.default
               desk={tradingDesk} {instrument} hub={session?.hub} {close} script={strategyScript}

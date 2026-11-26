@@ -606,7 +606,7 @@
     const evaluatedAt = funding || interest ? visible.map((bar) => Math.min(cutoff, candleEnd(bar.timestamp, interval))) : undefined
     return { bars: visible, context: { confirmedCount, volumeAvailable: volumeAvailable && !instrument.synthetic,
       symbol: instrument.symbol, market_type: instrument.type, exchange: instrument.exchange, timeframe: interval,
-      funding, interest, evaluatedAt } }
+      marketKey: market, quote: instrument.quote, asOf: cutoff, funding, interest, evaluatedAt } }
   }
   export function selectObject(id: string) {
     book?.select(id)
@@ -873,7 +873,7 @@
 >
   {#if chart && scripts.length}
     {#await import('./ScriptLayer.svelte') then layer}
-      <layer.default {chart} instances={scripts} {instrument} timeframe={interval} {replay}
+      <layer.default {chart} hub={stream} instances={scripts} {instrument} timeframe={interval} {replay}
         revision={scriptRevision} now={clock} connected={online} ready={status.kind === 'ready' || status.kind === 'cached'}
         volumeAvailable={volumeAvailable && !instrument.synthetic} observations={analyticsRows}
         {heights} panelHeight={appearance.panelHeight}

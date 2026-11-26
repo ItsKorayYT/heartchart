@@ -56,8 +56,9 @@ export const marketKinds = new Map<string, Kind>([
   ].map((name): [string, Kind] => [name, 'number']),
   ['confirmed', 'boolean'],
 ])
-export const metadata = new Set(['symbol', 'exchange', 'market_type', 'timeframe'])
+export const metadata = new Set(['quote','symbol', 'exchange', 'market_type', 'timeframe'])
 export const constants = new Map<string, Literal>([
+  ['symbol.current', ''], ['timeframe.current', ''],
   ['math.pi', Math.PI],
   ['math.e', Math.E],
   ['direction.long', 'long'],
@@ -266,7 +267,13 @@ export function validInput(input: Input, value: unknown): value is Input['defaul
   )
 }
 
+export const requestSignature: Signature = {
+  parameters: [scalar('symbol', 'string'), scalar('timeframe', 'string'), { name: 'expression', type: 'any' }],
+  returns: 'same', series: true,
+}
+
 export const reference = [
+  ['request.security', requestSignature] as const,
   ...signatures,
   ...[...inputSignatures].map(([key, value]) => ['input.' + key, value] as const),
 ].map(([name, signature]) => ({

@@ -97,7 +97,7 @@ test('loads a script strategy into the existing worker and backtest report', asy
   await expect(page.getByTestId('strategy-bars')).toBeVisible()
   await page.getByTestId('strategy-run').click()
   await expect(page.getByTestId('strategy-results')).toContainText('EMA Crossover Strategy')
-  await expect(page.getByTestId('strategy-results')).toContainText(/Heartchart Script 1\.0\.0/)
+  await expect(page.getByTestId('strategy-results')).toContainText(/Heartchart Script 1\.1\.0/)
   await page.getByTestId('strategy-save-result').click()
   await expect
     .poll(() =>
@@ -105,7 +105,7 @@ test('loads a script strategy into the existing worker and backtest report', asy
         () => JSON.parse(localStorage.getItem('heartchart.v1.backtestRuns') || '[]')[0]?.script?.runtime,
       ),
     )
-    .toBe('1.0.0')
+    .toBe('1.1.0')
 })
 
 test('fires one configured intrabar alert and rejects the duplicate market update', async ({ page }) => {

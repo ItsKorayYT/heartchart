@@ -8,12 +8,16 @@
   import { chartId, type ScriptInstance } from '../lib/script/library'
   import { compile } from '../lib/script/compiler'
   import { displayScript, removeScriptIndicators } from '../lib/script/chart'
+  import { loadRequestedSeries } from '../lib/script/market-requests'
+  import type { RequestedSeries } from '../lib/script/market-series'
+  import type { ExchangeHub } from '../lib/exchanges/hub'
   import { ScriptRunner } from '../lib/script/runner'
   import { limits } from '../lib/script/syntax'
   import { liveScriptAlert, type ScriptAlertState } from '../lib/script/live-alerts'
 
   let {
     chart,
+    hub,
     instances,
     instrument,
     timeframe,
@@ -31,6 +35,7 @@
     notify,
   }: {
     chart: Chart
+    hub: ExchangeHub
     instances: ScriptInstance[]
     instrument: Instrument
     timeframe: Interval
@@ -70,6 +75,29 @@
     void revision
     return !replay && ready && confirmedTimestamp !== chart.getDataList().at(-1)?.timestamp
   })
+  const requested = $derived(definitions.flatMap(({ program }) => program.requests))
+  const marketWindow = $derived.by(() => {
+    if (!requested.length || !ready) return ''
+    void revision
+    const bars = chart.getDataList()
+    const first = bars[Math.max(0, bars.length - limits.bars)]
+    const last = bars.at(-1)
+    if (!first || !last) return ''
+    const through = Math.min(replay?.through ?? now, candleEnd(last.timestamp, timeframe))
+    return JSON.stringify([selection, first.timestamp, last.timestamp, Math.floor(through / 60000), requested])
+  })
+  let marketData = $state.raw<{ window: string; selection: string; series: Record<string, RequestedSeries> }>()
+  $effect(() => {
+    const window = marketWindow
+    if (!window) return
+    const selected = selection, key = instrument.key, frame = timeframe, feed = hub, descriptors = requested
+    const snapshot = untrack(() => ({ bars: chart.getDataList().slice(-limits.bars), through: replay?.through ?? now }))
+    const controller = new AbortController()
+    void loadRequestedSeries(feed, descriptors, key, frame, snapshot.bars, snapshot.through, controller.signal)
+      .then((series) => { if (!controller.signal.aborted) marketData = { window, selection: selected, series } })
+      .catch(() => {})
+    return () => controller.abort()
+  })
   let lastRequest = ''
   let loadedObservations: typeof observations | undefined
 
@@ -85,6 +113,8 @@
       lastRequest = ''
     }
     const { funding, interest } = observations
+    const external = marketData?.selection === selected ? marketData : undefined
+    const externalReady = external?.window === marketWindow
     if (loadedObservations !== observations) {
       loadedObservations = observations
       alertStates.clear()
@@ -129,6 +159,7 @@
       last,
       confirmed,
       volumeAvailable,
+      external?.window,
       desired.map(({ instance }) => instance),
     ])
     if (requestKey === lastRequest) return
@@ -154,6 +185,10 @@
               exchange: market.exchange,
               market_type: market.type,
               timeframe: frame,
+              marketKey: market.key,
+              quote: market.quote,
+              asOf: clock,
+              requested: external?.series,
               volumeAvailable,
               confirmedCount: count,
               funding,
@@ -179,7 +214,7 @@
             Math.min(window.innerHeight / 2, heights[chartId(instance.id)] ?? panelHeight),
           )
           displayScript(c, instance, program.title, program.overlay, bars, item.result, height)
-          if (canAlert)
+          if (canAlert && (!program.requests.length || externalReady))
             for (const rule of instance.alerts) {
               if (!rule.enabled) continue
               const current = untrack(() =>

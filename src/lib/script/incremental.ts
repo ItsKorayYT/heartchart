@@ -15,6 +15,7 @@ import {
 export function lookbackFor(program: CompiledScript): number | undefined {
   const depths: number[] = []
   for (const { operation } of program.instructions) {
+    if (operation.op === 'request') return undefined
     let depth = 0
     if (operation.op === 'history') depth = operation.distance + depths[operation.base]
     if (operation.op === 'call') {

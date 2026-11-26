@@ -1,4 +1,5 @@
-import type { Candle } from '../market'
+import { isInterval, type Candle } from '../market'
+import { alignRequest, resolveMarketRequest, type RequestedSeries } from './market-series'
 import { isColor, validInput } from './builtins'
 import type { CompiledScript } from './compiler'
 import { calculateTa, finite, sample, type Data, type Samples } from './ta'
@@ -12,6 +13,10 @@ export interface ScriptContext {
   exchange?: string
   market_type?: string
   timeframe?: string
+  marketKey?: string
+  quote?: string
+  asOf?: number
+  requested?: Record<string, RequestedSeries>
   confirmedCount?: number
   volumeAvailable?: boolean
   funding?: Observation[]
@@ -136,7 +141,9 @@ export function execute(
   bars: ScriptBar[],
   inputs: ScriptInputs = {},
   context: ScriptContext = {},
-  control: { aborted?: () => boolean; work?: number; barOffset?: number } = {},
+  control: { aborted?: () => boolean; work?: number; barOffset?: number;
+    projection?: { root: number; dependencies: number[]; accept: (values: Samples) => void };
+    debit?: (cost: number) => void; reserve?: (cost: number) => void } = {},
 ): ScriptResult {
   const started = performance.now()
   const start = { offset: 0, line: 1, column: 1 }
@@ -146,12 +153,14 @@ export function execute(
   let memory = limits.samples
   let at: Location = start
   function charge(cost: number) {
+    control.debit?.(cost)
     budget -= cost
     if (control.aborted?.()) throw new DOMException('Script cancelled.', 'AbortError')
     if (budget < 0) fail(at, 'Script exceeded its instruction budget.')
     if (performance.now() - started > limits.milliseconds) fail(at, 'Script exceeded its time budget.')
   }
   function allocate(cost: number) {
+    control.reserve?.(cost)
     memory -= cost
     if (memory < 0) fail(at, 'Script exceeded its sample memory budget.')
   }
@@ -225,36 +234,56 @@ export function execute(
   }
   const inputTable = new Map(program.inputs.map((input) => [input.id, input]))
   const values: Data[] = []
-  for (const { operation: op, type, series, at: location } of program.instructions) {
+  const schedule = control.projection?.dependencies ?? program.required ?? program.instructions.keys()
+  for (const index of schedule) {
+    const { operation: op, type, series, at: location } = program.instructions[index]
     at = location
     charge(1)
     switch (op.op) {
       case 'literal':
-        values.push(op.value)
+        values[index] = (op.value)
         break
       case 'market':
-        values.push(market(op.name))
+        values[index] = (market(op.name))
         break
       case 'metadata': {
-        const value = context[op.name as 'symbol' | 'exchange' | 'market_type' | 'timeframe']
-        values.push(value)
+        const value = context[op.name as 'symbol' | 'exchange' | 'market_type' | 'timeframe' | 'quote']
+        values[index] = (value)
         break
       }
       case 'input': {
         const input = inputTable.get(op.name)!
         const value = Object.hasOwn(inputs, input.id) ? inputs[input.id] : input.default
         if (!validInput(input, value)) fail(at, 'Invalid value for ' + input.title + '.')
-        values.push(input.kind === 'source' ? market(value as string) : value)
+        values[index] = (input.kind === 'source' ? market(value as string) : value)
         break
       }
       case 'history':
         charge(length)
         allocate(length)
-        values.push(each((i) => sample(values[op.base], i - op.distance)))
+        values[index] = (each((i) => sample(values[op.base], i - op.distance)))
         break
       case 'field':
-        values.push((values[op.base] as Record<string, Samples>)[op.name])
+        values[index] = ((values[op.base] as Record<string, Samples>)[op.name])
         break
+      case 'request': {
+        const request = program.requests[op.id]
+        const frame = context.timeframe
+        const resolved = isInterval(frame) ? resolveMarketRequest(request, context.marketKey, frame) : undefined
+        const source = resolved && context.requested?.[resolved.key]
+        allocate(length)
+        charge(length)
+        if (!source || !isInterval(frame)) {
+          values[index] = Array(length).fill(undefined)
+          break
+        }
+        execute(program, source.bars, inputs, { ...source, confirmedCount: source.bars.length }, {
+          debit: charge, reserve: allocate, projection: { root: request.root, dependencies: request.dependencies,
+            accept: (samples) => { values[index] = alignRequest(bars, frame, source, samples, confirmedCount, context.asOf, context.evaluatedAt) },
+          },
+        })
+        break
+      }
       case 'call': {
         const args = op.args.map((id) => values[id])
         if (op.name.startsWith('ta.')) {
@@ -278,21 +307,26 @@ export function execute(
           }
           if (Array.isArray(output)) clean(output)
           else if (output && typeof output === 'object') Object.values(output).forEach(clean)
-          values.push(output)
+          values[index] = (output)
         } else if (series) {
           charge(length)
           allocate(length)
           const [a, b, c, d] = args
-          values.push(
-            each((i) => point(op.name, sample(a, i), sample(b, i), sample(c, i), sample(d, i))),
+          values[index] = (
+            each((i) => point(op.name, sample(a, i), sample(b, i), sample(c, i), sample(d, i)))
           )
-        } else values.push(point(op.name, ...(args as [Literal, Literal, Literal, Literal])))
+        } else values[index] = (point(op.name, ...(args as [Literal, Literal, Literal, Literal])))
       }
     }
   }
 
   const plots: ScriptPlot[] = [],
     alerts: ScriptAlert[] = []
+  if (control.projection) {
+    const data = values[control.projection.root]
+    control.projection.accept(Array.isArray(data) ? data : each((i) => sample(data, i)))
+    return { plots, alerts, length, confirmedCount }
+  }
   const intents = program.kind === 'strategy' ? new Uint8Array(length) : undefined
   function output(values: Data, active: (i: number) => boolean, from?: Data) {
     allocate(length)

@@ -12,9 +12,21 @@ import {
   type Kind,
   type Signature,
 } from './builtins'
+import { parseMarketKey } from '../exchanges/identity'
+import { isInterval, durationMs, type Interval } from '../market'
+import { requestSignature } from './builtins'
 import { fail, limits, parse, type Expr, type Literal, type Location, type Statement } from './syntax'
 
-export const runtimeVersion = '1.0.0'
+export const runtimeVersion = '1.1.0'
+export const maxScriptRequests = 8
+export interface MarketRequest {
+  market?: string
+  timeframe?: Interval
+}
+export interface RequestProgram extends MarketRequest {
+  root: number
+  dependencies: number[]
+}
 type Type = Kind | Readonly<Record<string, Kind>>
 export type Operation =
   | { op: 'literal'; value: Literal }
@@ -22,6 +34,7 @@ export type Operation =
   | { op: 'history'; base: number; distance: number }
   | { op: 'field'; base: number; name: string }
   | { op: 'call'; name: string; args: number[] }
+  | { op: 'request'; id: number }
 export interface Instruction {
   operation: Operation
   type: Type
@@ -53,6 +66,21 @@ export interface CompiledScript {
   alertNames: string[]
   instructions: Instruction[]
   effects: Effect[]
+  requests: RequestProgram[]
+  required?: number[]
+}
+
+function dependencies(instructions: Instruction[], roots: number[]) {
+  const found = new Set<number>()
+  function visit(id: number) {
+    if (found.has(id)) return
+    found.add(id)
+    const node = instructions[id].operation
+    if (node.op === 'field' || node.op === 'history') visit(node.base)
+    if (node.op === 'call') node.args.forEach(visit)
+  }
+  roots.forEach(visit)
+  return [...found].sort((a, b) => a - b)
 }
 
 export function compile(source: string): CompiledScript {
@@ -63,6 +91,8 @@ export function compile(source: string): CompiledScript {
   const inputs: Input[] = []
   const alertNames: string[] = []
   const interned = new Map<string, number>()
+  const requests: RequestProgram[] = []
+  const requestIds = new Map<string, number>()
   function emit(operation: Operation, type: Type, series: boolean, at: Location) {
     const key = JSON.stringify(operation)
     const existing = interned.get(key)
@@ -157,6 +187,30 @@ export function compile(source: string): CompiledScript {
   }
   const helpers = new Map<string, Helper>()
   const captured = new WeakMap<Scope, Map<string, Helper>>()
+  function translateRequest(expr: Extract<Expr, { kind: 'call' }>, scope: Scope) {
+    const args = argsFor(expr, requestSignature, scope)
+    const market = constant(args[0], expr.at)
+    const frame = constant(args[1], expr.at)
+    const raw = typeof frame === 'string' && frame !== '1M' ? frame.toLowerCase() : frame
+    if (market !== '' && (typeof market !== 'string' || !parseMarketKey(market)))
+      fail(expr.at, 'Use symbol.current or an exchange-qualified Heartchart market key.')
+    if (raw !== '' && (!isInterval(raw) || durationMs(raw) > 366 * 86400000))
+      fail(expr.at, 'Use timeframe.current or a timeframe from one minute to one year.')
+    const root = args[2]
+    const request = { market: market || undefined, timeframe: raw || undefined, root } as RequestProgram
+    if (!instructions[root].series) fail(expr.at, 'request.security needs a series expression.')
+    const key = JSON.stringify(request)
+    let id = requestIds.get(key)
+    if (id === undefined) {
+      if (requests.length >= maxScriptRequests) fail(expr.at, 'A script can request at most eight expressions.')
+      request.dependencies = dependencies(instructions, [root])
+      if (request.dependencies.some((index) => instructions[index].operation.op === 'request'))
+        fail(expr.at, 'A requested expression cannot use another market request.')
+      id = requests.push(request) - 1
+      requestIds.set(key, id)
+    }
+    return emit({ op: 'request', id }, actual(root), true, expr.at)
+  }
   let expansionDepth = 0,
     expressionCount = 0
   function expression(expr: Expr, scope: Scope): number {
@@ -228,6 +282,7 @@ export function compile(source: string): CompiledScript {
         return call('?:', [test, yes, no], compatible(actual(yes), actual(no), at), at)
       }
       case 'call': {
+        if (expr.name === 'request.security') return translateRequest(expr, scope)
         const helper = (captured.get(scope) ?? helpers).get(expr.name)
         if (helper) {
           const args = argsFor(
@@ -273,7 +328,7 @@ export function compile(source: string): CompiledScript {
   if (typeof title !== 'string' || !title.trim()) fail(start, 'Script title cannot be empty.')
   const overlay = options[kind === 'strategy' ? 2 : 1]
   if (typeof overlay !== 'boolean') fail(start, 'Overlay requires true or false.')
-  const program: CompiledScript = { kind, title, overlay, inputs, alertNames, instructions, effects }
+  const program: CompiledScript = { kind, title, overlay, inputs, alertNames, instructions, effects, requests }
   if (kind === 'strategy') {
     const [, capital, , size, sizeMode, stopLoss, takeProfit, feeBps, slippageBps, leverage] = options
     if (
@@ -407,5 +462,9 @@ export function compile(source: string): CompiledScript {
   if (entryIds.size > 1) fail(start, 'A strategy uses one position ID.')
   for (const [id, at] of closeIds)
     if (!entryIds.has(id)) fail(at, 'No entry uses position ID ' + id + '.')
+  if (requests.length) {
+    const roots = effects.flatMap((effect) => effect.guard === undefined ? effect.args : [...effect.args, effect.guard])
+    program.required = dependencies(instructions, roots)
+  }
   return program
 }

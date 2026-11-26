@@ -375,7 +375,8 @@ export function runBacktest(
     bars.forEach((bar, i) => scriptIndices.set(bar.timestamp, i))
     scriptIntents = execute(program, bars, options.script.inputs, {
       symbol: instrument.symbol, exchange: instrument.exchange, market_type: instrument.type, timeframe: interval,
-      volumeAvailable: options.scriptVolumeAvailable,
+      volumeAvailable: options.scriptVolumeAvailable, marketKey: instrument.key, quote: instrument.quote,
+      requested: options.scriptRequested,
       funding: fundingPoints.map(({ time, rate }) => ({ timestamp: time, value: rate })),
       evaluatedAt: bars.map((bar) => candleEnd(bar.timestamp, interval)),
     }, { aborted: () => signal?.aborted === true }).intents

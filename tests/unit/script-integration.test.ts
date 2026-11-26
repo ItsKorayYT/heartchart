@@ -105,7 +105,7 @@ describe('Heartchart Script integration', () => {
       ['short', bars[3].timestamp, bars[3].open, bars[5].timestamp],
     ])
     const saved = parseSavedBacktestRun(trimBacktestResult(result))!
-    expect(savedRunToResult(saved).script).toMatchObject({ ...script, runtime: '1.0.0' })
+    expect(savedRunToResult(saved).script).toMatchObject({ ...script, runtime: '1.1.0' })
     expect(runBacktest({ ...options, instrument: { ...options.instrument, type: 'spot' } }).status).toBe(
       'invalid',
     )

@@ -149,6 +149,7 @@ export interface BacktestOptions {
   /** A pinned Heartchart Script revision. Callers supply completed candles. */
   script?: ScriptBacktestSource
   scriptVolumeAvailable?: boolean
+  scriptRequested?: import('../script/runtime').ScriptContext['requested']
   /** Optional inclusive date bounds. */
   from?: number
   to?: number
