@@ -1,7 +1,5 @@
 # Heartchart Global Markets
 
-> Historical integration record. Provider availability and permissions have since changed. See [the current policy](market-data-policy.md) and [provider audit](provider-audit.md).
-
 Status: **implemented in the isolated `feature/global-markets` worktree**, branch
 `feature/global-markets`, based on `master` @ `e8c53cb46008eb276e1a03e4fd3bc634920e26f8`.
 

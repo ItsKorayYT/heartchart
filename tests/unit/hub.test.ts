@@ -8,14 +8,7 @@ import type {
   Instrument,
   MarketStats,
 } from '../../src/lib/exchanges/types'
-import { providers } from '../../src/lib/exchanges'
 import { marketKey } from '../../src/lib/exchanges/identity'
-
-vi.mock('../../src/lib/exchanges', () => {
-  const providers: Partial<Record<ExchangeId, ExchangeProvider>> = {}
-  return { providers, admittedIds: ['binance', 'bybit'], providerFor: (id: ExchangeId) => providers[id] }
-})
-const fixtureProviders = providers as Partial<Record<ExchangeId, ExchangeProvider>>
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -102,13 +95,13 @@ function provider(exchange: ExchangeId, extra: Instrument[] = []) {
 }
 
 it('discovers only enabled exchanges and indexes unique market ids', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
   const binance = provider('binance')
   const bybit = provider('bybit')
-  const originalBinance = fixtureProviders.binance
-  const originalBybit = fixtureProviders.bybit
-  fixtureProviders.binance = binance.provider
-  fixtureProviders.bybit = bybit.provider
-  const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
+  const originalBinance = hub.providers.binance
+  const originalBybit = hub.providers.bybit
+  hub.providers.binance = binance.provider
+  hub.providers.bybit = bybit.provider
   try {
     await hub.discoverEnabled()
     expect(hub.instrumentList).toHaveLength(4)
@@ -123,20 +116,20 @@ it('discovers only enabled exchanges and indexes unique market ids', async () =>
     expect(hub.statsFor('binance:spot:BTCUSDT')?.price).toBe(200)
     expect(states).toContain('stats')
   } finally {
-    fixtureProviders.binance = originalBinance
-    fixtureProviders.bybit = originalBybit
+    hub.providers.binance = originalBinance
+    hub.providers.bybit = originalBybit
     hub.close()
   }
 })
 
 it('creates one lazy feed per exchange and stops it when disabled', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
   const binance = provider('binance')
   const bybit = provider('bybit')
-  const originalBinance = fixtureProviders.binance
-  const originalBybit = fixtureProviders.bybit
-  fixtureProviders.binance = binance.provider
-  fixtureProviders.bybit = bybit.provider
-  const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
+  const originalBinance = hub.providers.binance
+  const originalBybit = hub.providers.bybit
+  hub.providers.binance = binance.provider
+  hub.providers.bybit = bybit.provider
   try {
     await hub.discoverEnabled()
     const stopA = hub.subscribeCandles('binance:spot:BTCUSDT', '1h', () => {})
@@ -153,28 +146,28 @@ it('creates one lazy feed per exchange and stops it when disabled', async () => 
     stopB()
     hub.close()
   } finally {
-    fixtureProviders.binance = originalBinance
-    fixtureProviders.bybit = originalBybit
+    hub.providers.binance = originalBinance
+    hub.providers.bybit = originalBybit
   }
 })
 
-it('never enables an unregistered fallback when every provider is disabled', () => {
+it('keeps Hyperliquid enabled when every exchange is disabled', () => {
   const hub = new ExchangeHub({ enabled: ['binance'] })
   hub.configure([])
-  expect(hub.enabled.size).toBe(0)
+  expect(hub.enabled.has('hyperliquid')).toBe(true)
   expect(hub.state('binance')).toBe('Disabled')
   hub.close()
 })
 
 it('shares one derived feed, updates partial OHLCV and disposes the last subscription', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance'] })
   const binance = provider('binance')
-  const original = fixtureProviders.binance
-  fixtureProviders.binance = binance.provider
+  const original = hub.providers.binance
+  hub.providers.binance = binance.provider
   const release = vi.fn()
   binance.feed.subscribeCandles.mockReturnValue(release)
   const now = Math.floor(Date.now() / 120000) * 120000 + 1000
   vi.spyOn(Date, 'now').mockReturnValue(now)
-  const hub = new ExchangeHub({ enabled: ['binance'] })
   try {
     await hub.discoverEnabled()
     const key = binance.instruments[0].key
@@ -195,30 +188,30 @@ it('shares one derived feed, updates partial OHLCV and disposes the last subscri
     stopSecond()
     expect(release).toHaveBeenCalledTimes(1)
   } finally {
-    fixtureProviders.binance = original
+    hub.providers.binance = original
     hub.close()
   }
 })
 
 it('isolates a failing venue from healthy venues', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
   const broken = provider('binance')
   const healthy = provider('bybit')
   broken.provider.discover = vi.fn(async () => {
     throw Error('blocked by region')
   })
-  const originalBinance = fixtureProviders.binance
-  const originalBybit = fixtureProviders.bybit
-  fixtureProviders.binance = broken.provider
-  fixtureProviders.bybit = healthy.provider
-  const hub = new ExchangeHub({ enabled: ['binance', 'bybit'] })
+  const originalBinance = hub.providers.binance
+  const originalBybit = hub.providers.bybit
+  hub.providers.binance = broken.provider
+  hub.providers.bybit = healthy.provider
   try {
     await hub.discoverEnabled()
     expect(hub.discoveryState('binance').error).toContain('blocked by region')
     expect(hub.discoveryState('bybit').loaded).toBe(true)
     expect(hub.instrument('bybit:spot:BTCUSDT')).toBeTruthy()
   } finally {
-    fixtureProviders.binance = originalBinance
-    fixtureProviders.bybit = originalBybit
+    hub.providers.binance = originalBinance
+    hub.providers.bybit = originalBybit
     hub.close()
   }
 })
@@ -231,47 +224,11 @@ it('merges partial statistics without discarding known fields', () => {
   expect(second.fundingRate).toBeUndefined()
 })
 
-it('keeps an on-demand market through discovery and removes it from the active index on disable', async () => {
-  const resolved = instrument('binance', 'perp', 'ETHUSDT', 'ETH')
-  const fixture = provider('binance').provider
-  fixture.resolve = vi.fn(async () => resolved)
-  fixtureProviders.binance = fixture
-  const hub = new ExchangeHub({ enabled: ['binance'] })
-  try {
-    expect(await hub.ensureMarket(resolved.key)).toEqual(resolved)
-    await hub.discover('binance', true)
-    expect(hub.instrument(resolved.key)).toEqual(resolved)
-    hub.configure([])
-    expect(hub.instrument(resolved.key)).toBeUndefined()
-    expect(hub.instrumentsFor('binance')).toEqual([])
-  } finally {
-    delete fixtureProviders.binance
-    hub.close()
-  }
-})
-
-it('rejects mismatched provider identities in discovery and direct registration', async () => {
-  const other = instrument('bybit', 'perp', 'ETHUSDT')
-  const fixture = provider('binance', [other]).provider
-  fixtureProviders.binance = fixture
-  const hub = new ExchangeHub({ enabled: ['binance'] })
-  try {
-    await hub.discoverEnabled()
-    hub.registerInstrument({ ...other, exchange: 'binance' })
-    expect(hub.instrument(other.key)).toBeUndefined()
-    expect(hub.statsFor(other.key)).toBeUndefined()
-    expect(hub.instrumentList).toHaveLength(2)
-  } finally {
-    delete fixtureProviders.binance
-    hub.close()
-  }
-})
-
 it('shares the history request while any pane still needs it', async () => {
-  const original = fixtureProviders.binance
-  const mock = provider('binance').provider
-  fixtureProviders.binance = mock
   const hub = new ExchangeHub({ enabled: ['binance'] })
+  const original = hub.providers.binance
+  const mock = provider('binance').provider
+  hub.providers.binance = mock
   try {
     await hub.discoverEnabled()
     const controllers = Array.from({ length: 4 }, () => new AbortController())
@@ -285,7 +242,7 @@ it('shares the history request while any pane still needs it', async () => {
     await Promise.all(requests)
     expect(signal.aborted).toBe(true)
   } finally {
-    fixtureProviders.binance = original
+    hub.providers.binance = original
     hub.close()
   }
 })

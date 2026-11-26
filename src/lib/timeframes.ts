@@ -1,4 +1,4 @@
-import { durationMs, isInterval, mergeCandles, reportedBuyVolume, type Candle, type Interval } from './market'
+import { durationMs, isInterval, mergeCandles, type Candle, type Interval } from './market'
 import type { Instrument } from './exchanges/types'
 
 export const sourceHistoryLimit = 5000
@@ -13,10 +13,9 @@ export function bucketStart(timestamp: number, frame: Interval) {
   return origin + Math.floor((timestamp - origin) / width) * width
 }
 
-export function timeframeSource(market: Pick<Instrument, 'timeframes' | 'exchange' | 'synthetic' | 'reference'>, frame: Interval, utc = false) {
+export function timeframeSource(market: Pick<Instrument, 'timeframes' | 'exchange' | 'synthetic'>, frame: Interval, utc = false) {
   const localBoundary = utc && market.exchange === 'okx' && durationMs(frame) > 14400000
   if (market.timeframes.includes(frame) && !localBoundary) return frame
-  if (market.reference) return undefined
   if (market.synthetic) return frame === '1M' ? undefined : frame
   if (frame === '1M') return undefined
   const width = durationMs(frame)
@@ -49,7 +48,6 @@ export function aggregateCandles(
   }
   for (const bar of mergeCandles(bars)) {
     if (bar.timestamp > now) break
-    const buyVolume = reportedBuyVolume(bar)
     const start = bucketStart(bar.timestamp, frame)
     if (bucket && start !== bucket.timestamp) {
       finish()
@@ -57,7 +55,6 @@ export function aggregateCandles(
     }
     if (bar.timestamp === start) {
       bucket = { ...bar }
-      if (buyVolume === undefined) delete bucket.buyVolume
       next = bar.timestamp + step
     } else if (bucket && bar.timestamp === next) {
       bucket.high = Math.max(bucket.high, bar.high)
@@ -65,7 +62,7 @@ export function aggregateCandles(
       bucket.close = bar.close
       bucket.volume += bar.volume
       bucket.trades += bar.trades
-      if (bucket.buyVolume !== undefined && buyVolume !== undefined) bucket.buyVolume += buyVolume
+      if (bucket.buyVolume !== undefined && bar.buyVolume !== undefined) bucket.buyVolume += bar.buyVolume
       else delete bucket.buyVolume
       next += step
     }
@@ -118,13 +115,9 @@ export function aggregateAnchoredCandles(
   }
   for (const bar of mergeCandles(bars)) {
     if (bar.timestamp > now) break
-    const buyVolume = reportedBuyVolume(bar)
     const start = anchoredBucketStart(bar.timestamp, frame, anchor)
     if (bucket && start !== bucket.timestamp) flush()
-    if (!bucket) {
-      bucket = { ...bar, timestamp: start }
-      if (buyVolume === undefined) delete bucket.buyVolume
-    }
+    if (!bucket) bucket = { ...bar, timestamp: start }
     else {
       bucket.high = Math.max(bucket.high, bar.high)
       bucket.low = Math.min(bucket.low, bar.low)
@@ -133,8 +126,8 @@ export function aggregateAnchoredCandles(
       bucket.trades += bar.trades
       // Never invent aggressor-side volume: the bucket only keeps a reported
       // taker-buy total when every contributing source row reported one.
-      if (bucket.buyVolume !== undefined && buyVolume !== undefined)
-        bucket.buyVolume += buyVolume
+      if (bucket.buyVolume !== undefined && bar.buyVolume !== undefined)
+        bucket.buyVolume += bar.buyVolume
       else delete bucket.buyVolume
     }
   }

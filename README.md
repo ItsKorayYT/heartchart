@@ -1,8 +1,13 @@
 # Heartchart
 
-Heartchart is a browser-based charting workspace for free market data. The current release opens the ECB EUR/USD daily reference series. Search offers the ECB’s published bilateral EUR reference rates with source attribution and a daily publication label.
+A client-side multi-exchange charting terminal for spot and perpetual markets.
+Svelte 5 drives the workspace, KLineChart 10 renders the chart, and the browser
+talks directly to Hyperliquid, Binance, Bybit and OKX public market data APIs.
+The default workspace opens Hyperliquid BTC/USD at one hour with a 20-period EMA
+and volume.
 
-See [available coverage](docs/exchanges.md), the [market-data policy](docs/market-data-policy.md) and the [provider audit](docs/provider-audit.md).
+Supported venues and capabilities are documented in
+[docs/exchanges.md](docs/exchanges.md).
 
 ## Run locally
 
@@ -20,7 +25,6 @@ To check, build and serve the production PWA locally, run:
 npm run check
 npm test
 npm run build
-npm run test:browser
 npm run preview -- --host 127.0.0.1 --port 4173
 ```
 
@@ -32,33 +36,97 @@ icons, fonts and dependency notices.
 
 1. Build with `npm ci && npm run build`. Copy the **contents** of `dist/` to the site root. For a local Linux server, run `sudo install -d /var/www/heartchart && sudo cp -a dist/. /var/www/heartchart/`. Publish hashed assets before replacing the entry HTML and service worker during subsequent releases.
 2. Configure a standard HTTPS virtual host for the domain and include [deploy/heartchart.nginx.conf](deploy/heartchart.nginx.conf) inside its `server` block. The snippet assumes the app is served at `/`. Retain the standard `mime.types` include in the Nginx `http` block.
-3. Run `sudo nginx -t && sudo systemctl reload nginx`. Open the domain and select a reference series. Only static files are served by Nginx. Browsers fetch the ECB Data Portal directly at `data-api.ecb.europa.eu`.
-4. Open the site once online to install the offline shell. Production installation and service workers require HTTPS. Localhost also works for testing.
+3. Run `sudo nginx -t && sudo systemctl reload nginx`. Open the domain and select a market. Only static files are served by Nginx. Browser connections to the public REST and WebSocket hosts of each enabled venue must be reachable: `api.hyperliquid.xyz`, `data-api.binance.vision`, `fapi.binance.com`, `data-stream.binance.vision`, `fstream.binance.com`, `api.bybit.com`, `stream.bybit.com`, `www.okx.com` and `ws.okx.com`.
+4. Open the site once online to populate the offline shell and candle cache. On a supported browser, use its install command or Add to Home Screen. Production installation and service workers require HTTPS. Localhost also works for testing.
 
-The service worker automatically activates once the new shell is ready. The policy update refreshes tabs using a pre-policy shell. Keep older fingerprinted assets during the rollout so existing tabs can finish loading.
+When a new shell finishes downloading, the terminal offers **Update available · Reload**. Older fingerprinted assets can remain on the server for users finishing an earlier session.
 
 See [Chart workspace refinement](docs/refinement.md) for pane controls, watchlist and depth settings, and performance measurements. The [analysis tools guide](docs/expansion.md) covers replay, custom timeframes, alerts, the screener, synthetic charts, volume profiles, indicators, and perpetual market analytics.
 
 The [indicator reference](docs/indicators.md) documents formulas, configuration, trade-side data coverage, and confirmed-bar behavior.
 
-## Work with reference rates
+## Work with charts
 
-- Click the market name or press **/** to search by pair or currency name. The result shows the provider, instrument type and publication cadence. Star a series to add it to the active watchlist.
-- Select a time span or **All** for the published history. Move the pointer across the line or focus it and use the arrow keys to inspect a published rate and its date.
-- **Layout** opens the workspace grid. Each pane has its own market. On phones, the selector below the chart switches the visible pane.
-- Saved markets from retired feeds retain their identities. Choose a replacement from the unavailable pane. The original market’s drawings, watchlist entries and alert history stay in local storage.
+- Click the instrument or press **/** to search markets across every enabled exchange. Filter by exchange, spot/perpetual market type, or favorites; stars add the market to the active watchlist. Results show the pair, venue and market type. Click any watchlist row to chart that market.
+- Hyperliquid is the default exchange. Enable or disable venues under **Application settings → Exchanges**. Chart panes, synthetic instruments, and active alerts share subscriptions for the markets they use.
+- The timeframe menu lists native and compatible saved custom intervals. Range shortcuts choose a corresponding interval and visible window. Drag to pan, scroll or pinch to zoom, and drag the price axis to scale manually. **Auto fit** restores the price scale and scrolls to the latest candle.
+- Add multiple studies under **Indicators**, then open **On chart** to edit periods and colors or remove individual instances. ATR uses Wilder smoothing. VWAP weights bar typical prices by base volume and resets at midnight UTC. Sub-day candles provide intraday VWAP detail.
+- Select a drawing tool and place its points on the chart. Drag handles to edit. **Delete** removes a selected drawing. **Ctrl/⌘ Z** and **Ctrl/⌘ Shift Z** undo and redo drawing changes in the current market session. Undo also restores cleared drawings. Drawings are stored per pane and per market identity, so the same symbol on two venues has independent annotations.
+- **F** opens chart fullscreen. **Esc** closes menus or cancels a drawing. On phones, **Draw**, **Markets** and **Watchlist** have dedicated controls. Returning from these views preserves the chart instance.
+- Watchlist prices use the latest exchange mid, mark or last price available for that instrument. The market header shows the mark price when the venue publishes one and falls back to the traded price otherwise. Recent trades and OHLC values use executed trades. Volume and open-interest values are normalized to quote-currency notional; unavailable values are not invented.
+- Spot markets hide funding and open-interest metrics. Perpetual markets show them only when the venue provides them, together with the venue's funding interval.
 
 ## Workspace controls
 
-Use **Ctrl/⌘ K** for the command palette and **My workspace** for named saves. Application settings let you choose a startup workspace, chart defaults, shortcuts, theme and refresh cadence. **Storage & backups** exports and restores local user data. Legacy provider credentials and retired market-data catalogs are removed during migration and excluded from backups.
+Use **Ctrl/⌘ K** for the command palette. **Layout** opens the chart grid and synchronization controls. Each pane has independent market, timeframe, indicators, settings, and market-specific drawings. Click a pane to target it with the toolbar. A four-chart grid can mix Hyperliquid, Binance, Bybit and OKX markets in any combination. On phones, the selector below the chart switches the visible pane. Linked crosshairs share time. Linked viewports use the overlapping loaded candle history and the chart engine's supported zoom range.
 
-Heartchart keeps the candle chart engine, all 62 indicators, drawings, replay, custom timeframes, order flow, volume profiles, synthetic charts, alerts and shared WebSocket infrastructure. Those features need data with the corresponding capabilities. ECB reference rates use a dedicated line renderer and provide a single observation per working day.
+**My workspace** opens named saves. Save as new captures chart configuration, drawings, sidebar size and watchlist selection. **Save** updates the selected named save. The current session also persists between visits. In Application settings you can choose a startup workspace, default exchange, new-chart defaults, shortcuts, display theme and refresh cadence.
+
+The drawing rail's small chevrons open related tools. Use the object manager to name, duplicate, style, hide or lock a drawing. Position drawings take entry, target distance and stop distance in that order and display hypothetical reward/risk. They are visual annotations. Indicator templates capture the study configuration. Click an indicator label for its editor. Moving averages, Bollinger Bands, RSI and MACD support alternative OHLC input sources.
+
+The sidebar supports named watchlists, drag ordering, column sorting and visibility, plus live trades, market details and an on-demand level-2 order book. The details panel reports the venue, market type, base/quote, precision, contract size where it differs from one, funding interval, open interest and venue-specific prices. Drag the divider to resize its sections. Chart settings include per-pane color presets, scales, time zones and data labels. The previous-day reference uses the venue's previous-day price. PNG exports capture a chart or the visible chart layout, and CSV exports include the active chart's loaded candles.
+
+Use **Application settings → Storage & backups** for full local JSON backups and confirmed restore or reset.
+
+## Exchanges and data
+
+The provider layer requests metadata, tickers, candles, recent trades and order
+books from each venue and normalizes the result into one instrument model. Market
+identities contain the exchange, market type and native symbol:
+
+```
+hyperliquid:perp:BTC
+hyperliquid:spot:HYPE/USDC
+binance:spot:BTCUSDT
+binance:perp:BTCUSDT
+bybit:perp:BTCUSDT
+okx:perp:BTC-USDT-SWAP
+```
+
+A single reconnecting socket per exchange and market category serves every pane
+and panel. Subscriptions are deduplicated and reference counted. The terminal
+handles heartbeats, exponential backoff, stale sockets, offline/online events,
+message-rate limits, out-of-order messages, and venue-specific order-book
+sequencing. OKX uses separate public and candlestick sockets; Bybit uses separate
+spot and linear sockets; Binance USD-M data streams use the current `/market`
+route. A failure in one venue does not close or block the others.
+
+Scrolling backward loads earlier pages within each venue's limits: Hyperliquid
+5,000 candles per interval, Binance 1,000 (spot) or 1,500 (USDT-M) per request,
+Bybit 1,000, and OKX 300 with automatic pagination. Missing candles remain gaps in
+the exchange series. A market with less available history may have a shorter
+chart. IndexedDB holds retrieved candles under the full market identity; legacy
+Hyperliquid candle keys are adopted on first read. Local storage holds the
+workspace, market identities, watchlists, studies, appearance, sidebar state and
+market-specific drawings.
+
+Hyperliquid user data from earlier releases is migrated on load. Bare symbols such
+as `BTC` become `hyperliquid:perp:BTC`; legacy drawing blobs are copied to
+market-scoped keys; saved workspaces, watchlists and backups are upgraded. The
+original keys are retained, so a rollback does not lose local data.
+
+This release supports spot and perpetual markets from Hyperliquid, Binance, Bybit
+and OKX with single, side-by-side, stacked, and four-chart workspaces. Browser data
+belongs to the device and origin. The app requires a successful online session
+before offline markets and candles become available.
 
 ## Browser checks
 
-Run `npm run test:browser` after the production build with Chrome installed. Playwright tests the production preview on port 4173 and an isolated chart fixture build on port 45173. Set `PW_FIXTURE_PORT` if the fixture port is busy. The fixture project exercises charting features with deterministic local candle, trade and book messages. It uses no retired exchange endpoints. Playwright records screenshots and frame timing samples under `.qa/`.
+With Chrome installed, run `npm run test:browser` after the production build.
+Playwright starts a preview or reuses the running preview on port 4173. Set
+`PW_CHANNEL=msedge` to use Edge. These integration tests access real mainnet data
+and need network access. Unit tests run without the exchange.
 
-Use `node scripts/verify-providers.mjs` with the production preview running to check the ECB catalog and history using real Chrome requests.
+Browser checks cover live chart updates, market and timeframe switching, drawing
+properties, PNG export, editable studies, synchronized layouts, shared
+subscriptions, workspace switching, named watchlists, shortcuts, backup recovery,
+historical pagination, offline reopening, Chrome installation and touch input. The
+multi-exchange suite verifies Hyperliquid spot/perpetual, Binance spot/USDT-M,
+Bybit spot/linear and OKX spot/swap markets, filters, live trades and order books,
+mixed-exchange four-chart layouts, per-market drawings, exchange settings,
+disabled venues and legacy data migration. Screenshots and a headless interaction
+timing sample are written under `.qa/`. The layout suite covers 360, 390, 768, 1024,
+1440 and 1920 pixels plus landscape.
 
 ## Implementation
 

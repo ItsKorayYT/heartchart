@@ -6,6 +6,7 @@ import { flowBucket, observeFlow, reportedFlow, TradeFlow } from '../../src/lib/
 import { aggregateCandles } from '../../src/lib/timeframes'
 import type { ExchangeHub } from '../../src/lib/exchanges/hub'
 import type { Trade } from '../../src/lib/exchanges/types'
+import { BinanceProvider } from '../../src/lib/exchanges/binance'
 import type { Instrument } from '../../src/lib/exchanges/types'
 
 const minute = 60000, day = 86400000, open = Date.UTC(2025, 0, 1)
@@ -180,7 +181,21 @@ describe('aggressor-side volume', () => {
     const missing = bars.map(({ buyVolume, ...bar }, i) => i ? bar : { ...bar, buyVolume })
     expect(aggregateCandles(missing, '2m', '1m', open + 2 * minute)[0].buyVolume).toBeUndefined()
   })
-
+  it('reads the Binance taker-buy base field for spot and linear futures and rejects an invalid value', async () => {
+    const sample = (timestamp: number, taker: string) => [timestamp, '10', '12', '9', '11', '5', timestamp + minute - 1, '55', 12, taker, '25', '0']
+    const response = [sample(open, '2'), sample(open + minute, '7')]
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json(response)))
+    try {
+      for (const type of ['spot', 'perp'] as const) {
+        const instrument = { type, symbol: 'BTCUSDT' } as Instrument
+        const page = await new BinanceProvider().candles({
+          instrument, interval: '1m', start: open, end: open + 2 * minute - 1, limit: 10,
+        }, new AbortController().signal)
+        expect(page.candles.map((bar) => bar.buyVolume)).toEqual([2, undefined])
+        expect(reportedFlow(page.candles[0])).toEqual({ buy: 2, sell: 3 })
+      }
+    } finally { vi.unstubAllGlobals() }
+  })
 })
 
 it('reuses completed results across updates and cuts replay and gap windows correctly', () => {

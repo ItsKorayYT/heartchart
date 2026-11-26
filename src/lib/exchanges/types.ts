@@ -5,8 +5,15 @@ import type { AnalyticsPoint, AnalyticsWindow } from '../analytics'
 /**
  * A market-data provider identity.
  *
- * Provider IDs remain valid in persisted identities after feed removal.
- * Production admission is defined independently in the provider registry.
+ * The original release used one id per crypto exchange (`hyperliquid`,
+ * `binance`, `bybit`, `okx`). The global-markets expansion keeps that idea but
+ * widens it: some ids are single exchanges, others (Twelve Data, EODHD) are
+ * aggregators that expose many listing venues through one adapter. Every
+ * instrument therefore also carries `listingExchange` / `mic` metadata that is
+ * independent from the provider id.
+ *
+ * IMPORTANT: existing crypto ids and their market keys are frozen for
+ * persistence compatibility. Never rename or remove an id.
  */
 export type ExchangeId =
   | 'hyperliquid'
@@ -28,7 +35,6 @@ export type ExchangeId =
   // Traditional market data aggregators (browser key or server proxy needed).
   | 'twelvedata'
   | 'eodhd'
-  | 'ecb'
 
 export const exchangeIds: ExchangeId[] = [
   'hyperliquid',
@@ -48,7 +54,6 @@ export const exchangeIds: ExchangeId[] = [
   'bitfinex',
   'twelvedata',
   'eodhd',
-  'ecb',
 ]
 
 /**
@@ -144,8 +149,6 @@ export interface InstrumentFeatures {
   openInterest?: boolean
   /** True when `volume` carries a meaningful quantity. */
   volume?: boolean
-  /** History includes the reported aggressor buy side. */
-  buyVolumeHistory?: boolean
 }
 
 /** A tradable or quotable instrument discovered from a provider. */
@@ -179,8 +182,6 @@ export interface Instrument {
   timeframes: Interval[]
   minNotional?: number
   synthetic?: SyntheticDefinition
-  /** Provider publishes discrete reference observations instead of trade candles. */
-  reference?: boolean
 
   // ---- Global market metadata (all optional, additive) -------------------
   /** Asset class. Absent means `crypto` for backward-compatible records. */
@@ -302,16 +303,36 @@ export interface CandlePage {
   pageSize: number
 }
 
-export interface ReferencePoint {
-  timestamp: number
-  date: string
-  value: number
-  /** Original decimal representation as published by the source. */
-  published: string
+/** Credential handling mode for a provider. */
+export type CredentialMode =
+  /** No credentials of any kind are needed. */
+  | 'none'
+  /** Works without a key; an optional key raises limits/coverage. */
+  | 'optional-key'
+  /** A user-supplied key is required for the browser adapter. */
+  | 'required-key'
+  /** Needs a confidential server-side credential; never expose it client-side. */
+  | 'server-side'
+
+/** A provider setting the user may supply locally. Never ship secrets. */
+export interface CredentialField {
+  key: string
+  label: string
+  placeholder?: string
+  required?: boolean
+  /** Hint shown under the field. */
+  help?: string
+  /** Official page where the user obtains the credential. */
+  docs?: string
+  /** True when the value must be treated as sensitive (still stored locally). */
+  secret?: boolean
+}
+
+export interface ProviderCredentials {
+  [key: string]: string
 }
 
 export interface Capabilities {
-  references?: boolean
   discovery: boolean
   candles: boolean
   liveCandles: boolean
@@ -343,6 +364,10 @@ export interface Capabilities {
   latency?: DataLatency
   /** How the browser obtains data from this provider. */
   browserAccess?: 'direct' | 'restricted'
+  /** Credential requirement description. */
+  credentials?: CredentialMode
+  /** Fields the user can configure locally (shown in Market data settings). */
+  credentialFields?: CredentialField[]
   /** True when data is delayed and the UI must say so. */
   delayed?: boolean
   /** Known provider limitation or licensing note for the settings panel. */
@@ -376,7 +401,6 @@ export interface ExchangeProvider {
     signal: AbortSignal,
   ): Promise<Record<MarketKey, MarketStats>>
   candles(query: CandleQuery, signal: AbortSignal): Promise<CandlePage>
-  referencePoints?(instrument: Instrument, signal: AbortSignal): Promise<ReferencePoint[]>
   fundingHistory?(
     instrument: Instrument,
     range: AnalyticsWindow,
@@ -390,6 +414,8 @@ export interface ExchangeProvider {
   trades(instrument: Instrument, limit: number, signal: AbortSignal): Promise<Trade[]>
   book(instrument: Instrument, limit: number, signal: AbortSignal): Promise<OrderBook>
   createFeed(handlers: FeedHandlers): ExchangeFeed
+  /** Applies user-supplied provider credentials at runtime. */
+  configure?(credentials: ProviderCredentials): void
   /** Provider-side symbol search for large catalogs. */
   search?(
     query: string,

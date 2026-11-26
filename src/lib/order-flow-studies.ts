@@ -1,6 +1,6 @@
 import type { ExchangeHub } from './exchanges/hub'
 import type { Trade } from './exchanges/types'
-import { durationMs, reportedBuyVolume, type Interval } from './market'
+import { durationMs, type Interval } from './market'
 import { candleEnd } from './replay'
 import { sessionCalendar } from './session-studies'
 import { line, type AdvancedStudy, type StudyBar } from './advanced-study-types'
@@ -9,8 +9,8 @@ export type SideVolume = { buy: number; sell: number }
 /** Trades collected after subscription must reconcile to reported base volume. */
 export function reportedFlow(bar: StudyBar, observed?: SideVolume): SideVolume | undefined {
   if (bar.volume === undefined || !Number.isFinite(bar.volume) || bar.volume < 0) return
-  const buyVolume = reportedBuyVolume(bar)
-  if (buyVolume !== undefined) return { buy: buyVolume, sell: bar.volume - buyVolume }
+  if (bar.buyVolume !== undefined && Number.isFinite(bar.buyVolume) && bar.buyVolume >= 0 && bar.buyVolume <= bar.volume)
+    return { buy: bar.buyVolume, sell: bar.volume - bar.buyVolume }
   if (observed && Math.abs(observed.buy + observed.sell - bar.volume) <= Math.max(1e-10, bar.volume * 1e-8))
     return observed
 }

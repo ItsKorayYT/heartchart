@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { providerFor } from '../lib/exchanges'
   import {
     Plus,
     ChevronDown,
@@ -43,7 +42,6 @@
   import {
     exchangeLabel,
     exchangeMeta,
-    marketTypeLabel,
     parseMarketKey,
   } from '../lib/exchanges/identity'
   import type { ExchangeHub } from '../lib/exchanges/hub'
@@ -87,7 +85,7 @@
     search: () => void
     live: boolean
     mobile?: boolean
-    enabled: Partial<Record<ExchangeId, boolean>>
+    enabled: Record<ExchangeId, boolean>
   } = $props()
   let multiplier = $state(read('bookGrouping', 1)),
     maxLevels = $state(read('bookLevels', 0)),
@@ -161,7 +159,7 @@
   const list = $derived(lists.find((l) => l.id === listId) ?? lists[0])
   $effect(() => {
     const key = market
-    const active = tab === 'book' && !chosen?.reference
+    const active = tab === 'book'
     book = undefined
     if (!active) return
     const controller = new AbortController()
@@ -222,9 +220,9 @@
     setList(id)
     name = ''
   }
+  const details = $derived(tab === 'details')
   const lookup = $derived(new Map(markets.map((m) => [m.key, m])))
   const chosen = $derived(lookup.get(market))
-  const details = $derived(tab === 'details' || !!chosen?.reference)
   const tick = $derived(
     chosen?.tickSize || 10 ** -priceDecimals(chosen, book?.asks[0]?.price),
   )
@@ -282,17 +280,10 @@
     const instrument = chosen
     if (!instrument) return []
     const rows: [string, string][] = [
-      ['Provider', exchangeLabel(instrument.exchange)],
-      ['Market type', instrument.instrumentType ?? marketTypeLabel(instrument.type)],
+      ['Exchange', exchangeLabel(instrument.exchange)],
+      ['Market type', instrument.type === 'perp' ? 'Perpetual' : 'Spot'],
       ['Base / quote', instrument.base + ' / ' + instrument.quote],
     ]
-    if (instrument.reference) {
-      rows.push(['Publication', 'Daily · TARGET working days'], ['Source', 'ECB statistics'])
-      if (ctx?.price !== undefined) rows.push([
-        'Reference rate', price(ctx.price, priceDecimals(instrument, ctx.price)),
-      ])
-      return rows
-    }
     if (ctx?.markPrice !== undefined)
       rows.push([
         'Mark price',
@@ -522,9 +513,7 @@
               : enabled[parseMarketKey(key)?.exchange ?? 'hyperliquid'] ===
                   false
                 ? 'Enable this exchange in Application settings'
-                : providerFor(parseMarketKey(key)?.exchange)
-                  ? 'Discovering this market'
-                  : 'Market unavailable. Select to choose a replacement.'}
+                : 'Discovering this market'}
             disabled={enabled[
               parseMarketKey(key)?.exchange ?? 'hyperliquid'
             ] === false}
@@ -545,15 +534,15 @@
                 ><small
                   >{instrument
                     ? exchangeMeta[instrument.exchange].short +
-                      (instrument.reference ? ' Reference · EOD' : instrument.type === 'spot' ? ' SPOT' : ' PERP') +
+                      (instrument.type === 'spot' ? ' SPOT' : ' PERP') +
                       ' · ' +
-                      (instrument.reference ? 'ECB statistics' : marketName(instrument.base))
+                      marketName(instrument.base)
                     : 'Unavailable'}</small
                 ></span
               ></span
             >{#if showPx}<span
                 class="num watch-price"
-                title={instrument?.reference ? 'ECB reference rate' : row?.midPrice != null
+                title={row?.midPrice != null
                   ? 'Mid price'
                   : row?.markPrice != null
                     ? 'Mark price'
@@ -624,15 +613,13 @@
   ></button>
   <section class="tape-pane">
     <div class="tape-tabs">
-      <button class:active={!details && tab === 'trades'} disabled={!!chosen?.reference}
-        title={chosen?.reference ? 'ECB publishes reference observations without trades' : undefined} onclick={() => (tab = 'trades')}
+      <button class:active={tab === 'trades'} onclick={() => (tab = 'trades')}
         ><Activity size={15} />Trades</button
       ><button
         class:active={details}
         onclick={() => (tab = 'details')}
         title="Market details"><SlidersHorizontal size={14} />Details</button
-      ><button class:active={!details && tab === 'book'} disabled={!!chosen?.reference}
-        title={chosen?.reference ? 'ECB publishes reference observations without an order book' : undefined} onclick={() => (tab = 'book')}
+      ><button class:active={tab === 'book'} onclick={() => (tab = 'book')}
         ><BookOpen size={14} />Book</button
       ><button
         class="side-objects"
@@ -641,7 +628,7 @@
         onclick={objects}><Layers2 size={14} /></button
       >
     </div>
-    {#if tab === 'book' && !details}<div class="book-head">
+    {#if tab === 'book'}<div class="book-head">
         <b>Order book</b><select
           aria-label="Book price aggregation"
           bind:value={multiplier}
@@ -699,13 +686,13 @@
               </div>{/each}{/each}
         </div>{:else}<p class="empty-text">Waiting for order book…</p>{/if}
     {:else if details}
-      {#if !chosen?.reference}<button type="button" class="analytics-action" onclick={openAnalytics}><Activity size={14} /> Market analytics</button>{/if}
+      <button type="button" class="analytics-action" onclick={openAnalytics}><Activity size={14} /> Market analytics</button>
       <div class="detail-title">
         <Coin symbol={base} size={29} /><span
           >{chosen?.display ?? base}
           <small
             >{exchangeLabel(chosen?.exchange)} ·
-            {chosen?.instrumentType ?? marketTypeLabel(chosen?.type)}</small
+            {chosen?.type === 'perp' ? 'Perpetual' : 'Spot'}</small
           ></span
         >
       </div>

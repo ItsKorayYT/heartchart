@@ -15,11 +15,17 @@ export interface ProviderMeta {
   docs: string
   color: string
   /** `exchange` = a single venue, `aggregator` = many venues behind one API. */
-  kind: 'exchange' | 'aggregator' | 'reference'
+  kind: 'exchange' | 'aggregator'
   /** Data freshness usually served by the provider. */
   latency: DataLatency
   /** Crypto, equities, ... — used for badges and search filters. */
   assetClasses: AssetClass[]
+  /** Provider needs a browser-stored key to work. */
+  keyRequired?: boolean
+  /** Provider is disabled by default because it needs credentials. */
+  optIn?: boolean
+  /** Short browser-access note for settings. */
+  browser?: string
 }
 
 /**
@@ -28,162 +34,164 @@ export interface ProviderMeta {
  * settings panel and search filters.
  */
 export const exchangeMeta: Record<ExchangeId, ProviderMeta> = {
-  ecb: {
-    label: 'European Central Bank', short: 'ECB', docs: 'https://data.ecb.europa.eu/help/api/data',
-    color: '#93baff', kind: 'reference', latency: 'eod', assetClasses: ['forex'],
-  },
   hyperliquid: {
     label: 'Hyperliquid',
     short: 'HL',
-    docs: '',
+    docs: 'https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api',
     color: '#8fe2d3',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   binance: {
     label: 'Binance',
     short: 'BN',
-    docs: '',
+    docs: 'https://developers.binance.com/docs/binance-spot-api-docs',
     color: '#f3ba2f',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   bybit: {
     label: 'Bybit',
     short: 'BB',
-    docs: '',
+    docs: 'https://bybit-exchange.github.io/docs/v5/intro',
     color: '#f7a600',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   okx: {
     label: 'OKX',
     short: 'OK',
-    docs: '',
+    docs: 'https://www.okx.com/docs-v5/en/',
     color: '#b7b7c7',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   coinbase: {
     label: 'Coinbase',
     short: 'CB',
-    docs: '',
+    docs: 'https://docs.cdp.coinbase.com/exchange/docs/welcome',
     color: '#0052ff',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   kraken: {
     label: 'Kraken',
     short: 'KR',
-    docs: '',
+    docs: 'https://docs.kraken.com/api/docs/rest-api/get-server-time',
     color: '#5741d9',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   'kraken-futures': {
     label: 'Kraken Derivatives',
     short: 'KF',
-    docs: '',
+    docs: 'https://docs.kraken.com/api/docs/futures-api/trading/introduction',
     color: '#7b68ee',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   bitget: {
     label: 'Bitget',
     short: 'BG',
-    docs: '',
+    docs: 'https://www.bitget.com/api-doc/common/intro',
     color: '#00f0ff',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   gate: {
     label: 'Gate',
     short: 'GT',
-    docs: '',
+    docs: 'https://www.gate.io/docs/developers/apiv4/en/',
     color: '#2354e6',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   mexc: {
     label: 'MEXC',
     short: 'MX',
-    docs: '',
+    docs: 'https://mexcdevelop.github.io/apidocs/spot_v3_en/',
     color: '#00b897',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   kucoin: {
     label: 'KuCoin',
     short: 'KC',
-    docs: '',
+    docs: 'https://www.kucoin.com/docs-new/introduction',
     color: '#24ae8f',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   'kucoin-futures': {
     label: 'KuCoin Futures',
     short: 'KCF',
-    docs: '',
+    docs: 'https://www.kucoin.com/docs-new/api-visible-to-all/rest/futures/',
     color: '#1f8f77',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   deribit: {
     label: 'Deribit',
     short: 'DB',
-    docs: '',
+    docs: 'https://docs.deribit.com/',
     color: '#00b0f0',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   cryptocom: {
     label: 'Crypto.com',
     short: 'CDC',
-    docs: '',
+    docs: 'https://exchange-docs.crypto.com/exchange/v1/rest-ws/index.html',
     color: '#1199fa',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   bitfinex: {
     label: 'Bitfinex',
     short: 'BFX',
-    docs: '',
+    docs: 'https://docs.bitfinex.com/docs/introduction',
     color: '#16b157',
     kind: 'exchange',
-    latency: 'unknown',
+    latency: 'realtime',
     assetClasses: ['crypto'],
   },
   twelvedata: {
     label: 'Twelve Data',
     short: 'TD',
-    docs: '',
+    docs: 'https://twelvedata.com/docs',
     color: '#7c5cff',
     kind: 'aggregator',
-    latency: 'unknown',
+    latency: 'delayed',
     assetClasses: ['equity', 'etf', 'forex', 'commodity', 'index', 'crypto'],
+    keyRequired: true,
+    optIn: true,
+    browser: 'Browser-direct with a user-supplied API key. Free tier is rate limited; exchange-level real-time data needs a paid plan.',
   },
   eodhd: {
     label: 'EODHD',
     short: 'EOD',
-    docs: '',
+    docs: 'https://eodhd.com/financial-apis/',
     color: '#f2a33a',
     kind: 'aggregator',
-    latency: 'unknown',
+    latency: 'eod',
     assetClasses: ['equity', 'etf', 'forex', 'commodity', 'index'],
+    keyRequired: true,
+    optIn: true,
+    browser: 'Browser-direct with a user-supplied API token. Historical data is end-of-day; intraday needs a paid plan.',
   },
 }
 
@@ -243,7 +251,7 @@ export function migrateMarketKey(
   if (parsed) return marketKey(parsed.exchange, parsed.type, parsed.symbol)
   if (typeof value !== 'string') return null
   const symbol = value.trim()
-  if (!symbol || keyPattern.test(symbol)) return null
+  if (!symbol) return null
   return marketKey(fallbackExchange, 'perp', symbol)
 }
 
@@ -311,7 +319,7 @@ export function marketLabel(key: MarketKey): string {
     ' · ' +
     exchangeMeta[parsed.exchange].label +
     ' ' +
-    (parsed.exchange === 'ecb' ? 'reference rate' : typeLabels[parsed.type])
+    typeLabels[parsed.type]
   )
 }
 

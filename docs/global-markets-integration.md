@@ -1,7 +1,5 @@
 # Global Markets — Integration Notes
 
-> Historical integration record. Provider availability and permissions have since changed. See [the current policy](market-data-policy.md) and [provider audit](provider-audit.md).
-
 This document is for whoever merges `feature/global-markets` back into `master`
 (Sol or an integration agent). It lists the exact base, checkpoints, changed
 interfaces, persistence impact, overlap with the parallel advanced-indicators work

@@ -4,8 +4,7 @@
   import { compact, price, priceDecimals } from '../lib/market'
   import { candleEnd } from '../lib/replay'
   import { exchangeLabel } from '../lib/exchanges/identity'
-  import { admittedIds } from '../lib/exchanges'
-  import type { Instrument, MarketStats } from '../lib/exchanges/types'
+  import { exchangeIds, type Instrument, type MarketStats } from '../lib/exchanges/types'
   import type { ExchangeHub } from '../lib/exchanges/hub'
   import { read, save } from '../lib/storage'
   import type { Watchlist } from '../lib/desk'
@@ -100,7 +99,7 @@
   function cell(row: ScreenRow, column: Exclude<ScreenColumn, 'sparkline'>) {
     const { market, venueFunding, rates } = row
     if (column === 'exchange') return exchangeLabel(market.exchange)
-    if (column === 'type') return market.reference ? 'Daily reference' : market.type === 'spot' ? 'Spot' : 'Perp'
+    if (column === 'type') return market.type === 'spot' ? 'Spot' : 'Perp'
     if (column === 'funding') return venueFunding === undefined ? '—' : venueFunding.toFixed(4) + '%'
     const value = rates[column]
     if (value === undefined || !Number.isFinite(value)) return '—'
@@ -134,11 +133,10 @@
     <input type="search" aria-label="Filter symbols" placeholder="Search symbols" bind:value={filters.query} />
     <select aria-label="Screener exchange" bind:value={filters.exchange}>
       <option value="">All exchanges</option>
-      {#each admittedIds as venue}<option value={venue}>{exchangeLabel(venue)}</option>{/each}
+      {#each exchangeIds as venue}<option value={venue}>{exchangeLabel(venue)}</option>{/each}
     </select>
     <select aria-label="Screener market type" bind:value={filters.type}>
       <option value="">All market types</option><option value="spot">Spot</option><option value="perp">Perpetual</option>
-      <option value="forex">FX references</option>
     </select>
     <select aria-label="Quote currency" bind:value={filters.quote}>
       <option value="">All quotes</option>{#each quotes as quote}<option>{quote}</option>{/each}
@@ -212,12 +210,11 @@
         {#each visibleRows.slice(start, end) as row (row.market.key)}
           {@const series = sparklines[row.market.key]}
           <tr class="market-row">
-            <th scope="row"><button class="symbol" aria-label={'Open ' + row.market.display + ' on ' + exchangeLabel(row.market.exchange) + ' ' + (row.market.reference ? 'daily reference' : row.market.type)}
+            <th scope="row"><button class="symbol" aria-label={'Open ' + row.market.display + ' on ' + exchangeLabel(row.market.exchange) + ' ' + row.market.type}
               onclick={() => select(row.market.key)}>{row.market.display}</button></th>
             {#each columns as column (column)}
               <td class:gain={column === 'change' && (row.rates.change ?? 0) > 0} class:loss={column === 'change' && (row.rates.change ?? 0) < 0}>
                 {#if column !== 'sparkline'}{cell(row, column)}
-                {:else if row.market.reference}—
                 {:else if Array.isArray(series)}<Sparkline values={series} label={row.market.display + ' hourly closes'} />
                 {:else if series === 'loading'}Loading…
                 {:else}<button aria-label={'Load chart for ' + row.market.display} title={series === 'unavailable' ? 'Price history unavailable. Retry' : 'Load 24 hourly closes'}
@@ -234,8 +231,7 @@
       </tbody>
     </table>
   </div>
-  {#if markets.some((item) => item.reference)}<small class="screen-foot">Daily FX reference prices · Source: ECB statistics</small>{/if}
-  <small class="screen-foot">— unavailable · funding sorts by 8-hour equivalent · currency columns group by quote when all quotes are shown</small>
+  <small class="screen-foot">Shared venue snapshots · — unavailable · funding sorts by 8-hour equivalent · currency columns group by quote when all quotes are shown</small>
 </div>
 
 <style>

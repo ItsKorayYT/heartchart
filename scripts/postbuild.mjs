@@ -1,7 +1,6 @@
 import { readdir, readFile, writeFile, mkdir, copyFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
-const output = process.argv[2] ?? 'dist'
 const notices = []
 for (const pkg of [
   'svelte',
@@ -19,17 +18,17 @@ for (const pkg of [
     /^(license|licence|notice|ofl)(\.|$)/i.test(f),
   )) {
     const dest = pkg.replaceAll('/', '-') + '-' + file + '.txt'
-    await mkdir(join(output, 'licenses'), { recursive: true })
-    await copyFile(join(dir, file), join(output, 'licenses', dest))
+    await mkdir('dist/licenses', { recursive: true })
+    await copyFile(join(dir, file), join('dist/licenses', dest))
     notices.push(pkg + ' — ' + dest)
   }
 }
-await writeFile(join(output, 'licenses/index.txt'), notices.join('\n'))
+await writeFile('dist/licenses/index.txt', notices.join('\n'))
 await copyFile(
   'node_modules/klinecharts/licenses/LICENSE-lightweight-charts',
-  join(output, 'licenses/LICENSE-lightweight-charts.txt'),
+  'dist/licenses/LICENSE-lightweight-charts.txt',
 )
-const files = (await readdir(join(output, 'assets'))).map((f) => '/assets/' + f)
+const files = (await readdir('dist/assets')).map((f) => '/assets/' + f)
 const shell = [
   '/',
   '/index.html',
@@ -41,31 +40,18 @@ const shell = [
   ...files,
 ]
 const hash = createHash('sha256')
-  .update(await readFile(join(output, 'index.html')))
+  .update(await readFile('dist/index.html'))
   .update(JSON.stringify(files))
   .digest('hex')
   .slice(0, 16)
 await writeFile(
-  join(output, 'sw.js'),
-  `const PREFIX='heartchart-shell-', POLICY=PREFIX+'policy-1-', CACHE=POLICY+'${hash}', SHELL=${JSON.stringify(shell)};
-self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
-self.addEventListener('activate',event=>event.waitUntil((async()=>{
-  const old=(await caches.keys()).filter(key=>key.startsWith(PREFIX)&&key!==CACHE);
-  const policyChanged=old.some(key=>!key.startsWith(POLICY));
-  await Promise.all(old.map(key=>caches.delete(key)));
-  await self.clients.claim();
-  if(policyChanged){
-    const scope=new URL(self.registration.scope);
-    for(const tab of await self.clients.matchAll({type:'window'})){
-      const url=new URL(tab.url);
-      if(url.origin===scope.origin&&(url.pathname===scope.pathname||url.pathname===scope.pathname+'index.html'))
-        void tab.navigate(tab.url).catch(()=>{});
-    }
-  }
-})()));
+  'dist/sw.js',
+  `const CACHE='heartchart-shell-${hash}', SHELL=${JSON.stringify(shell)};
+self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL))));
+self.addEventListener('activate',event=>event.waitUntil(Promise.all([self.clients.claim(),caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('heartchart-shell-')&&k!==CACHE).map(k=>caches.delete(k))))])));
 self.addEventListener('message',event=>{if(event.data==='activate')self.skipWaiting()});
 self.addEventListener('fetch',event=>{const req=event.request,url=new URL(req.url);if(req.method!=='GET'||url.origin!==location.origin)return;
-if(req.mode==='navigate'){event.respondWith(caches.open(CACHE).then(async c=>(await c.match('/index.html'))||fetch(req)));return}
+if(req.mode==='navigate'){event.respondWith(caches.open(CACHE).then(c=>c.match('/index.html')));return}
 if(SHELL.includes(url.pathname))event.respondWith(caches.open(CACHE).then(async c=>(await c.match(url.pathname,{ignoreVary:true}))||fetch(req)));
 });`,
 )

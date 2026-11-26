@@ -103,8 +103,8 @@ it('validates imported numeric and timezone settings', () => {
 it('migrates legacy options and watchlists without losing Hyperliquid data', () => {
   const options = parseOptions({ symbol: 'ETH', interval: '4h' })
   expect(options.market).toBe('hyperliquid:perp:ETH')
-  expect(options.defaultExchange).toBe('ecb')
-  expect(options.enabled).toEqual({ ecb: true })
+  expect(options.defaultExchange).toBe('hyperliquid')
+  expect(options.enabled.hyperliquid).toBe(true)
   expect(options.interval).toBe('4h')
   const lists = parseLists([
     { id: 'favorites', name: 'Favorites', symbols: ['BTC', 'ETH', 'BTC'] },
@@ -127,7 +127,7 @@ it('migrates legacy options and watchlists without losing Hyperliquid data', () 
       okx: false,
     },
   })
-  expect(withoutHyperliquid.defaultExchange).toBe('ecb')
+  expect(withoutHyperliquid.defaultExchange).toBe('binance')
 })
 it('migrates legacy pane symbols and preserves mixed-exchange layouts', () => {
   const legacy = desk([

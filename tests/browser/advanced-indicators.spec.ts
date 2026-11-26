@@ -1,9 +1,8 @@
-import { test, expect } from './sample-market-fixture'
-import { type Page } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
-import { advanceDefinitions } from './advanced-indicator-fixtures'
+import { advanceDefinitions, fixtureHistory } from './advanced-indicator-fixtures'
 
-test.beforeEach(async ({ chartFixture }) => chartFixture())
+test.beforeEach(async ({ page }) => fixtureHistory(page))
 
 async function openLibrary(page: Page) {
   await page.getByRole('button', { name: 'Indicators', exact: true }).click()
@@ -110,21 +109,19 @@ test('renders many additional studies on four active panes and measures interact
   await page.screenshot({ path: '.qa/advanced-indicators-four-charts.png' })
 })
 
-test('plots reported taker history and disables volume studies on a synthetic comparison', async ({ page }) => {
+test('plots Binance taker history and disables volume studies on a synthetic comparison', async ({ page }) => {
   await page.addInitScript(() => {
     const tag = 'heartchart.v1.'
     const comparison = {
       key: 'synthetic:00000000-0000-4000-8000-000000000000', name: 'BTC / ETH test',
-      a: 'fixture-a:perp:BTC', b: 'fixture-a:perp:ETH', operation: 'ratio',
+      a: 'hyperliquid:perp:BTC', b: 'hyperliquid:perp:ETH', operation: 'ratio',
     }
     localStorage.setItem(tag + 'syntheticInstruments', JSON.stringify([comparison]))
-    if (!sessionStorage.getItem('orderFlowMarketSelected')) {
-      localStorage.setItem(tag + 'options', JSON.stringify({ market: 'fixture-b:spot:BTCUSDT', interval: '1h' }))
-      sessionStorage.setItem('orderFlowMarketSelected', 'true')
-    }
+    if (!localStorage.getItem(tag + 'options'))
+      localStorage.setItem(tag + 'options', JSON.stringify({ market: 'binance:spot:BTCUSDT', interval: '1h' }))
   })
   await page.goto('/')
-  await expect(page.locator('.chart-title')).toContainText('Sample B', { timeout: 25000 })
+  await expect(page.locator('.chart-title')).toContainText('Binance', { timeout: 25000 })
   await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
   let modal = await openLibrary(page)
   await modal.getByLabel('Indicator category').selectOption('Order flow')

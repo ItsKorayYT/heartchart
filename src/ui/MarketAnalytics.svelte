@@ -86,7 +86,9 @@
         {#if !hub?.supportsAnalytics(instrument.key, metric)}<p>This venue does not provide public history for this market.</p>
         {:else if result?.loading}<p role="status">Loading venue history…</p>
         {:else if result?.error}<p role="status">
-          {result.error}
+          {instrument.exchange === 'okx' && metric === 'interest' && result.error.includes('unreachable')
+            ? 'OKX open interest history could not be read from this browser. Current open interest remains available.'
+            : result.error}
           <button onclick={() => retry++}>Retry</button>
         </p>
         {:else if latest}

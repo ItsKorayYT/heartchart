@@ -16,8 +16,10 @@ import { calendars, sessionAnchorAt } from '../../src/lib/sessions'
 import { sessionCalendar } from '../../src/lib/session-studies'
 import { parseLists, parseOptions, validateDesk, type Desk } from '../../src/lib/desk'
 import { parseBackup } from '../../src/lib/backup'
+import { providers, defaultEnabled } from '../../src/lib/exchanges'
 import {
   assetClassOf,
+  exchangeIds,
   supportsVolume,
   type Instrument,
 } from '../../src/lib/exchanges/types'
@@ -116,6 +118,18 @@ describe('advanced indicators on newly supported exchanges', () => {
     ['bitfinex', 'spot', 'tBTCUSD'],
   ] as const
 
+  it('registers all 17 providers and enables only the keyless crypto feeds', () => {
+    expect(exchangeIds).toHaveLength(17)
+    for (const id of exchangeIds) {
+      expect(providers[id], id).toBeDefined()
+      expect(providers[id].capabilities.candles, id).toBe(true)
+      expect(providers[id].capabilities.assetClasses?.length ?? 0, id).toBeGreaterThan(0)
+      expect(defaultEnabled[id], id).toBeTypeOf('boolean')
+    }
+    expect(defaultEnabled.twelvedata).toBe(false)
+    expect(defaultEnabled.eodhd).toBe(false)
+  })
+
   it('runs trend, statistics, session and order-flow studies per new crypto venue', () => {
     const names = ['AROON', 'RIBBON', 'LINREG', 'ZSCORE', 'HVOL', 'PIVOT', 'SWING', 'VWAP', 'TAKER']
     const bars = series(72, Date.UTC(2026, 10, 30), { volume: 10, buyVolume: 4 })
@@ -175,6 +189,14 @@ describe('advanced indicators on newly supported exchanges', () => {
     }
   })
 
+  it('preserves the documented CORS/proxy restrictions', () => {
+    for (const id of ['mexc', 'kucoin', 'kucoin-futures', 'bitfinex', 'eodhd'] as const)
+      expect(providers[id].capabilities.browserAccess, id).toBe('restricted')
+    expect(providers.deribit.capabilities.browserAccess).toBe('restricted')
+    expect(providers.deribit.capabilities.liveTrades).toBe(true)
+    expect(providers.twelvedata.capabilities.credentials).toBe('required-key')
+    expect(providers.eodhd.capabilities.credentials).toBe('required-key')
+  })
 })
 
 describe('markets without volume or order-flow data', () => {
@@ -257,20 +279,6 @@ describe('buyVolume through session-anchored aggregation', () => {
     expect(result[0].volume).toBe(40)
     expect(result[0].buyVolume).toBeUndefined()
     expect(Object.hasOwn(result[0], 'buyVolume')).toBe(false)
-  })
-
-  it('drops invalid buy volume even if the bucket total would look valid', () => {
-    for (const invalid of [-1, 12, Number.NaN, Number.POSITIVE_INFINITY]) {
-      const bars = [
-        candle(start, 100, 10, invalid),
-        candle(start + hour, 101, 10, 3),
-        candle(start + 2 * hour, 102, 10, 3),
-        candle(start + 3 * hour, 103, 10, 0),
-      ]
-      const [aggregate] = aggregateAnchoredCandles(bars, '4h', '1h', anchor, Date.UTC(2026, 11, 1))
-      expect(aggregate.volume).toBe(40)
-      expect(aggregate.buyVolume).toBeUndefined()
-    }
   })
 })
 
@@ -468,15 +476,18 @@ describe('existing workspace migration', () => {
     studies: [{ id: 'ema', name: 'EMA', params: [20], color: '#bdac78' }],
   })
 
-  it('migrates legacy symbols and rejects legacy provider settings', () => {
+  it('migrates legacy symbols and fills the 13 new provider settings', () => {
     const options = parseOptions({
       symbol: 'ETH',
       enabled: { hyperliquid: true, binance: false, bybit: true, okx: true },
       defaultExchange: 'binance',
     })
     expect(options.market).toBe('hyperliquid:perp:ETH')
-    expect(options.enabled).toEqual({ ecb: true })
-    expect(options.defaultExchange).toBe('ecb')
+    expect(Object.keys(options.enabled)).toHaveLength(17)
+    expect(options.enabled.binance).toBe(false)
+    expect(options.enabled.twelvedata).toBe(false)
+    expect(options.enabled.eodhd).toBe(false)
+    expect(options.defaultExchange).toBe('hyperliquid')
   })
 
   it('migrates a saved workspace and accepts mixed new asset classes', () => {

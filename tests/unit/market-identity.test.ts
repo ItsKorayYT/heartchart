@@ -28,7 +28,7 @@ describe('provider registry metadata', () => {
     for (const id of exchangeIds) {
       const meta = exchangeMeta[id]
       expect(meta.label.length).toBeGreaterThan(0)
-      if (id === 'ecb') expect(meta.docs).toMatch(/^https:\/\//)
+      expect(meta.docs).toMatch(/^https:\/\//)
       expect(meta.color).toMatch(/^#[0-9a-f]{6}$/i)
       expect(meta.assetClasses.length).toBeGreaterThan(0)
     }

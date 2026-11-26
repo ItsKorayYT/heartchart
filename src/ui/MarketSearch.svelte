@@ -17,16 +17,18 @@
     MarketKey,
     MarketStats,
   } from '../lib/exchanges/types'
-  import { admittedIds } from '../lib/exchanges'
-  import type { DiscoveryState } from '../lib/exchanges/hub'
+  import { exchangeIds } from '../lib/exchanges/types'
+  import type { ExchangeHub, DiscoveryState } from '../lib/exchanges/hub'
   import {
     emptyFilters,
     filterInstruments,
     latencyOf,
+    mergeSearchResults,
     searchFacets,
     sessionHint,
     type SearchFilters,
   } from '../lib/global-search'
+  import { providerSearch } from '../lib/provider-settings'
 
   let {
     markets,
@@ -40,6 +42,7 @@
     enabled,
     discovery,
     discover,
+    hub,
     loadSecondary,
   }: {
     markets: Instrument[]
@@ -50,9 +53,10 @@
     close: () => void
     recent: MarketKey[]
     current: MarketKey
-    enabled: Partial<Record<ExchangeId, boolean>>
+    enabled: Record<ExchangeId, boolean>
     discovery: Record<ExchangeId, DiscoveryState>
     discover: () => void
+    hub?: ExchangeHub
     loadSecondary?: () => void
   } = $props()
 
@@ -62,7 +66,7 @@
     ['crypto', 'Crypto'],
     ['equity', 'Stocks'],
     ['etf', 'ETFs'],
-    ['forex', 'FX & references'],
+    ['forex', 'Forex'],
     ['commodity', 'Commodities'],
     ['index', 'Indices'],
     ['futures', 'Futures'],
@@ -88,6 +92,8 @@
     latency = $state<'all' | SearchFilters['latency']>('all'),
     showFilters = $state(false),
     limit = $state(120),
+    remote = $state.raw<Instrument[]>([]),
+    remotePending = $state(false),
     input: HTMLInputElement
   onMount(() => {
     input.focus()
@@ -127,14 +133,14 @@
           (a, b) => visible.indexOf(a.key) - visible.indexOf(b.key),
         )
       : local
-    return base.slice(0, limit)
+    return mergeSearchResults(base, untrack(() => remote), { limit })
   })
   const available = $derived(enabledMarkets.length)
   const loading = $derived(
-    admittedIds.some((id) => enabled[id] !== false && discovery[id]?.loading),
+    exchangeIds.some((id) => enabled[id] !== false && discovery[id]?.loading),
   )
   const failures = $derived(
-    admittedIds
+    exchangeIds
       .filter(
         (id) =>
           enabled[id] !== false &&
@@ -153,6 +159,49 @@
     if (needle.length >= 2 || category === 'perp') loadSecondary?.()
   })
 
+  // Provider-side search for large catalogues (Twelve Data, EODHD). Results are
+  // debounced, cancellable and merged with the locally discovered instruments.
+  let remoteTimer: ReturnType<typeof setTimeout> | undefined
+  let remoteController: AbortController | undefined
+  $effect(() => {
+    const needle = query.trim()
+    untrack(() => {
+      clearTimeout(remoteTimer)
+      remoteController?.abort()
+      remote = []
+      remotePending = false
+      if (!hub || needle.length < 2) return
+      const providers = exchangeIds.filter(
+        (id) =>
+          enabled[id] !== false &&
+          (venue === 'all' || venue === id) &&
+          hub?.providers[id]?.search !== undefined,
+      )
+      if (!providers.length) return
+      remoteTimer = setTimeout(() => {
+        const controller = new AbortController()
+        remoteController = controller
+        remotePending = true
+        void Promise.all(
+          providers.map(async (id) => {
+            try {
+              const page = await providerSearch(hub!, id, needle, 30, controller.signal)
+              return page.instruments
+            } catch {
+              return []
+            }
+          }),
+        )
+          .then((groups) => {
+            if (controller.signal.aborted) return
+            remote = groups.flat()
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) remotePending = false
+          })
+      }, 260)
+    })
+  })
   $effect(() => {
     void query
     void venue
@@ -167,7 +216,6 @@
       : NaN
   }
   function typeLabel(instrument: Instrument) {
-    if (instrument.reference) return 'REFERENCE'
     if (instrument.type === 'perp')
       return instrument.instrumentType === 'HIP-3 perpetual' ? 'HIP-3 PERP' : 'PERP'
     if (instrument.type === 'spot') return 'SPOT'
@@ -252,7 +300,7 @@
   <button class:active={venue === 'all'} onclick={() => (venue = 'all')}
     >All exchanges</button
   >
-  {#each admittedIds as id}<button
+  {#each exchangeIds as id}<button
       class:active={venue === id}
       disabled={enabled[id] === false}
       onclick={() => (venue = id)}
@@ -274,7 +322,7 @@
           venue = e.currentTarget.value as 'all' | ExchangeId
           cursor = 0
         }}
-        ><option value="all">All providers</option>{#each admittedIds as id}<option
+        ><option value="all">All providers</option>{#each exchangeIds as id}<option
             value={id}
             disabled={enabled[id] === false}
             >{exchangeMeta[id].label}</option
@@ -319,6 +367,9 @@
 {#if loading}
   <p class="search-note">Discovering markets from enabled providers...</p>
 {/if}
+{#if remotePending}
+  <p class="search-note"><RefreshCw size={12} /> Searching provider catalogues...</p>
+{/if}
 {#each failures as failure}<p class="search-note error">
     {exchangeMeta[failure.id].label}: {failure.error}
     <button class="text-action" onclick={discover}>Retry</button>
@@ -332,7 +383,6 @@
     <div
       id={'market-result-' + index}
       class:cursor-result={index === cursor}
-      class:reference-result={instrument.reference}
       class="result"
       class:current={instrument.key === current}
     >
@@ -340,18 +390,17 @@
         ><Coin symbol={instrument.base} /><span class="result-lines"
           ><b>{instrument.display}</b><small
             >{instrument.name ?? marketName(instrument.base)}
-            {#if instrument.reference}· Source: ECB statistics{/if}
             {#if instrument.listingExchange && instrument.listingExchange !== exchangeMeta[instrument.exchange].label}· {instrument.listingExchange}{/if}</small
           ></span
         ><span class="result-venue"
           ><em class="exchange-tag"
             ><i style:background={exchangeMeta[instrument.exchange].color}
             ></i>{exchangeLabel(instrument.exchange)}</em
-          ><em class="type-tag" class:reference-tag={instrument.reference}>{typeLabel(instrument)}</em
+          ><em class="type-tag">{typeLabel(instrument)}</em
           ><em
             class="latency-tag"
             class:delayed={latency === 'delayed' || latency === 'eod' || latency === 'historical'}
-            title={instrument.reference ? 'Daily observations on TARGET working days · history since first publication · no traded volume' : latency === 'realtime'
+            title={latency === 'realtime'
               ? 'Provider reports real-time data'
               : 'Provider reports ' + latency + ' data'}
             >{latency === 'realtime'
@@ -363,12 +412,12 @@
                   : latency === 'historical'
                     ? 'HISTORICAL'
                     : 'LATENCY?'}</em
-          ><em class="asset-tag" class:reference-asset={instrument.reference} title={sessionHint(instrument)}
+          ><em class="asset-tag" title={sessionHint(instrument)}
             >{instrument.assetClass ? assetClassLabel(instrument.assetClass) : ''}{#if instrument.linkedAssetClass}&nbsp;· {assetClassLabel(instrument.linkedAssetClass)}-linked{/if}</em
           ></span
         ><span
           class="result-price"
-          title={instrument.reference ? 'Published ECB reference rate' : row?.markPrice != null
+          title={row?.markPrice != null
             ? 'Mark price'
             : row?.midPrice != null
               ? 'Mid price'
@@ -418,28 +467,6 @@
     gap: 4px;
     align-items: center;
     justify-content: flex-end;
-  }
-  @media (max-width: 700px) {
-    .reference-result .result-asset {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr) auto;
-      gap: 4px 8px;
-    }
-    .reference-result .result-asset > :global(.coin) { grid-row: 1 / 3; }
-    .reference-result .result-lines { grid-column: 2; grid-row: 1; }
-    .reference-result .result-lines small {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .reference-result .result-price { grid-column: 3; grid-row: 1; }
-    .reference-result .result-price small { display: none; }
-    .reference-result .result-venue {
-      grid-column: 2 / 4;
-      grid-row: 2;
-      justify-content: flex-start;
-      margin-left: 0;
-    }
   }
   .asset-tabs {
     display: flex;

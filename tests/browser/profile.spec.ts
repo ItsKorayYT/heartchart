@@ -1,6 +1,4 @@
-import { test, expect } from './sample-market-fixture'
-
-test.beforeEach(async ({ chartFixture }) => chartFixture())
+import { expect, test } from '@playwright/test'
 
 test('renders visible and chart-selected fixed volume profiles and persists settings', async ({ page }) => {
   await page.goto('/')

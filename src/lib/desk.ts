@@ -14,11 +14,12 @@ import { isInterval, type Interval } from './market'
 import {
   migrateMarketKey,
   migrateDrawingKey,
-  marketKey,
+  hyperliquidPerpKey,
+  exchangeMeta,
   marketLabel,
 } from './exchanges/identity'
 import type { ExchangeId, MarketKey } from './exchanges/types'
-import { admittedIds, defaultEnabled, providerFor } from './exchanges'
+import { defaultEnabled } from './exchanges'
 export type Layout = 'single' | 'horizontal' | 'vertical' | 'grid'
 export const layouts: Record<Layout, string> = {
   single: 'Single chart',
@@ -82,16 +83,16 @@ export interface GlobalOptions {
   startup: string
   batch: number
   defaultExchange: ExchangeId
-  enabled: Partial<Record<ExchangeId, boolean>>
+  enabled: Record<ExchangeId, boolean>
 }
-export const defaultExchange: ExchangeId = 'ecb'
+export const defaultExchange: ExchangeId = 'hyperliquid'
 export const globalDefaults: GlobalOptions = {
   accent: '#af9aef',
   density: 'comfortable',
   uiSize: 12,
   pins: [],
-  market: marketKey(defaultExchange, 'forex', 'EUR/USD'),
-  interval: '1d',
+  market: hyperliquidPerpKey('BTC'),
+  interval: '1h',
   mode: 'candles',
   theme: 'dark',
   startup: '',
@@ -117,17 +118,18 @@ export function parseOptions(value: unknown): GlobalOptions {
     globalDefaults.market
   const enabled = { ...defaultEnabled }
   if (input.enabled && typeof input.enabled === 'object')
-    for (const id of admittedIds)
+    for (const id of Object.keys(defaultEnabled) as ExchangeId[])
       if (typeof input.enabled[id] === 'boolean')
         enabled[id] = input.enabled[id] as boolean
-  if (!Object.values(enabled).some(Boolean) && admittedIds.length) enabled[admittedIds[0]] = true
+  if (!Object.values(enabled).some(Boolean)) enabled.hyperliquid = true
   const preferred =
-    input.defaultExchange && providerFor(input.defaultExchange)
+    input.defaultExchange && input.defaultExchange in exchangeMeta
       ? input.defaultExchange
-      : defaultExchange
-  const selectedProvider = enabled[preferred]
+      : 'hyperliquid'
+  const defaultExchange = enabled[preferred]
     ? preferred
-    : (admittedIds.find((id) => enabled[id]) ?? defaultExchange)
+    : ((Object.keys(enabled) as ExchangeId[]).find((id) => enabled[id]) ??
+      'hyperliquid')
   return {
     accent:
       typeof input.accent === 'string' && /^#[0-9a-f]{6}$/i.test(input.accent)
@@ -150,7 +152,7 @@ export function parseOptions(value: unknown): GlobalOptions {
     batch: [150, 350, 1000].includes(Number(input.batch))
       ? Number(input.batch)
       : globalDefaults.batch,
-    defaultExchange: selectedProvider,
+    defaultExchange,
     enabled,
   }
 }
@@ -166,7 +168,9 @@ export function parseLists(value: unknown): Watchlist[] {
     {
       id: 'favorites',
       name: 'Favorites',
-      symbols: [globalDefaults.market],
+      symbols: ['BTC', 'ETH', 'SOL', 'HYPE', 'XRP', 'DOGE', 'AVAX', 'LINK'].map(
+        hyperliquidPerpKey,
+      ),
     },
   ]
   if (!Array.isArray(value)) return fallback

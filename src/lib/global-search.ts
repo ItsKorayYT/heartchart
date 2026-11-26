@@ -144,7 +144,6 @@ export function searchFacets(instruments: Instrument[]) {
 
 /** User-facing session summary for a search result row. */
 export function sessionHint(instrument: Instrument) {
-  if (instrument.reference) return 'Published on TARGET working days'
   const calendar = calendarFor(instrument)
   return calendar.continuous ? '24/7' : calendar.summary
 }

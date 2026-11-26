@@ -1,15 +1,13 @@
-import { test, expect } from './sample-market-fixture'
-
-test.beforeEach(async ({ chartFixture }) => chartFixture())
+import { expect, test } from '@playwright/test'
 
 test('screens market data, saves a filter and opens a market in the chart', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Market screener' }).click()
   const view = page.getByRole('dialog', { name: 'screener' })
-  await view.getByLabel('Screener exchange').selectOption('fixture-a')
+  await view.getByLabel('Screener exchange').selectOption('hyperliquid')
   await view.getByLabel('Screener market type').selectOption('perp')
   await view.getByLabel('Filter symbols').fill('ETH')
-  const eth = view.getByRole('button', { name: 'Open ETH/USD on Sample A perp', exact: true })
+  const eth = view.getByRole('button', { name: 'Open ETH/USD on Hyperliquid perp', exact: true })
   await expect(eth).toBeVisible()
   await view.getByText('Saved screens', { exact: true }).click()
   await view.getByLabel('Screen name').fill('ETH perpetuals')
