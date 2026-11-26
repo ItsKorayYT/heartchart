@@ -375,10 +375,14 @@ covered by determinism tests.
   the caller. `fundingSimulated` records whether funding was actually charged;
   when it is false the report shows `n/a` with an explanation instead of a
   misleading `0.00`.
-- **Direction**: `long` and `short` strategies are explicit. With
-  `direction: 'both'` the run behaves as a long-only strategy and the report adds
-  a warning that short-side entries require an explicit short strategy — a silent
-  flip model would invent signals the user never configured.
+- **Direction**: Derivative strategies can run long, short or both with
+  independent entry and exit groups. Legacy Both configurations run long-only
+  until short rules are supplied. Spot strategies allow long entries only.
+- **Reversal**: With next-open reversal enabled, an unambiguous opposing signal
+  schedules a reduce-only close followed by the opposite entry at the next
+  eligible open. Collateral is released before the new position is sized.
+  Fees and slippage apply to both fills. Conflicting entries leave the position
+  unchanged unless an explicit exit is also triggered.
 - End of data closes any open position at the last close so the reported ending
   equity matches realised results; the exit reason is `end-of-data`.
 - **Engine version**: every result carries `engineVersion`. Results produced by
@@ -562,7 +566,8 @@ ever silently used.
   `0 = not simulated` and the UI says so.
 - Backtests over very long ranges hold the candle array in memory; the UI caps a
   run at 60,000 bars and the worker keeps the result bounded.
-- `direction: 'both'` runs long-only with an explicit warning (see §9).
+- Legacy Both configurations with no short entry group run long-only and report
+  that configuration (see §9).
 - Saved runs are trimmed (metrics + capped equity/trades), not byte-identical to
   the live result.
 - Results produced before simulation engine v2 may be unreliable: their

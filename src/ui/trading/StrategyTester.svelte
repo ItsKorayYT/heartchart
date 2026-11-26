@@ -48,6 +48,7 @@
   import { dateTimeLabel, money, signedMoney, signedPct } from './format'
   import BacktestReport from './BacktestReport.svelte'
   import StrategyBuilder from './StrategyBuilder.svelte'
+  import { withParameters, type ParameterValue } from '../../lib/backtest/optimizer'
   import { loadRequestedSeries } from '../../lib/script/market-requests'
   import { compile, runtimeVersion } from '../../lib/script/compiler'
   import { scriptConfig, usesShorts, type ScriptBacktestSource } from '../../lib/script/backtest'
@@ -73,6 +74,7 @@
     version: script.version.id, source: script.version.source, inputs: { ...script.inputs } }))
   const scriptProgram = scriptSource ? compile(scriptSource.source) : undefined
   const scriptSettings = scriptProgram?.strategy
+  let scriptInputs = $state(scriptSource ? { ...scriptSource.inputs } : {})
 
   // -- constants ------------------------------------------------------------
 
@@ -198,7 +200,8 @@
 
   // -- tabs / transient status ---------------------------------------------
 
-  let tab = $state<'builder' | 'results' | 'saved'>('builder')
+  let tab = $state<'builder' | 'results' | 'saved' | 'research'>('builder')
+  let researchDialog = $state.raw<Promise<typeof import('./StrategyResearch.svelte')>>()
   let flashMessage = $state('')
   let flashTimer: ReturnType<typeof setTimeout> | undefined
   function flash(message: string) {
@@ -527,7 +530,7 @@
       instrument: instrumentSnapshot(instrument),
       interval,
       bars: scriptSource ? bars.filter((bar) => candleEnd(bar.timestamp, interval) <= cutoff) : bars,
-      ...(scriptSource ? { script: scriptSource, scriptVolumeAvailable: supportsVolume(instrument) } : {}),
+      ...(scriptSource ? { script: { ...scriptSource, inputs: scriptInputs }, scriptVolumeAvailable: supportsVolume(instrument) } : {}),
       config: draft,
       startingCapital,
       currency,
@@ -538,6 +541,29 @@
       from: Number.isFinite(effectiveBounds.from) ? effectiveBounds.from : undefined,
       to: Number.isFinite(effectiveBounds.to) ? effectiveBounds.to : undefined,
     }
+  }
+
+  async function attachRequested(options: BacktestOptions, signal: AbortSignal) {
+    if (scriptProgram?.requests.length) options.scriptRequested = await loadRequestedSeries(hub, scriptProgram.requests,
+      options.instrument.key, options.interval, options.bars, Date.now(), signal)
+    signal.throwIfAborted()
+    return options
+  }
+  async function prepareResearch(signal: AbortSignal) {
+    if (!dataFresh) return undefined
+    const options = buildOptions()
+    return options ? $state.snapshot(await attachRequested(options, signal)) : undefined
+  }
+  function applyResearch(values: Record<string, ParameterValue>) {
+    const options = buildOptions()
+    if (!options) throw Error('Load current market history.')
+    const next = withParameters($state.snapshot(options), values)
+    if (next.script) scriptInputs = next.script.inputs
+    else draft = next.config
+  }
+  function openResearch() {
+    researchDialog ??= import('./StrategyResearch.svelte')
+    tab = 'research'
   }
 
   function finishRun(outcome: BacktestResult) {
@@ -634,8 +660,7 @@
         runAbort = controller
         progress = { phase: 'preparing', completed: 0, total: 1, message: 'Loading requested market histories' }
         try {
-          options.scriptRequested = await loadRequestedSeries(hub, scriptProgram.requests, options.instrument.key,
-            options.interval, options.bars, Date.now(), controller.signal)
+          await attachRequested(options, controller.signal)
         } catch (error) {
           if (!controller.signal.aborted) runError = errorMessage(error)
           return
@@ -861,6 +886,8 @@
       data-testid="strategy-tab-saved"
       onclick={() => (tab = 'saved')}>Saved runs <span class="badge">{savedRuns.length}</span></button
     >
+    <button role="tab" aria-selected={tab === 'research'} class:active={tab === 'research'}
+      data-testid="strategy-tab-research" onclick={openResearch}>Research</button>
     {#if flashMessage}<span class="flash" role="status">{flashMessage}</span>{/if}
   </div>
 
@@ -1143,6 +1170,7 @@
               <p>Position size {scriptSettings.size} ({scriptSettings.sizeMode}) · Leverage {scriptSettings.leverage}×</p>
               <p>Stop loss {scriptSettings.stopLoss}% · Take profit {scriptSettings.takeProfit}%</p>
               <p class="hint">Signals use completed candles. Eligible orders fill at the next open.</p>
+              {#each Object.entries(scriptInputs) as [name, value]}<p class="hint">{name} = {value}</p>{/each}
               <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{scriptSource.source}</pre>
             </section>
           {:else}<StrategyBuilder
@@ -1181,6 +1209,11 @@
           </div>
         {/if}
       </div>
+    {:else if tab === 'research'}
+      {#await researchDialog then module}
+        {#if module}<module.default options={dataFresh ? buildOptions() : undefined} prepare={prepareResearch}
+          apply={applyResearch} back={() => (tab = 'builder')} />{/if}
+      {/await}
     {:else}
       <div class="saved" data-testid="strategy-saved-runs">
         {#if savedRuns.length}

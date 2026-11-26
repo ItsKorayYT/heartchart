@@ -6,6 +6,7 @@ import { isAlertEvent, isPriceAlert } from './alerts'
 import { isSyntheticDefinition } from './synthetics'
 import { parseAccount } from './trading/store'
 import { parseJournalTrade } from './journal/entries'
+import { researchKey, setupKey, validResearchRecord, validResearchSetup } from './backtest/research-store'
 import { validTrace } from './script/backtest'
 import { draftsKey, indicatorTemplateScriptsKey, lastDocumentKey, libraryKey, parseDrafts, parseLastDocument, parseLibrary, parseScriptTemplates, scriptTemplatesKey } from './script/library'
 import { isDataUrlWithinLimit } from './journal/screenshots'
@@ -61,6 +62,11 @@ export function parseBackup(input: unknown) {
     'file format',
   )
   const prefs = input.preferences
+  if (setupKey in prefs) requireField(validResearchSetup(prefs[setupKey]), 'strategy research setup')
+  if (researchKey in prefs) {
+    const records = prefs[researchKey]
+    requireField(Array.isArray(records) && records.length <= 50 && records.every(validResearchRecord), 'strategy research results')
+  }
   if (libraryKey in prefs) parseLibrary(prefs[libraryKey])
   if (draftsKey in prefs) parseDrafts(prefs[draftsKey])
   if (lastDocumentKey in prefs) parseLastDocument(prefs[lastDocumentKey])
