@@ -18,6 +18,7 @@ import {
   exchangeMeta,
   marketLabel,
 } from './exchanges/identity'
+import { parseInstances, type ScriptInstance } from './script/library'
 import type { ExchangeId, MarketKey } from './exchanges/types'
 import { defaultEnabled } from './exchanges'
 export type Layout = 'single' | 'horizontal' | 'vertical' | 'grid'
@@ -34,6 +35,7 @@ export interface Pane {
   market: MarketKey
   interval: Interval
   studies: Study[]
+  scripts?: ScriptInstance[]
   profile?: ProfileSettings
   analytics?: WorkspaceAnalytics
   viewport?: {
@@ -249,6 +251,7 @@ export function validateDesk(input: unknown): Desk {
     delete legacy.symbol
     ids.add(p.id)
     p.appearance = parseAppearance(p.appearance)
+    if (p.scripts !== undefined) p.scripts = parseInstances(p.scripts)
     if (p.profile !== undefined) p.profile = parseProfile(p.profile)
     if (p.analytics !== undefined) p.analytics = parseWorkspaceAnalytics(p.analytics)
   }
@@ -350,6 +353,7 @@ export const commandLabels = {
   analytics: 'Market analytics',
   trading: 'Paper trading',
   strategies: 'Strategy tester',
+  scripts: 'Heartchart Script',
   journal: 'Trading journal',
 } as const
 export type Command = keyof typeof commandLabels

@@ -6,6 +6,7 @@
  * module may read the clock or the network while a run is in progress, which is
  * what makes results reproducible.
  */
+import type { ScriptBacktestSource, ScriptBacktestTrace } from '../script/backtest'
 import type { Candle, Interval } from '../market'
 import type { MarketKey } from '../exchanges/types'
 import type {
@@ -145,6 +146,9 @@ export interface BacktestOptions {
   maintenanceMarginRate: number
   /** Verified historical funding points; omitted means no funding is simulated. */
   funding?: FundingPoint[]
+  /** A pinned Heartchart Script revision. Callers supply completed candles. */
+  script?: ScriptBacktestSource
+  scriptVolumeAvailable?: boolean
   /** Optional inclusive date bounds. */
   from?: number
   to?: number
@@ -263,6 +267,7 @@ export interface BacktestResult {
   status: 'ok' | 'invalid'
   /** Human-readable reason when `status` is `invalid`. */
   invalidReason?: string
+  script?: ScriptBacktestTrace
   /** Version of the simulation rules that produced these numbers. */
   engineVersion?: number
   /**

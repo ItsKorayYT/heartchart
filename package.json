@@ -15,9 +15,16 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.1",
     "@fontsource-variable/inter": "^5.2.0",
     "@fontsource/ibm-plex-mono": "^5.2.0",
+    "@lezer/highlight": "^1.2.5",
     "@lucide/svelte": "^1.79.0",
+    "codemirror": "^6.0.2",
     "klinecharts": "10.1.1",
     "svelte": "^5.46.4"
   },

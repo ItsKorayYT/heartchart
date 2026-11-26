@@ -37,7 +37,8 @@ export interface AlertEvent {
   name: string
   market: string
   message: string
-  condition: AlertCondition
+  condition: AlertCondition | 'script'
+  script?: { version: string; instance: string; rule: string; bar: number }
   value: number
   time: number
 }
@@ -116,7 +117,10 @@ export function isAlertEvent(value: unknown): value is AlertEvent {
   const event = value as Partial<AlertEvent>
   return typeof event.id === 'string' && typeof event.name === 'string' &&
     typeof event.message === 'string' && !!parseMarketKey(event.market) &&
-    isAlertCondition(event.condition) && Number.isFinite(event.value) && Number.isFinite(event.time)
+    (isAlertCondition(event.condition) || (event.condition === 'script' && !!event.script &&
+      typeof event.script.version === 'string' && typeof event.script.instance === 'string' &&
+      typeof event.script.rule === 'string' && Number.isFinite(event.script.bar))) &&
+    Number.isFinite(event.value) && Number.isFinite(event.time)
 }
 
 export function alertList<T>(value: unknown, valid: (item: unknown) => item is T): T[] {

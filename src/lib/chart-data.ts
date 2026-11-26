@@ -49,6 +49,7 @@ export class ChartFeed {
     private hub: ExchangeHub,
     private status: (s: HistoryState) => void,
     private latest: (b: Candle | undefined) => void,
+    private dataChanged?: () => void,
   ) {
     const loader: DataLoader = {
       getBars: async ({ symbol, period, type, timestamp, callback }) => {
@@ -95,6 +96,7 @@ export class ChartFeed {
               forward: page.hasMore && rows.length > 0,
             },
           )
+          this.dataChanged?.()
         } catch (e) {
           const local = await cached(key)
           if (signal.aborted) return
@@ -127,6 +129,7 @@ export class ChartFeed {
                 (local?.bars[0].timestamp ?? 0) < rows[0].timestamp,
             },
           )
+          this.dataChanged?.()
           if (!replay && type === 'init' && navigator.onLine !== false)
             this.retryTimer = setTimeout(
               () =>
@@ -279,10 +282,14 @@ export class ChartFeed {
       this.last = bar
       this.latest(bar)
     }
-    if (rows.length) this.status({ kind: 'ready' })
+    if (rows.length) {
+      this.status({ kind: 'ready' })
+      this.dataChanged?.()
+    }
   }
   private flush() {
     if (!this.push || !this.pending.size) return
+    let changed = false
     for (const bar of mergeCandles([...this.pending.values()])) {
       if (
         this.last &&
@@ -298,6 +305,7 @@ export class ChartFeed {
       )
         void remember(this.key(), [this.last])
       this.last = bar
+      changed = true
       this.liveReceivedAt = Date.now()
       this.push({ ...bar })
       this.latest(bar)
@@ -307,6 +315,7 @@ export class ChartFeed {
       }
     }
     this.pending.clear()
+    if (changed) this.dataChanged?.()
   }
   stop() {
     this.request.abort()

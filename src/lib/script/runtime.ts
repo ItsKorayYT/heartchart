@@ -1,10 +1,11 @@
-
 import type { Candle } from '../market'
 import { isColor, validInput } from './builtins'
 import type { CompiledScript } from './compiler'
 import { calculateTa, finite, sample, type Data, type Samples } from './ta'
 import { fail, limits, type Literal, type Location } from './syntax'
 
+export type ScriptBar = Pick<Candle, 'timestamp' | 'open' | 'high' | 'low' | 'close'> &
+  Pick<Partial<Candle>, 'volume' | 'buyVolume'>
 export type ScriptInputs = Record<string, string | number | boolean>
 export interface ScriptContext {
   symbol?: string
@@ -18,16 +19,28 @@ export interface ScriptContext {
   /** Timestamp as of which each candle is evaluated. */
   evaluatedAt?: number[]
 }
-interface Observation { timestamp: number; value: number }
+interface Observation {
+  timestamp: number
+  value: number
+}
 export interface ScriptPlot {
-  id: string; title: string; color: string; width: number; opacity: number; style: 'solid' | 'dashed' | 'dotted'
+  id: string
+  title: string
+  color: string
+  width: number
+  opacity: number
+  style: 'solid' | 'dashed' | 'dotted'
   kind: 'line' | 'histogram' | 'area' | 'shape' | 'fill'
   values: Float64Array
   lower?: Float64Array
   shape?: 'triangle_up' | 'triangle_down' | 'circle' | 'label'
   text?: string
 }
-export interface ScriptAlert { title: string; message: string; matches: Uint8Array }
+export interface ScriptAlert {
+  title: string
+  message: string
+  matches: Uint8Array
+}
 export interface ScriptResult {
   plots: ScriptPlot[]
   alerts: ScriptAlert[]
@@ -38,12 +51,26 @@ export interface ScriptResult {
 }
 
 const math = new Map<string, (...args: number[]) => number>([
-  ['abs', Math.abs], ['min', Math.min], ['max', Math.max], ['round', Math.round],
-  ['floor', Math.floor], ['ceil', Math.ceil], ['sqrt', Math.sqrt], ['exp', Math.exp],
-  ['log', Math.log], ['log10', Math.log10], ['sign', Math.sign], ['sin', Math.sin],
-  ['cos', Math.cos], ['tan', Math.tan], ['asin', Math.asin], ['acos', Math.acos],
-  ['atan', Math.atan], ['pow', Math.pow], ['percent', (a, b) => a / b * 100],
-  ['percent_change', (a, b) => (a - b) / b * 100],
+  ['abs', Math.abs],
+  ['min', Math.min],
+  ['max', Math.max],
+  ['round', Math.round],
+  ['floor', Math.floor],
+  ['ceil', Math.ceil],
+  ['sqrt', Math.sqrt],
+  ['exp', Math.exp],
+  ['log', Math.log],
+  ['log10', Math.log10],
+  ['sign', Math.sign],
+  ['sin', Math.sin],
+  ['cos', Math.cos],
+  ['tan', Math.tan],
+  ['asin', Math.asin],
+  ['acos', Math.acos],
+  ['atan', Math.atan],
+  ['pow', Math.pow],
+  ['percent', (a, b) => (a / b) * 100],
+  ['percent_change', (a, b) => ((a - b) / b) * 100],
 ])
 const hex = (value: number) => Math.round(value).toString(16).padStart(2, '0')
 function point(name: string, a: Literal, b: Literal, c: Literal, d: Literal): Literal {
@@ -52,8 +79,10 @@ function point(name: string, a: Literal, b: Literal, c: Literal, d: Literal): Li
   if (name === 'if-true') return a === true
   if (name === 'if-false') return a === false
   if (name === '?:') return a === true ? b : a === false ? c : undefined
-  if (name === 'and' || name === '&&') return a === false || b === false ? false : a === true && b === true ? true : undefined
-  if (name === 'or' || name === '||') return a === true || b === true ? true : a === false && b === false ? false : undefined
+  if (name === 'and' || name === '&&')
+    return a === false || b === false ? false : a === true && b === true ? true : undefined
+  if (name === 'or' || name === '||')
+    return a === true || b === true ? true : a === false && b === false ? false : undefined
   if (a === undefined) return
   if (name === 'u!' || name === 'unot') return !a
   if (name === 'u-') return -(a as number)
@@ -61,37 +90,53 @@ function point(name: string, a: Literal, b: Literal, c: Literal, d: Literal): Li
   if (name === 'color.rgb' || name === 'color.alpha') {
     const opacity = (name === 'color.rgb' ? d : b) as number
     if (opacity === undefined || opacity < 0 || opacity > 100) return
-    const alpha = hex(opacity * 255 / 100)
+    const alpha = hex((opacity * 255) / 100)
     if (name === 'color.alpha') return (a as string).slice(0, 7) + alpha
     if ([a, b, c].some((channel) => typeof channel !== 'number' || channel < 0 || channel > 255)) return
     return '#' + hex(a as number) + hex(b as number) + hex(c as number) + alpha
   }
   const fn = name.startsWith('math.') ? math.get(name.slice(5)) : undefined
-  if (fn) return b === undefined && fn.length > 1 ? undefined : finite(b === undefined ? fn(a as number) : fn(a as number, b as number))
+  if (fn)
+    return b === undefined && fn.length > 1
+      ? undefined
+      : finite(b === undefined ? fn(a as number) : fn(a as number, b as number))
   if (b === undefined) return
-  const x = a as number, y = b as number
+  const x = a as number,
+    y = b as number
   switch (name) {
-    case '+': return finite(x + y)
-    case '-': return finite(x - y)
-    case '*': return finite(x * y)
-    case '/': return finite(x / y)
-    case '%': return finite(x % y)
-    case '^': return finite(x ** y)
-    case '>': return x > y
-    case '<': return x < y
-    case '>=': return x >= y
-    case '<=': return x <= y
-    case '==': return a === b
-    case '!=': return a !== b
+    case '+':
+      return finite(x + y)
+    case '-':
+      return finite(x - y)
+    case '*':
+      return finite(x * y)
+    case '/':
+      return finite(x / y)
+    case '%':
+      return finite(x % y)
+    case '^':
+      return finite(x ** y)
+    case '>':
+      return x > y
+    case '<':
+      return x < y
+    case '>=':
+      return x >= y
+    case '<=':
+      return x <= y
+    case '==':
+      return a === b
+    case '!=':
+      return a !== b
   }
 }
 
 export function execute(
   program: CompiledScript,
-  bars: Candle[],
+  bars: ScriptBar[],
   inputs: ScriptInputs = {},
   context: ScriptContext = {},
-  control: { aborted?: () => boolean; work?: number } = {},
+  control: { aborted?: () => boolean; work?: number; barOffset?: number } = {},
 ): ScriptResult {
   const started = performance.now()
   const start = { offset: 0, line: 1, column: 1 }
@@ -111,38 +156,66 @@ export function execute(
     if (memory < 0) fail(at, 'Script exceeded its sample memory budget.')
   }
   const each = <T>(fn: (i: number) => T) => Array.from({ length }, (_, i) => fn(i))
-  const validVolume = (i: number) => context.volumeAvailable === false || bars[i].volume < 0
-    ? undefined : finite(bars[i].volume)
+  const validVolume = (i: number) => {
+    const volume = bars[i].volume
+    return context.volumeAvailable === false || volume === undefined || volume < 0
+      ? undefined
+      : finite(volume)
+  }
   const confirmedCount = Math.max(0, Math.min(length, context.confirmedCount ?? length))
   const tracked = new Map<string, Samples>()
   function market(name: string): Samples {
     const cached = tracked.get(name)
     if (cached) return cached
-    const observations = name === 'funding_rate' ? context.funding : name === 'open_interest' ? context.interest : undefined
+    const observations =
+      name === 'funding_rate' ? context.funding : name === 'open_interest' ? context.interest : undefined
     let cursor = -1
     charge(length)
     allocate(length)
     const result = each((i) => {
       const row = bars[i]
       switch (name) {
-        case 'confirmed': return i < confirmedCount
-        case 'bar_index': return i
-        case 'time': return row.timestamp
-        case 'open': case 'high': case 'low': case 'close': return finite(row[name])
-        case 'volume': return validVolume(i)
-        case 'hl2': return finite((row.high + row.low) / 2)
-        case 'hlc3': return finite((row.high + row.low + row.close) / 3)
-        case 'ohlc4': return finite((row.open + row.high + row.low + row.close) / 4)
-        case 'buy_volume': case 'sell_volume': case 'volume_delta': {
-          const buy = row.buyVolume, total = validVolume(i)
-          if (buy === undefined || !Number.isFinite(buy) || total === undefined || buy < 0 || buy > total) return
+        case 'confirmed':
+          return i < confirmedCount
+        case 'bar_index':
+          return i + (control.barOffset ?? 0)
+        case 'time':
+          return row.timestamp
+        case 'open':
+        case 'high':
+        case 'low':
+        case 'close':
+          return finite(row[name])
+        case 'volume':
+          return validVolume(i)
+        case 'hl2':
+          return finite((row.high + row.low) / 2)
+        case 'hlc3':
+          return finite((row.high + row.low + row.close) / 3)
+        case 'ohlc4':
+          return finite((row.open + row.high + row.low + row.close) / 4)
+        case 'buy_volume':
+        case 'sell_volume':
+        case 'volume_delta': {
+          const buy = row.buyVolume,
+            total = validVolume(i)
+          if (
+            buy === undefined ||
+            !Number.isFinite(buy) ||
+            total === undefined ||
+            buy < 0 ||
+            buy > total
+          )
+            return
           if (name === 'buy_volume') return buy
           return name === 'sell_volume' ? total - buy : 2 * buy - total
         }
-        case 'funding_rate': case 'open_interest': {
+        case 'funding_rate':
+        case 'open_interest': {
           if (!observations?.length) return
           const timestamp = context.evaluatedAt?.[i] ?? row.timestamp
-          while (cursor + 1 < observations.length && observations[cursor + 1].timestamp <= timestamp) cursor++
+          while (cursor + 1 < observations.length && observations[cursor + 1].timestamp <= timestamp)
+            cursor++
           return cursor >= 0 ? finite(observations[cursor].value) : undefined
         }
       }
@@ -156,8 +229,12 @@ export function execute(
     at = location
     charge(1)
     switch (op.op) {
-      case 'literal': values.push(op.value); break
-      case 'market': values.push(market(op.name)); break
+      case 'literal':
+        values.push(op.value)
+        break
+      case 'market':
+        values.push(market(op.name))
+        break
       case 'metadata': {
         const value = context[op.name as 'symbol' | 'exchange' | 'market_type' | 'timeframe']
         values.push(value)
@@ -182,8 +259,18 @@ export function execute(
         const args = op.args.map((id) => values[id])
         if (op.name.startsWith('ta.')) {
           allocate(length * (typeof type === 'string' ? 1 : Object.keys(type).length))
-          const volume = ['ta.vwap', 'ta.obv', 'ta.mfi'].includes(op.name) ? market('volume') as (number | undefined)[] : []
-          const output = calculateTa(op.name.slice(3), args, bars, volume, charge, (message) => fail(at, message))
+          const volume = ['ta.vwap', 'ta.obv', 'ta.mfi'].includes(op.name)
+            ? (market('volume') as (number | undefined)[])
+            : []
+          const output = calculateTa(
+            op.name.slice(3),
+            args,
+            bars,
+            confirmedCount,
+            volume,
+            charge,
+            (message) => fail(at, message),
+          )
           const clean = (items: Samples) => {
             for (let i = 0; i < items.length; i++) {
               if (typeof items[i] === 'number' && !Number.isFinite(items[i])) items[i] = undefined
@@ -196,19 +283,23 @@ export function execute(
           charge(length)
           allocate(length)
           const [a, b, c, d] = args
-          values.push(each((i) => point(op.name, sample(a, i), sample(b, i), sample(c, i), sample(d, i))))
-        } else values.push(point(op.name, ...args as [Literal, Literal, Literal, Literal]))
+          values.push(
+            each((i) => point(op.name, sample(a, i), sample(b, i), sample(c, i), sample(d, i))),
+          )
+        } else values.push(point(op.name, ...(args as [Literal, Literal, Literal, Literal])))
       }
     }
   }
 
-  const plots: ScriptPlot[] = [], alerts: ScriptAlert[] = []
+  const plots: ScriptPlot[] = [],
+    alerts: ScriptAlert[] = []
   const intents = program.kind === 'strategy' ? new Uint8Array(length) : undefined
   function output(values: Data, active: (i: number) => boolean, from?: Data) {
     allocate(length)
     return Float64Array.from({ length }, (_, i) => {
       if (!active(i)) return NaN
-      const v = from === undefined ? sample(values, i) : sample(values, i) === true ? sample(from, i) : undefined
+      const v =
+        from === undefined ? sample(values, i) : sample(values, i) === true ? sample(from, i) : undefined
       return typeof v === 'number' && Number.isFinite(v) ? v : NaN
     })
   }
@@ -220,8 +311,11 @@ export function execute(
     const active = (i: number) => sample(guard, i) === true
     if (effect.name === 'alertcondition') {
       allocate(length)
-      alerts.push({ title: args[1] as string, message: args[2] as string || '',
-        matches: Uint8Array.from({ length }, (_, i) => Number(active(i) && sample(args[0], i) === true)) })
+      alerts.push({
+        title: args[1] as string,
+        message: (args[2] as string) || '',
+        matches: Uint8Array.from({ length }, (_, i) => Number(active(i) && sample(args[0], i) === true)),
+      })
       continue
     }
     if (effect.name.startsWith('strategy.')) {
@@ -229,25 +323,61 @@ export function execute(
       for (let i = 0; i < confirmedCount; i++) if (active(i)) intents![i] |= flag
       continue
     }
-    const shape = effect.name === 'plotshape', fill = effect.name === 'fill', line = effect.name === 'hline'
+    const shape = effect.name === 'plotshape',
+      fill = effect.name === 'fill',
+      line = effect.name === 'hline'
     const kind = shape ? 'shape' : fill ? 'fill' : line ? 'line' : args[3]
-    const [title, color, opacity] = shape ? [args[1], args[3], args[6]] : fill
-      ? [args[2], args[3], args[4]] : [args[1], args[2], args[line ? 5 : 6]]
+    const [title, color, opacity] = shape
+      ? [args[1], args[3], args[6]]
+      : fill
+        ? [args[2], args[3], args[4]]
+        : [args[1], args[2], args[line ? 5 : 6]]
     const width = shape || fill ? 1 : args[line ? 3 : 4]
     const style = shape || fill ? 'solid' : args[line ? 4 : 5]
     const marker = shape ? args[2] : undefined
-    if (kind !== 'line' && kind !== 'histogram' && kind !== 'area' && kind !== 'shape' && kind !== 'fill')
+    if (
+      kind !== 'line' &&
+      kind !== 'histogram' &&
+      kind !== 'area' &&
+      kind !== 'shape' &&
+      kind !== 'fill'
+    )
       fail(at, 'Plot kind must be line, histogram or area.')
-    if (effect.name === 'plot' && (kind === 'shape' || kind === 'fill')) fail(at, 'Use a dedicated statement for shapes or fills.')
+    if (effect.name === 'plot' && (kind === 'shape' || kind === 'fill'))
+      fail(at, 'Use a dedicated statement for shapes or fills.')
     if (style !== 'solid' && style !== 'dashed' && style !== 'dotted') fail(at, 'Invalid line style.')
-    if (shape && marker !== 'triangle_up' && marker !== 'triangle_down' && marker !== 'circle' && marker !== 'label')
+    if (
+      shape &&
+      marker !== 'triangle_up' &&
+      marker !== 'triangle_down' &&
+      marker !== 'circle' &&
+      marker !== 'label'
+    )
       fail(at, 'Unknown marker shape.')
-    if (!isColor(color) || typeof width !== 'number' || width < 1 || width > 8 ||
-      typeof opacity !== 'number' || opacity < 0 || opacity > 100) fail(at, 'Invalid plot color, width or opacity.')
-    const position = shape ? args[5] ?? market(marker === 'triangle_down' ? 'high' : 'low') : undefined
-    plots.push({ id: effect.id, kind, title: typeof title === 'string' ? title : '', color, width, opacity, style,
-      shape: marker as ScriptPlot['shape'], text: shape ? args[4] as string : undefined,
-      values: output(args[0], active, position), lower: fill ? output(args[1], active) : undefined })
+    if (
+      !isColor(color) ||
+      typeof width !== 'number' ||
+      width < 1 ||
+      width > 8 ||
+      typeof opacity !== 'number' ||
+      opacity < 0 ||
+      opacity > 100
+    )
+      fail(at, 'Invalid plot color, width or opacity.')
+    const position = shape ? (args[5] ?? market(marker === 'triangle_down' ? 'high' : 'low')) : undefined
+    plots.push({
+      id: effect.id,
+      kind,
+      title: typeof title === 'string' ? title : '',
+      color,
+      width,
+      opacity,
+      style,
+      shape: marker as ScriptPlot['shape'],
+      text: shape ? (args[4] as string) : undefined,
+      values: output(args[0], active, position),
+      lower: fill ? output(args[1], active) : undefined,
+    })
   }
   charge(0)
   return { plots, alerts, intents, length, confirmedCount }

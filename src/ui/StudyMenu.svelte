@@ -17,6 +17,7 @@
   import { technicalStudy, validTechnicalParams } from '../lib/technical-studies'
   import { advancedParams, advancedStudies, validAdvancedParams } from '../lib/advanced-studies'
   import { sources, type AdvancedOptions, type StudySource } from '../lib/advanced-study-types'
+  import { indicatorTemplateScriptsKey, instantiateTemplate, parseScriptTemplates, type ScriptInstance } from '../lib/script/library'
   import { sessionZone } from '../lib/session-studies'
   let {
     studies,
@@ -27,6 +28,9 @@
     replay = false,
     historyFlow = false,
     analytics,
+    scripts = [],
+    openScripts,
+    updateScripts,
   }: {
     initialId?: string
     studies: Study[]
@@ -36,6 +40,9 @@
     replay?: boolean
     historyFlow?: boolean
     analytics?: () => void
+    scripts?: ScriptInstance[]
+    openScripts?: () => void
+    updateScripts?: (rows: ScriptInstance[]) => void
   } = $props()
   let tab = $state<'library' | 'active' | 'templates'>(
       untrack(() => initialId) ? 'active' : 'library',
@@ -48,6 +55,10 @@
     editing = $state(untrack(() => initialId)),
     name = $state(''),
     templates = $state(read<Record<string, Study[]>>('studyTemplates', {}))
+  let scriptTemplates = $state.raw(readScriptTemplates())
+  function readScriptTemplates() {
+    try { return parseScriptTemplates(read(indicatorTemplateScriptsKey, {})) } catch { return {} }
+  }
   const categories = ['All', 'Favorites', 'Recent', 'Trend', 'Momentum', 'Volume', 'Volatility',
     'Statistics', 'Order flow', 'Support and resistance', 'Market structure', 'Crypto analytics']
   const descriptions: Record<string, string> = {
@@ -183,6 +194,7 @@
   <button class:active={tab === 'templates'} onclick={() => (tab = 'templates')}
     ><Bookmark size={13} />Templates</button
   >
+  {#if openScripts}<button type="button" onclick={openScripts}>Heartchart Script {#if scripts.length}<small>{scripts.length}</small>{/if}</button>{/if}
 </div>
 {#if tab === 'library'}<div class="library-filter">
     <label
@@ -238,6 +250,8 @@
               [name.trim()]: JSON.parse(JSON.stringify(studies)),
             }
             save('studyTemplates', templates)
+            scriptTemplates = { ...scriptTemplates, [name.trim()]: $state.snapshot(scripts) }
+            save(indicatorTemplateScriptsKey, scriptTemplates)
             name = ''
           }}>Save template</button
         >
@@ -246,6 +260,7 @@
           {n}<button
             onclick={() => {
               update(rows.map((r) => ({ ...r, id: crypto.randomUUID() })))
+              if (Object.hasOwn(scriptTemplates, n)) updateScripts?.(instantiateTemplate(scriptTemplates[n]))
               tab = 'active'
             }}>Apply</button
           ><button
@@ -255,6 +270,10 @@
               delete next[n]
               templates = next
               save('studyTemplates', next)
+              const nextScripts = { ...scriptTemplates }
+              delete nextScripts[n]
+              scriptTemplates = nextScripts
+              save(indicatorTemplateScriptsKey, nextScripts)
             }}><Trash2 size={14} /></button
           >
         </div>{/each}

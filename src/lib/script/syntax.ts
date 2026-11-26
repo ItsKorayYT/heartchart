@@ -1,4 +1,3 @@
-
 export const limits = {
   source: 32_768,
   tokens: 4_096,
@@ -11,8 +10,14 @@ export const limits = {
   milliseconds: 8_000,
 } as const
 
-export interface Location { offset: number; line: number; column: number }
-export interface Diagnostic extends Location { message: string }
+export interface Location {
+  offset: number
+  line: number
+  column: number
+}
+export interface Diagnostic extends Location {
+  message: string
+}
 export class ScriptError extends Error {
   constructor(readonly diagnostic: Diagnostic) {
     super(diagnostic.message)
@@ -25,7 +30,10 @@ export function fail(at: Location, message: string): never {
 }
 
 type TokenKind = 'word' | 'number' | 'string' | 'operator' | 'line' | 'indent' | 'dedent' | 'end'
-export interface Token extends Location { kind: TokenKind; text: string }
+export interface Token extends Location {
+  kind: TokenKind
+  text: string
+}
 
 export function tokenize(source: string): Token[] {
   const start = { offset: 0, line: 1, column: 1 }
@@ -41,7 +49,11 @@ export function tokenize(source: string): Token[] {
   let offset = 0
   for (const [index, raw] of lines.entries()) {
     const row = raw.replace(/\r$/, '')
-    const location = (column: number) => ({ line: index + 1, column: column + 1, offset: offset + column })
+    const location = (column: number) => ({
+      line: index + 1,
+      column: column + 1,
+      offset: offset + column,
+    })
     const leading = row.match(/^[ \t]*/)![0]
     let i = leading.length
     if (i < row.length && !row.startsWith('//', i)) {
@@ -60,16 +72,25 @@ export function tokenize(source: string): Token[] {
       while (i < row.length && !row.startsWith('//', i)) {
         const at = location(i)
         const char = row[i]
-        if (char === ' ' || char === '\t') { i++; continue }
+        if (char === ' ' || char === '\t') {
+          i++
+          continue
+        }
         const rest = row.slice(i)
         const number = rest.match(/^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?/)?.[0]
         const word = rest.match(/^[A-Za-z_][A-Za-z_0-9]*/)?.[0]
         const string = rest.match(/^"(?:[^"\\]|\\.)*"/)?.[0]
         const operator = rest.match(/^(?:==|!=|>=|<=|&&|\|\||[()[\].,+*/%^<>=!?:-])/)?.[0]
-        if (number) { emit('number', number, at); i += number.length }
-        else if (word) { emit('word', word, at); i += word.length }
-        else if (string) { emit('string', string, at); i += string.length }
-        else if (operator) {
+        if (number) {
+          emit('number', number, at)
+          i += number.length
+        } else if (word) {
+          emit('word', word, at)
+          i += word.length
+        } else if (string) {
+          emit('string', string, at)
+          i += string.length
+        } else if (operator) {
           if (operator === '(' || operator === '[') brackets.push(operator)
           if (operator === ')' || operator === ']') {
             if (brackets.pop() !== (operator === ')' ? '(' : '[')) fail(at, 'Mismatched delimiter.')
@@ -77,7 +98,11 @@ export function tokenize(source: string): Token[] {
           if (brackets.length > limits.depth) fail(at, 'Expression nesting is too deep.')
           emit('operator', operator, at)
           i += operator.length
-        } else fail(at, char === '"' ? 'Unterminated string.' : 'Unexpected character ' + JSON.stringify(char) + '.')
+        } else
+          fail(
+            at,
+            char === '"' ? 'Unterminated string.' : 'Unexpected character ' + JSON.stringify(char) + '.',
+          )
       }
       if (!brackets.length) emit('line', '', location(row.length))
     }
@@ -106,15 +131,29 @@ export type Expr =
 export type Argument = { name?: string; value: Expr; at: Location }
 export type Statement =
   | { kind: 'let'; name: string; value: Expr; at: Location }
+  | { kind: 'function'; name: string; parameters: string[]; body: Expr; at: Location }
   | { kind: 'effect'; value: Expr; at: Location }
   | { kind: 'if'; test: Expr; yes: Statement[]; no: Statement[]; at: Location }
 
 const precedence = new Map([
-  ['or', 1], ['||', 1], ['and', 2], ['&&', 2], ['==', 3], ['!=', 3],
-  ['<', 4], ['<=', 4], ['>', 4], ['>=', 4], ['+', 5], ['-', 5],
-  ['*', 6], ['/', 6], ['%', 6], ['^', 7],
+  ['or', 1],
+  ['||', 1],
+  ['and', 2],
+  ['&&', 2],
+  ['==', 3],
+  ['!=', 3],
+  ['<', 4],
+  ['<=', 4],
+  ['>', 4],
+  ['>=', 4],
+  ['+', 5],
+  ['-', 5],
+  ['*', 6],
+  ['/', 6],
+  ['%', 6],
+  ['^', 7],
 ])
-const reserved = new Set(['if', 'else', 'true', 'false', 'na', 'and', 'or', 'not'])
+const reserved = new Set(['if', 'else', 'fn', 'true', 'false', 'na', 'and', 'or', 'not'])
 
 export function parse(source: string): Statement[] {
   const tokens = tokenize(source)
@@ -149,14 +188,22 @@ export function parse(source: string): Statement[] {
       take()
       result = expression(depth + 1)
       expect(')')
-    } else if (at.kind === 'number' || at.kind === 'string' || ['true', 'false', 'na'].includes(at.text)) {
+    } else if (
+      at.kind === 'number' ||
+      at.kind === 'string' ||
+      ['true', 'false', 'na'].includes(at.text)
+    ) {
       take()
       let value: Literal
       if (at.kind === 'number') {
         value = Number(at.text)
         if (!Number.isFinite(value)) fail(at, 'Number must be finite.')
       } else if (at.kind === 'string') {
-        try { value = JSON.parse(at.text) as string } catch { fail(at, 'Invalid string escape.') }
+        try {
+          value = JSON.parse(at.text) as string
+        } catch {
+          fail(at, 'Invalid string escape.')
+        }
         if (value.length > 512) fail(at, 'String exceeds 512 characters.')
       } else if (at.text !== 'na') value = at.text === 'true'
       result = node({ kind: 'literal', value, at })
@@ -164,7 +211,9 @@ export function parse(source: string): Statement[] {
       if (at.kind !== 'word' || reserved.has(at.text)) fail(at, 'Expected an expression.')
       take()
       const member = match('.') && tokens[index + 2]?.text === '('
-      const name = member ? (take(), at.text + '.' + kind('word', 'Expected a function name.').text) : at.text
+      const name = member
+        ? (take(), at.text + '.' + kind('word', 'Expected a function name.').text)
+        : at.text
       if (match('(')) {
         take()
         const args: Argument[] = []
@@ -186,7 +235,12 @@ export function parse(source: string): Statement[] {
     while (match('.') || match('[')) {
       const suffix = take()
       if (suffix.text === '.') {
-        result = node({ kind: 'field', base: result, name: kind('word', 'Expected a field name.').text, at: suffix })
+        result = node({
+          kind: 'field',
+          base: result,
+          name: kind('word', 'Expected a field name.').text,
+          at: suffix,
+        })
       } else {
         result = node({ kind: 'history', base: result, offset: expression(depth + 1), at: suffix })
         expect(']')
@@ -197,7 +251,13 @@ export function parse(source: string): Statement[] {
       const rank = precedence.get(op.text)
       if (rank === undefined || rank < min) break
       take()
-      result = node({ kind: 'binary', op: op.text, left: result, right: expression(depth + 1, rank + (op.text === '^' ? 0 : 1)), at: op })
+      result = node({
+        kind: 'binary',
+        op: op.text,
+        left: result,
+        right: expression(depth + 1, rank + (op.text === '^' ? 0 : 1)),
+        at: op,
+      })
     }
     if (min === 0 && match('?')) {
       const at = take()
@@ -230,7 +290,24 @@ export function parse(source: string): Statement[] {
         statements.push(node({ kind: 'if', test, yes, no, at }))
         continue
       }
-      if (at.kind === 'word' && !reserved.has(at.text) && tokens[index + 1]?.text === '=') {
+      if (match('fn')) {
+        take()
+        const name = kind('word', 'Expected a function name.')
+        if (reserved.has(name.text)) fail(name, 'Reserved function name.')
+        expect('(')
+        const parameters: string[] = []
+        while (!match(')')) {
+          const parameter = kind('word', 'Expected a parameter name.')
+          if (reserved.has(parameter.text) || parameters.includes(parameter.text))
+            fail(parameter, 'Invalid or duplicate parameter.')
+          parameters.push(parameter.text)
+          if (!match(',')) break
+          take()
+        }
+        expect(')')
+        expect('=')
+        statements.push(node({ kind: 'function', name: name.text, parameters, body: expression(0), at }))
+      } else if (at.kind === 'word' && !reserved.has(at.text) && tokens[index + 1]?.text === '=') {
         take()
         take()
         statements.push(node({ kind: 'let', name: at.text, value: expression(0), at }))

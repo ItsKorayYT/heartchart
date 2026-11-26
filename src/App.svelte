@@ -132,6 +132,9 @@
   import type { TradeLevel, TradeMarker } from './lib/trading/chart-overlay'
   import { replayPriceBars, replaySeedBars } from './lib/trading/replay-feed'
   import TradingPanel from './ui/trading/TradingPanel.svelte'
+  import type { Pane } from './lib/desk'
+  import type { ScriptInstance } from './lib/script/library'
+  import { Code } from '@lucide/svelte'
   import { FlaskConical, NotebookPen, Wallet } from '@lucide/svelte'
   type Modal =
     | 'layouts'
@@ -151,6 +154,7 @@
     | 'profile'
     | 'analytics'
     | 'strategies'
+    | 'scripts'
     | 'journal'
     | null
   let options = $state<GlobalOptions>(
@@ -321,6 +325,9 @@
     replayAccountId = $state(''),
     liveTradingSelection = $state(''),
     journalFillMark = 0
+  let scriptDialog = $state.raw<Promise<typeof import('./ui/ScriptStudio.svelte')>>()
+  let scriptId = $state('')
+  let strategyScript = $state.raw<ScriptInstance>()
   let strategyDialog = $state.raw<Promise<typeof import('./ui/trading/StrategyTester.svelte')>>()
   let journalDialog = $state.raw<Promise<typeof import('./ui/trading/TradingJournal.svelte')>>()
   const replayFeed = { seq: 0 }
@@ -627,6 +634,31 @@
         } catch {}
       })()
     }
+  }
+  function scriptAlert(p: Pane, instance: ScriptInstance, ruleId: string, title: string, message: string, bar: number) {
+    if (!online || replay) return
+    const current = p.scripts?.find((row) => row.id === instance.id)
+    const rule = current?.alerts.find((row) => row.id === ruleId)
+    if (!current || !rule?.enabled || current.version.id !== instance.version.id) return
+    const id = ['script', p.market, p.interval, current.version.id, current.id, ruleId, bar].join('/')
+    const previous = alertHistory.find((event) => event.market === p.market && event.script?.instance === current.id &&
+      event.script.version === current.version.id && event.script.rule === ruleId)
+    if (previous?.id === id || (previous && previous.time >= rule.created && Date.now() - previous.time < rule.cooldown * 1000)) return
+    const entry: AlertEvent = { id, name: title, market: p.market, message, condition: 'script', value: 1, time: Date.now(),
+      script: { version: current.version.id, instance: current.id, rule: ruleId, bar } }
+    alertHistory = [entry, ...alertHistory].slice(0, 500)
+    if (!rule.recurring) p.scripts = p.scripts?.map((row) => row.id === instance.id
+      ? { ...row, alerts: row.alerts.map((item) => item.id === ruleId ? { ...item, enabled: false } : item) } : row)
+    deliverAlert(entry)
+  }
+  function openScript(id = '') {
+    scriptId = id
+    void open('scripts')
+  }
+  function backtestScript(instance: ScriptInstance) {
+    if (replay) return
+    strategyScript = $state.snapshot(instance)
+    void open('strategies')
   }
   function observeAlerts(key: MarketKey, reading: { price: number; time: number } | MarketStats) {
     if (!online) return
@@ -1025,6 +1057,7 @@
     if (m === 'synthetics') syntheticDialog ??= import('./ui/SyntheticEditor.svelte')
     if (m === 'analytics') analyticsDialog ??= import('./ui/MarketAnalytics.svelte')
     if (m === 'strategies') strategyDialog ??= import('./ui/trading/StrategyTester.svelte')
+    if (m === 'scripts') scriptDialog ??= import('./ui/ScriptStudio.svelte')
     if (m === 'journal') journalDialog ??= import('./ui/trading/TradingJournal.svelte')
     if (m === 'markets' || m === 'application' || m === 'alerts' || m === 'screener' || m === 'synthetics') session?.ensureDiscovery()
     modal = m
@@ -1251,7 +1284,9 @@
       tradeDock = !tradeDock
       return
     }
+    if (k === 'scripts') { openScript(); return }
     if (k === 'strategies') {
+      strategyScript = undefined
       if (!replay) void open('strategies')
       return
     }
@@ -1697,6 +1732,8 @@
           onclick={() => open('indicators')}
           ><ChartNoAxesCombined size={16} /><span>Indicators</span></button
         >
+        <button type="button" class="ctrl script-toggle" aria-label="Heartchart Script" title="Heartchart Script"
+          onclick={() => openScript()}><Code size={16} /><span>Script</span></button>
         <button
           class="ctrl layout-ctrl"
           title="Chart layout"
@@ -1905,6 +1942,11 @@
                       {replay}
                       profile={p.profile}
                       analytics={p.analytics}
+                      scripts={p.scripts}
+                      scriptEdit={(id) => { desk.active = index; openScript(id) }}
+                      scriptToggle={(id) => (p.scripts = p.scripts?.map((item) => item.id === id
+                        ? { ...item, visible: !item.visible } : item))}
+                      scriptNotify={(...args) => scriptAlert(p, ...args)}
                       tradeLevels={p.market === market ? tradeLevels : []}
                       tradeMarkers={p.market === market ? tradeMarkers : []}
                       onTradeLevelDrag={dragTradeLevel}
@@ -2175,6 +2217,7 @@
         data-testid="mobile-strategy-tester"
         onclick={() => {
           tradeDock = false
+          strategyScript = undefined
           open('strategies')
         }}><FlaskConical />Test</button
       ><button
@@ -2206,6 +2249,7 @@
         class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts' || modal === 'synthetics' || modal === 'analytics'}
         class:screener-dialog={modal === 'screener'}
         class:strategy-dialog={modal === 'strategies'}
+        class:script-dialog={modal === 'scripts'}
         class:journal-dialog={modal === 'journal'}
         bind:this={dialog}
         tabindex="-1"
@@ -2230,6 +2274,7 @@
               />{/if}{/await}
         {:else if modal === 'indicators'}{#await studyDialog then mod}{#if mod}<mod.default
                 {studies}
+                scripts={pane.scripts} openScripts={() => openScript()} updateScripts={(rows) => (pane.scripts = rows)}
                 synthetic={!!instrument?.synthetic}
                 replay={!!replay}
                 historyFlow={instrument?.exchange === 'binance'}
@@ -2256,6 +2301,7 @@
                 profile: 'Volume profile',
                 analytics: 'Market analytics',
                 strategies: 'Strategy tester',
+                scripts: 'Heartchart Script',
                 journal: 'Trading journal',
               }[modal]}
             </h2>
@@ -2267,8 +2313,13 @@
             {instrument} {stats} hub={session?.hub} settings={pane.analytics ?? {}}
             update={(settings) => (pane.analytics = settings)}
           />{/if}{/await}
+          {:else if modal === 'scripts'}{#await scriptDialog then module}{#if module}<module.default
+              instances={pane.scripts ?? []} update={(rows) => (pane.scripts = rows)} initialId={scriptId}
+              chartName={(instrument?.display ?? marketLabel(market)) + ' · ' + interval} replay={!!replay}
+              previewData={() => view?.scriptData() ?? { bars: [], context: {} }} backtest={backtestScript}
+            />{/if}{/await}
           {:else if modal === 'strategies'}{#await strategyDialog then module}{#if module}<module.default
-              desk={tradingDesk} {instrument} hub={session?.hub} {close}
+              desk={tradingDesk} {instrument} hub={session?.hub} {close} script={strategyScript}
             />{/if}{/await}
           {:else if modal === 'journal'}{#await journalDialog then module}{#if module}<module.default
               desk={tradingDesk} hub={session?.hub}
@@ -2428,6 +2479,11 @@
   .dock-resize { position: absolute; inset-inline: 0; top: -3px; height: 6px; z-index: 4; padding: 0; cursor: ns-resize; background: transparent; }
   .dock-resize:hover, .dock-resize:focus-visible { background: color-mix(in srgb, var(--purple) 45%, transparent); }
   .strategy-dialog { width: min(1180px, 96vw); max-height: min(94dvh, 980px); }
+  .script-dialog { width: min(1100px, 96vw); max-height: min(94dvh, 980px); display: flex; flex-direction: column; overflow: hidden; }
+  @media (max-width: 720px) {
+    .script-dialog { width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; }
+    .script-toggle span { display: none; }
+  }
   .journal-dialog { width: min(1120px, 96vw); max-height: min(94dvh, 960px); }
   @media (max-width: 700px) {
     .trading-dock { position: fixed; inset: 0; z-index: 40; height: 100dvh; max-height: none; border-top: 0; }

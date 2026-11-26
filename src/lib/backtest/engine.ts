@@ -40,6 +40,10 @@ import {
   firstDefinedIndex,
   type SeriesResolver,
 } from './indicators'
+import { compile, runtimeVersion } from '../script/compiler'
+import { scriptConfig, usesShorts } from '../script/backtest'
+import { execute } from '../script/runtime'
+import { candleEnd } from '../replay'
 import { collectRefs, evalGroup, sessionAllowed } from './strategy'
 import {
   computeDrawdown,
@@ -226,6 +230,8 @@ export function runBacktest(
   options: BacktestOptions,
   control?: BacktestControl,
 ): BacktestResult {
+  const program = options.script ? compile(options.script.source) : undefined
+  if (options.script) options = { ...options, config: scriptConfig(options.script, program) }
   const { instrument, interval, config, currency } = options
   const signal = control?.signal
   const report = (
@@ -262,7 +268,9 @@ export function runBacktest(
   }
 
   // -- capability validation ------------------------------------------------
-  const refused = validateSetup(options, supplied)
+  const refused = validateSetup(options, supplied) ??
+    (program && modeForMarketType(instrument.type) === 'spot' && usesShorts(program)
+      ? 'Short entries require a market that supports simulated derivatives.' : undefined)
   if (refused) {
     warnings.push(refused)
     assumptions.push(
@@ -353,6 +361,26 @@ export function runBacktest(
     assumptions.push(
       'Historical funding points are applied at the first simulated candle at or after the funding time, using that candle open as the mark price.',
     )
+
+  let scriptIntents: Uint8Array | undefined
+  const scriptIndices = new Map<number, number>()
+  if (program && options.script) {
+    report('indicators', 0, 1, 'Evaluating Heartchart Script')
+    let last = -Infinity
+    const bars = supplied.filter((bar) => {
+      if (bar.timestamp <= last) return false
+      last = bar.timestamp
+      return !!validCandle(bar)
+    })
+    bars.forEach((bar, i) => scriptIndices.set(bar.timestamp, i))
+    scriptIntents = execute(program, bars, options.script.inputs, {
+      symbol: instrument.symbol, exchange: instrument.exchange, market_type: instrument.type, timeframe: interval,
+      volumeAvailable: options.scriptVolumeAvailable,
+      funding: fundingPoints.map(({ time, rate }) => ({ timestamp: time, value: rate })),
+      evaluatedAt: bars.map((bar) => candleEnd(bar.timestamp, interval)),
+    }, { aborted: () => signal?.aborted === true }).intents
+    assumptions.push('Heartchart Script evaluates each completed candle with no fill feedback. A simultaneous long and short signal waits for a later unambiguous entry.')
+  }
 
   // -- run state ------------------------------------------------------------
   const trades: BacktestTrade[] = []
@@ -724,7 +752,13 @@ export function runBacktest(
 
     // Decide for the *next* candle only after this candle is complete.
     if (index < warmupIndex) continue
-    if (positionFor()) {
+    if (scriptIntents) {
+      const intent = scriptIntents[scriptIndices.get(bar.timestamp) ?? -1] ?? 0
+      const entry = intent & 3
+      if (positionFor()) {
+        if (intent & 4) pendingIntent = { kind: 'exit', reason: 'signal' }
+      } else if (entry === 1 || entry === 2) pendingIntent = { kind: 'entry', side: entry === 1 ? 'long' : 'short' }
+    } else if (positionFor()) {
       if (evalGroup(config.exit, index, cache)) pendingIntent = { kind: 'exit', reason: 'signal' }
     } else if (entrySide && evalGroup(config.entry, index, cache)) {
       pendingIntent = { kind: 'entry', side: entrySide }
@@ -841,6 +875,9 @@ export function runBacktest(
     status: 'ok',
     engineVersion: simulationEngineVersion,
     fundingSimulated: mode === 'perp' && fundingPoints.length > 0,
+    ...(options.script ? { script: { ...options.script, runtime: runtimeVersion, startingCapital,
+      makerFeeBps: tradingConfig.makerFeeBps, takerFeeBps: tradingConfig.takerFeeBps,
+      slippageBps: tradingConfig.slippageBps, currency } } : {}),
     createdAt: Date.now(),
   }
 }

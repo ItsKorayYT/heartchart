@@ -287,7 +287,7 @@ export function syncStudies(
   runtime.flow.clear()
   const current = chart.getIndicators()
   for (const item of current)
-    if (!item.id.startsWith('analytics:') && !desired.some((s) => s.id === item.id))
+    if (!item.id.startsWith('analytics:') && !item.id.startsWith('hcs:') && !desired.some((s) => s.id === item.id))
       chart.removeIndicator({ id: item.id })
   for (const s of desired) {
     const def = catalogue.find((d) => d.name === s.name)

@@ -12,6 +12,7 @@
  *  - validation shared by the builder and the Run button,
  *  - the compact saved-run copy (`trimBacktestResult`) and its restore path.
  */
+import { validTrace } from '../script/backtest'
 import { computeDrawdown } from './metrics'
 import type {
   BacktestMetrics,
@@ -1107,6 +1108,7 @@ export interface SavedBacktestRun {
   /** `ok` for a simulated run, `invalid` when the configuration was refused. */
   status: 'ok' | 'invalid'
   invalidReason?: string
+  script?: BacktestResult['script']
   /** Simulation engine version that produced the numbers (1 = legacy). */
   engineVersion?: number
   /** True when verified funding history was actually applied. */
@@ -1149,6 +1151,7 @@ export function trimBacktestResult(result: BacktestResult): SavedBacktestRun {
     status: result.status,
     invalidReason: result.invalidReason,
     engineVersion: result.engineVersion ?? 1,
+    ...(result.script ? { script: result.script } : {}),
     fundingSimulated: result.fundingSimulated === true,
   }
 }
@@ -1243,9 +1246,10 @@ export function parseSavedBacktestRun(value: unknown): SavedBacktestRun | undefi
   const id = text(value.id)
   const metrics = parseMetrics(value.metrics)
   const interval = text(value.interval) as Interval
-  if (!id || !metrics || !interval) return undefined
+  if (!id || !metrics || !interval || (value.script !== undefined && !validTrace(value.script))) return undefined
   return {
     id,
+    ...(validTrace(value.script) ? { script: value.script } : {}),
     strategyId: text(value.strategyId),
     strategyName: text(value.strategyName) || 'Saved backtest',
     instrumentKey: text(value.instrumentKey),
@@ -1343,6 +1347,7 @@ export function savedRunToResult(run: SavedBacktestRun): BacktestResult {
     status: run.status ?? 'ok',
     invalidReason: run.invalidReason,
     engineVersion: run.engineVersion ?? 1,
+    ...(run.script ? { script: run.script } : {}),
     fundingSimulated: run.fundingSimulated === true,
     createdAt: run.createdAt,
   }

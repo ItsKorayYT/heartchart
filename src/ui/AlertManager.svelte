@@ -141,7 +141,7 @@
   {:else}
     <ul aria-label="Triggered alerts">
       {#each history as entry (entry.id)}
-        <li><div><b>{entry.name}</b><small>{marketLabel(entry.market)} · {alertConditions[entry.condition]} · {entry.value}</small>
+        <li><div><b>{entry.name}</b><small>{marketLabel(entry.market)} · {entry.condition === 'script' ? 'Heartchart Script' : alertConditions[entry.condition] + ' · ' + entry.value}</small>
           {#if entry.message}<small>{entry.message}</small>{/if}</div><time datetime={new Date(entry.time).toISOString()}>{new Date(entry.time).toLocaleString()}</time></li>
       {:else}<li class="empty-text">No alerts have fired.</li>{/each}
     </ul>

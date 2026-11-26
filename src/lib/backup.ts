@@ -6,6 +6,8 @@ import { isAlertEvent, isPriceAlert } from './alerts'
 import { isSyntheticDefinition } from './synthetics'
 import { parseAccount } from './trading/store'
 import { parseJournalTrade } from './journal/entries'
+import { validTrace } from './script/backtest'
+import { draftsKey, indicatorTemplateScriptsKey, libraryKey, parseDrafts, parseLibrary, parseScriptTemplates, scriptTemplatesKey } from './script/library'
 import { isDataUrlWithinLimit } from './journal/screenshots'
 
 type Dictionary = Record<string, unknown>
@@ -59,6 +61,10 @@ export function parseBackup(input: unknown) {
     'file format',
   )
   const prefs = input.preferences
+  if (libraryKey in prefs) parseLibrary(prefs[libraryKey])
+  if (draftsKey in prefs) parseDrafts(prefs[draftsKey])
+  if (scriptTemplatesKey in prefs) parseScriptTemplates(prefs[scriptTemplatesKey])
+  if (indicatorTemplateScriptsKey in prefs) parseScriptTemplates(prefs[indicatorTemplateScriptsKey])
   if ('desk' in prefs) validateDesk(prefs.desk)
   if ('appearance' in prefs) parseAppearance(prefs.appearance)
   if ('named' in prefs) {
@@ -176,7 +182,8 @@ export function parseBackup(input: unknown) {
   if ('backtestRuns' in prefs) {
     requireField(Array.isArray(prefs.backtestRuns), 'backtest results')
     requireField(
-      prefs.backtestRuns.every((entry) => record(entry) && text(entry.id) && record(entry.metrics)),
+      prefs.backtestRuns.every((entry) => record(entry) && text(entry.id) && record(entry.metrics) &&
+        (entry.script === undefined || validTrace(entry.script))),
       'backtest results',
     )
   }

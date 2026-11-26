@@ -185,7 +185,12 @@ export class BacktestClient {
     return new Promise<BacktestResult>((resolve, reject) => {
       this.pendingRun = { requestId, resolve, reject, onProgress }
       const request: BacktestWorkerRequest = { kind: 'run', requestId, options }
-      worker.postMessage(request)
+      try {
+        worker.postMessage(request)
+      } catch (error) {
+        this.pendingRun = undefined
+        reject(error)
+      }
     })
   }
 

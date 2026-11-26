@@ -48,23 +48,35 @@
   import { dateTimeLabel, money, signedMoney, signedPct } from './format'
   import BacktestReport from './BacktestReport.svelte'
   import StrategyBuilder from './StrategyBuilder.svelte'
+  import { compile, runtimeVersion } from '../../lib/script/compiler'
+  import { scriptConfig, usesShorts, type ScriptBacktestSource } from '../../lib/script/backtest'
+  import type { ScriptInstance } from '../../lib/script/library'
+  import { limits } from '../../lib/script/syntax'
+  import { candleEnd } from '../../lib/replay'
+  import { supportsVolume } from '../../lib/exchanges/types'
 
   let {
     desk,
     instrument,
     hub,
     close,
+    script,
   }: {
     desk: TradingDesk
     instrument?: Instrument
     hub?: ExchangeHub
     close: () => void
+    script?: ScriptInstance
   } = $props()
+  const scriptSource = untrack((): ScriptBacktestSource | undefined => script && ({ documentId: script.documentId,
+    version: script.version.id, source: script.version.source, inputs: { ...script.inputs } }))
+  const scriptProgram = scriptSource ? compile(scriptSource.source) : undefined
+  const scriptSettings = scriptProgram?.strategy
 
   // -- constants ------------------------------------------------------------
 
   /** Hard cap on loaded bars; the UI states the cap rather than silently cutting. */
-  const maxBars = 60_000
+  const maxBars = scriptSource ? limits.bars : 60_000
   /** Rows requested per provider page. Smaller providers return their own page size. */
   const pageLimit = 1_000
   const monthMs = 30.4375 * 86_400_000
@@ -112,7 +124,7 @@
   const storedStrategies = untrack(() => parseStrategies(read<unknown>(storageKeys.strategies, [])))
   let strategies = $state<StrategyConfig[]>(storedStrategies)
   let draft = $state<StrategyConfig>(
-    storedStrategies.length > 0 ? editableCopy(storedStrategies[0]) : createStrategy(),
+    scriptSource ? scriptConfig(scriptSource, scriptProgram) : storedStrategies.length > 0 ? editableCopy(storedStrategies[0]) : createStrategy(),
   )
   let presetId = $state(strategyPresets[0]?.id ?? '')
 
@@ -208,11 +220,11 @@
   let rangePreset = $state<RangePreset>('1Y')
   let customFrom = $state('')
   let customTo = $state('')
-  let startingCapital = $state(initial.startingCapital)
+  let startingCapital = $state(scriptSettings?.capital ?? initial.startingCapital)
   let currency = $state<AccountCurrency>(initial.currency)
-  let makerFeeBps = $state(initial.makerFeeBps)
-  let takerFeeBps = $state(initial.takerFeeBps)
-  let slippageBps = $state(initial.slippageBps)
+  let makerFeeBps = $state(scriptSettings?.feeBps ?? initial.makerFeeBps)
+  let takerFeeBps = $state(scriptSettings?.feeBps ?? initial.takerFeeBps)
+  let slippageBps = $state(scriptSettings?.slippageBps ?? initial.slippageBps)
   let maintenanceMarginRate = $state(initial.maintenanceMarginRate)
   let fundingEnabled = $state(false)
 
@@ -473,7 +485,7 @@
   )
 
   const canRun = $derived(
-    validation.ok &&
+    (scriptProgram ? !(instrument?.type === 'spot' && usesShorts(scriptProgram)) : validation.ok) &&
       dataFresh &&
       bars.length >= 2 &&
       !running &&
@@ -486,7 +498,8 @@
     if (running) return 'A backtest is already running.'
     if (!instrument || !hub) return 'Connect a chart market to load history.'
     if (effectiveBounds.error) return effectiveBounds.error
-    if (!validation.ok) return 'Fix the strategy validation errors first.'
+    if (scriptProgram && instrument.type === 'spot' && usesShorts(scriptProgram)) return 'Short entries require a derivative market.'
+    if (!scriptProgram && !validation.ok) return 'Fix the strategy validation errors first.'
     if (loadState === 'loading') return 'History is still loading.'
     if (!dataFresh) return 'Load history for the selected timeframe and range.'
     if (bars.length < 2) return 'At least two candles are required.'
@@ -506,11 +519,13 @@
 
   function buildOptions(): BacktestOptions | undefined {
     if (!instrument) return undefined
+    const cutoff = Date.now()
     return {
       instrument: instrumentSnapshot(instrument),
       interval,
-      bars,
-      config: draft,
+      bars: scriptSource ? bars.filter((bar) => candleEnd(bar.timestamp, interval) <= cutoff) : bars,
+      ...(scriptSource ? { script: scriptSource, scriptVolumeAvailable: supportsVolume(instrument) } : {}),
+      config: $state.snapshot(draft),
       startingCapital,
       currency,
       fees: { makerFeeBps, takerFeeBps },
@@ -543,7 +558,7 @@
 
   /** The report shows entry/exit rules only for the strategy that produced it. */
   const resultStrategy = $derived(
-    result && result.strategyId === draft.id ? draft : undefined,
+    result && !result.script && result.strategyId === draft.id ? draft : undefined,
   )
 
   async function runOnMainThread(options: BacktestOptions): Promise<BacktestResult | undefined> {
@@ -577,6 +592,7 @@
 
   async function runInWorker(options: BacktestOptions): Promise<BacktestResult | undefined> {
     if (!isBacktestSupported()) {
+      if (scriptSource) { runError = 'Heartchart Script requires a Web Worker.'; return }
       mainThreadOnly = true
       runNotice = 'Web Workers are unavailable here, so the backtest runs on the main thread.'
       return runOnMainThread(options)
@@ -590,7 +606,7 @@
         return undefined
       }
       const message = errorMessage(error)
-      if (/worker/i.test(message) && /not available|unsupported|failed/i.test(message)) {
+      if (!scriptSource && /worker/i.test(message) && /not available|unsupported|failed/i.test(message)) {
         mainThreadOnly = true
         runNotice = 'The backtest worker could not start; the run continues on the main thread.'
         return runOnMainThread(options)
@@ -638,7 +654,8 @@
   }
 
   function cancelRun() {
-    client?.cancel()
+    if (scriptSource) client?.terminate()
+    else client?.cancel()
     runAbort?.abort()
   }
 
@@ -1019,7 +1036,7 @@
             {/if}
           </section>
 
-          <section class="panel">
+          {#if !scriptSource}<section class="panel">
             <h3>Strategy library</h3>
             <div class="library-actions">
               <button data-testid="strategy-new" onclick={newStrategy}>New</button>
@@ -1057,7 +1074,7 @@
             {:else}
               <p class="hint">No saved strategies yet — press New or load a preset.</p>
             {/if}
-          </section>
+          </section>{/if}
 
           <section class="panel run-panel">
             <h3>Run</h3>
@@ -1091,7 +1108,7 @@
             {/if}
             {#if runNotice}<p class="hint">{runNotice}</p>{/if}
             {#if runError}<p class="error">{runError}</p>{/if}
-            {#if workerFailed && !running}
+            {#if workerFailed && !running && !scriptSource}
               <button class="ghost" data-testid="strategy-run-main" onclick={() => void runOnMainThreadNow()}>
                 Run on main thread
               </button>
@@ -1104,14 +1121,23 @@
         </aside>
 
         <main class="builder-main">
-          <StrategyBuilder
+          {#if scriptSource && scriptSettings}
+            <section class="panel">
+              <h3>{draft.name}</h3>
+              <p class="hint">Heartchart Script {runtimeVersion} · Version {scriptSource.version.slice(0, 8)}</p>
+              <p>Position size {scriptSettings.size} ({scriptSettings.sizeMode}) · Leverage {scriptSettings.leverage}×</p>
+              <p>Stop loss {scriptSettings.stopLoss}% · Take profit {scriptSettings.takeProfit}%</p>
+              <p class="hint">Signals use completed candles. Eligible orders fill at the next open.</p>
+              <pre style="white-space: pre-wrap; overflow-wrap: anywhere">{scriptSource.source}</pre>
+            </section>
+          {:else}<StrategyBuilder
             config={draft}
             {validation}
             maxLeverage={instrument?.maxLeverage ?? 100}
             spot={instrument?.type === 'spot'}
             disabled={running}
             onchange={(next) => (draft = next)}
-          />
+          />{/if}
         </main>
       </div>
     {:else if tab === 'results'}
@@ -1121,6 +1147,7 @@
             <div class="result-title">
               <strong>{resultLabel || 'Latest run'}</strong>
               <span class="hint">{result.strategyName} · {result.instrumentDisplay} · {result.interval}</span>
+              {#if result.script}<span class="hint">Heartchart Script {result.script.runtime} · Version {result.script.version.slice(0, 8)}</span>{/if}
             </div>
             <div class="result-actions">
               <button data-testid="strategy-save-result" onclick={saveResult}>Save result</button>

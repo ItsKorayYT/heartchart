@@ -332,7 +332,7 @@ export function bollinger(
 }
 
 /** Wilder ATR, reusing the shared `wilderAtr` implementation. */
-export function atr(bars: Candle[], period = 14): Series {
+export function atr(bars: Pick<Candle, 'high' | 'low' | 'close'>[], period = 14): Series {
   const ranges = wilderAtr(bars, lookback(period, DEFAULT_PERIOD.atr)) as {
     atr?: number
   }[]
@@ -353,7 +353,7 @@ export interface SupertrendSeries {
  * state; afterwards a close below the lower band flips the trend down and a
  * close above the upper band flips it up.
  */
-export function supertrend(bars: Candle[], period = 10, multiplier = 3): SupertrendSeries {
+export function supertrend(bars: Pick<Candle, 'high' | 'low' | 'close'>[], period = 10, multiplier = 3): SupertrendSeries {
   const ranges = wilderAtr(bars, lookback(period, DEFAULT_PERIOD.supertrend)) as {
     atr?: number
   }[]

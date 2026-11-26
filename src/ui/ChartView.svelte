@@ -44,6 +44,8 @@
     type TradeMarker,
   } from '../lib/trading/chart-overlay'
   import { timeframeSource } from '../lib/timeframes'
+  import { compile } from '../lib/script/compiler'
+  import type { ScriptInstance } from '../lib/script/library'
   import type { PriceAlert } from '../lib/alerts'
   import VolumeProfile from './VolumeProfile.svelte'
   import { defaultProfile, type ProfileSettings } from '../lib/volume-profile'
@@ -68,6 +70,10 @@
     stream,
     appearance,
     studies,
+    scripts = [],
+    scriptEdit,
+    scriptToggle,
+    scriptNotify,
     refresh,
     heights = {},
     onheights,
@@ -137,6 +143,10 @@
     stream: ExchangeHub
     appearance: Appearance
     studies: Study[]
+    scripts?: ScriptInstance[]
+    scriptEdit?: (id: string) => void
+    scriptToggle?: (id: string) => void
+    scriptNotify?: (instance: ScriptInstance, id: string, title: string, message: string, bar: number) => void
     refresh: number
     heights?: Record<string, number>
     onheights: (heights: Record<string, number>) => void
@@ -170,6 +180,17 @@
   const analyticsEnd = $derived(replay ? Math.min(Date.now(), Math.ceil(replay.through / analyticsDay) * analyticsDay) : undefined)
   let analyticsRows = $state.raw<Partial<Record<AnalyticsMetric, AnalyticsPoint[]>>>({})
   let analyticsFailure = $state('')
+  const analyticsNeeded = $derived.by(() => {
+    const required = new Set(analyticsMetrics.filter((metric) => analytics?.[metric]))
+    for (const instance of scripts) {
+      for (const { operation } of compile(instance.version.source).instructions) {
+        if (operation.op !== 'market') continue
+        if (operation.name === 'funding_rate') required.add('funding')
+        if (operation.name === 'open_interest') required.add('interest')
+      }
+    }
+    return [...required].sort().join(',')
+  })
   let status = $state<HistoryState>({ kind: 'loading' }),
     last = $state.raw<Candle>(),
     hover = $state.raw<KLineData>(),
@@ -194,6 +215,7 @@
   const selected = $derived(
     objects.items.find((i) => i.id === objects.selected),
   )
+  let scriptRevision = $state(0)
   let hoverIndex = $state(-1)
   const indicatorNumber = new Intl.NumberFormat('en-US', {
     maximumSignificantDigits: 6,
@@ -360,6 +382,7 @@
         last = bar
         onbar(bar)
       },
+      () => { if (scripts.length) scriptRevision++ },
     )
     book = new DrawingBook(c, (state) => {
       objects = state
@@ -476,7 +499,7 @@
   $effect(() => {
     const key = market
     const bounds = analyticsWindow(30, analyticsEnd)
-    const included = analyticsMetrics.filter((metric) => analytics?.[metric] && stream.supportsAnalytics(key, metric))
+    const included = analyticsMetrics.filter((metric) => analyticsNeeded.split(',').includes(metric) && stream.supportsAnalytics(key, metric))
     const controller = new AbortController()
     analyticsRows = {}
     analyticsFailure = ''
@@ -490,7 +513,7 @@
     const c = chart
     if (!c) return
     for (const metric of analyticsMetrics)
-      syncAnalyticsPanel(c, metric, { interval, rows: analyticsRows[metric] ?? [], cutoff: replay?.through },
+      syncAnalyticsPanel(c, metric, { interval, rows: analytics?.[metric] ? analyticsRows[metric] ?? [] : [], cutoff: replay?.through },
         instrument.base, appearance.panelHeight, heights['analytics:' + metric])
   })
   $effect(() => {
@@ -573,6 +596,18 @@
         styles: { line: { style: 'dashed', size: 1, color } },
       })
   })
+  export function scriptData() {
+    const cutoff = replay?.through ?? clock
+    const bars = chart?.getDataList().slice(-50_000) ?? []
+    const visible = replay ? bars.filter((row) => candleEnd(row.timestamp, interval) <= cutoff) : bars
+    let confirmedCount = visible.length
+    while (confirmedCount && candleEnd(visible[confirmedCount - 1].timestamp, interval) > cutoff) confirmedCount--
+    const { funding, interest } = analyticsRows
+    const evaluatedAt = funding || interest ? visible.map((bar) => Math.min(cutoff, candleEnd(bar.timestamp, interval))) : undefined
+    return { bars: visible, context: { confirmedCount, volumeAvailable: volumeAvailable && !instrument.synthetic,
+      symbol: instrument.symbol, market_type: instrument.type, exchange: instrument.exchange, timeframe: interval,
+      funding, interest, evaluatedAt } }
+  }
   export function selectObject(id: string) {
     book?.select(id)
   }
@@ -836,6 +871,16 @@
     oncross?.(undefined)
   }}
 >
+  {#if chart && scripts.length}
+    {#await import('./ScriptLayer.svelte') then layer}
+      <layer.default {chart} instances={scripts} {instrument} timeframe={interval} {replay}
+        revision={scriptRevision} now={clock} connected={online} ready={status.kind === 'ready' || status.kind === 'cached'}
+        volumeAvailable={volumeAvailable && !instrument.synthetic} observations={analyticsRows}
+        {heights} panelHeight={appearance.panelHeight}
+        edit={(id) => scriptEdit?.(id)} toggle={(id) => scriptToggle?.(id)}
+        notify={(...args) => { if (status.kind === 'ready') scriptNotify?.(...args) }} />
+    {/await}
+  {/if}
   {#if appearance.watermark}<div class="chart-watermark">
       {instrument.display}<small>{interval} · Heartchart</small>
     </div>{/if}
