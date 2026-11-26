@@ -348,6 +348,9 @@ export const commandLabels = {
   synthetics: 'Synthetic instruments',
   profile: 'Volume profile',
   analytics: 'Market analytics',
+  trading: 'Paper trading',
+  strategies: 'Strategy tester',
+  journal: 'Trading journal',
 } as const
 export type Command = keyof typeof commandLabels
 export const defaultKeys: Partial<Record<Command, string>> = {

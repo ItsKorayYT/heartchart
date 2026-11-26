@@ -221,6 +221,13 @@ export interface FundingEntry {
   source: 'historical' | 'current'
 }
 
+/** A verified funding-rate observation supplied to the simulation. */
+export interface FundingPoint {
+  time: number
+  rate: number
+  source?: FundingEntry['source']
+}
+
 /** Mark-to-market view of a position at a reference price. */
 export interface PositionView {
   position: Position

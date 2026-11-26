@@ -1,0 +1,775 @@
+/**
+ * Deterministic strategy backtest engine.
+ *
+ * The engine is a thin simulation loop around the shared `PaperEngine`, so a
+ * backtest pays exactly the same fees, slippage, margin and funding as paper
+ * trading. Every accounting rule lives in `src/lib/trading/engine.ts`; this
+ * module only decides *when* to submit orders.
+ *
+ * Two rules dominate the design and are enforced here, not by convention:
+ *
+ *  1. **No look-ahead.** Conditions are evaluated on a *completed* candle and
+ *     the resulting order is submitted at the next candle's open. A signal on
+ *     the final candle can therefore never fill. Nothing reads bars it has not
+ *     advanced over.
+ *  2. **No invention.** Data gaps are never interpolated, missing bars are
+ *     never synthesised, and an out-of-session candle is skipped entirely
+ *     (the strategy cannot be stopped out on a market that was closed).
+ *
+ * The run itself is synchronous. `Date.now()` is only used for the
+ * `createdAt` stamp on the result; no metric, trade or equity point depends on
+ * it. Optional `AbortSignal` cancellation is checked between candles and inside
+ * the per-candle callback.
+ */
+import { durationMs, type Candle } from '../market'
+import { PaperEngine, roundPrice } from '../trading/engine'
+import { defaultTradingConfig, settlesInto } from '../trading/types'
+import type { EquityPoint, FundingPoint, OrderSide, PriceBar, TradingConfig } from '../trading/types'
+import {
+  backtestAssumptions,
+  type BacktestOptions,
+  type BacktestProgress,
+  type BacktestResult,
+  type BacktestTrade,
+  type IndicatorRef,
+  type TradeExitReason,
+} from './types'
+import {
+  canonicalKey,
+  createSeriesCache,
+  firstDefinedIndex,
+  type SeriesResolver,
+} from './indicators'
+import { collectRefs, evalGroup, sessionAllowed } from './strategy'
+import {
+  computeDrawdown,
+  computeMetrics,
+  computeMonthlyReturns,
+  computeReturnDistribution,
+} from './metrics'
+
+/** Optional cancellation / progress hooks for a synchronous run. */
+export interface BacktestControl {
+  signal: AbortSignal
+  onProgress?: (progress: BacktestProgress) => void
+}
+
+/** A gap larger than this multiple of the interval is reported as missing data. */
+const GAP_FACTOR = 1.5
+
+/** Cap on individual gap warnings so a broken feed cannot flood the result. */
+const MAX_GAP_WARNINGS = 20
+
+/** Abort error that matches the DOM contract but also works in plain Node. */
+export function createAbortError(): Error {
+  if (typeof DOMException === 'function') return new DOMException('Backtest cancelled', 'AbortError')
+  const error = new Error('Backtest cancelled')
+  error.name = 'AbortError'
+  return error
+}
+
+function finiteNumber(value: number | undefined, fallback: number) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
+}
+
+function nonNegative(value: number | undefined) {
+  return Math.max(0, finiteNumber(value, 0))
+}
+
+/** Structural candle validation; a bad candle is skipped, never repaired. */
+function validCandle(bar: Candle) {
+  if (!Number.isFinite(bar.timestamp) || bar.timestamp <= 0) return false
+  if (![bar.open, bar.high, bar.low, bar.close, bar.volume].every((value) => Number.isFinite(value)))
+    return false
+  if (!(bar.open > 0) || !(bar.high > 0) || !(bar.low > 0) || !(bar.close > 0)) return false
+  if (bar.high < Math.max(bar.open, bar.close)) return false
+  if (bar.low > Math.min(bar.open, bar.close)) return false
+  return bar.volume >= 0
+}
+
+function priceBar(bar: Candle): PriceBar {
+  return {
+    timestamp: bar.timestamp,
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    volume: bar.volume,
+  }
+}
+
+type PendingIntent =
+  | { kind: 'entry'; side: 'long' | 'short' }
+  | { kind: 'exit'; reason: TradeExitReason }
+
+interface EntryRecord {
+  /** Fill time (bar open time). */
+  fillTime: number
+  /** Number of fills booked at entry; closing fills start at this index. */
+  fillIndex: number
+  qty: number
+  entryPrice: number
+  fees: number
+  positionId: string
+}
+
+interface OpenTradeState {
+  side: 'long' | 'short'
+  entryTime: number
+  entryPrice: number
+  qty: number
+  notional: number
+  leverage: number
+  entryFees: number
+  fillIndex: number
+  positionId: string
+  maePct: number
+  mfePct: number
+}
+
+function emptyMetricsInput(startingEquity: number) {
+  return { startingEquity, bars: [] as Candle[], exposureBars: 0, totalBars: 0 }
+}
+
+/** Builds the result for a run that has no simulated candles. */
+function emptyResult(
+  options: BacktestOptions,
+  warnings: string[],
+  assumptions: string[],
+): BacktestResult {
+  const startingEquity = finiteNumber(options.startingCapital, 0)
+  const metrics = computeMetrics([], [], emptyMetricsInput(startingEquity))
+  return {
+    id: `backtest-${options.config.id}-empty`,
+    strategyId: options.config.id,
+    strategyName: options.config.name,
+    instrumentKey: options.instrument.key,
+    instrumentDisplay: options.instrument.display,
+    interval: options.interval,
+    currency: options.currency,
+    from: options.from ?? 0,
+    to: options.to ?? 0,
+    bars: 0,
+    metrics,
+    equity: [],
+    drawdown: [],
+    trades: [],
+    monthlyReturns: [],
+    returnDistribution: computeReturnDistribution([]),
+    exposure: [],
+    warnings,
+    assumptions,
+    createdAt: Date.now(),
+  }
+}
+
+/**
+ * Runs one deterministic backtest.
+ *
+ * @param options Instrument snapshot, candles, strategy configuration and
+ *   simulation assumptions. Candles are never fetched here.
+ * @param control Optional abort signal and progress callback. Cancelling throws
+ *   an `AbortError`; progress is reported between candles.
+ */
+export function runBacktest(
+  options: BacktestOptions,
+  control?: BacktestControl,
+): BacktestResult {
+  const { instrument, interval, config, currency } = options
+  const signal = control?.signal
+  const report = (
+    phase: BacktestProgress['phase'],
+    completed: number,
+    total: number,
+    message: string,
+  ) => control?.onProgress?.({ phase, completed, total, message })
+  const checkAbort = () => {
+    if (signal?.aborted) throw createAbortError()
+  }
+
+  checkAbort()
+  report('preparing', 0, 1, 'Preparing candles')
+
+  const warnings: string[] = []
+  const assumptions: string[] = [...backtestAssumptions]
+
+  // -- candles in range -----------------------------------------------------
+  const supplied = options.bars
+    .filter((bar) => Number.isFinite(bar.timestamp) && bar.timestamp > 0)
+    .filter(
+      (bar) =>
+        (options.from === undefined || bar.timestamp >= options.from) &&
+        (options.to === undefined || bar.timestamp <= options.to),
+    )
+    .sort((a, b) => a.timestamp - b.timestamp)
+
+  if (supplied.length === 0) {
+    warnings.push('No candles were supplied for the selected range; nothing was simulated.')
+    assumptions.push('An empty candle set produces an unrounded starting equity and no trades.')
+    report('finalising', 1, 1, 'Nothing to simulate')
+    return emptyResult(options, warnings, assumptions)
+  }
+
+  // -- account / instrument setup ------------------------------------------
+  const mode = instrument.type === 'spot' ? 'spot' : 'perp'
+  const maxLeverage = instrument.maxLeverage && instrument.maxLeverage > 0 ? instrument.maxLeverage : 100
+  const leverage =
+    mode === 'spot' ? 1 : Math.max(1, Math.min(maxLeverage, finiteNumber(config.leverage, 1)))
+  const startingCapital = Math.max(0, finiteNumber(options.startingCapital, 0))
+  if (!(startingCapital > 0))
+    warnings.push('Starting capital must be positive; no position could be sized.')
+
+  const canSettle = settlesInto(instrument.quote, currency)
+  if (!canSettle)
+    warnings.push(
+      `Cannot settle ${instrument.quote} into ${currency} without an invented exchange rate; no trades were simulated.`,
+    )
+
+  const tradingConfig: TradingConfig = {
+    ...defaultTradingConfig,
+    makerFeeBps: nonNegative(options.fees?.makerFeeBps),
+    takerFeeBps: nonNegative(options.fees?.takerFeeBps),
+    slippageBps: nonNegative(options.slippageBps),
+    maintenanceMarginRate: Math.min(0.9, nonNegative(options.maintenanceMarginRate)),
+    defaultLeverage: leverage,
+    priceSource: 'last',
+    slippageEnabled: true,
+  }
+  const engine = PaperEngine.create(
+    `backtest-${config.id || 'strategy'}`,
+    mode,
+    currency,
+    startingCapital,
+    tradingConfig,
+  )
+  const marketKey = instrument.key
+
+  // -- direction ------------------------------------------------------------
+  let entrySide: 'long' | 'short' | undefined
+  if (config.direction === 'long') entrySide = 'long'
+  else if (config.direction === 'short') entrySide = 'short'
+  else {
+    // 'both' has no short-entry contract; be honest instead of guessing.
+    entrySide = 'long'
+    warnings.push(
+      "Direction 'both' is simulated as long-only: short entries need an explicit short strategy.",
+    )
+  }
+  if (entrySide === 'short' && mode === 'spot') {
+    entrySide = undefined
+    warnings.push('A spot account cannot open short positions; no entries were simulated.')
+  }
+
+  const maxPositions = finiteNumber(config.maxPositions, 1)
+  if (maxPositions > 1)
+    warnings.push('Only one position per instrument is supported; maxPositions > 1 has no additional effect.')
+
+  // -- indicator warmup -----------------------------------------------------
+  const cache: SeriesResolver = createSeriesCache(supplied)
+  const uniqueRefs = new Map<string, IndicatorRef>()
+  for (const ref of [...collectRefs(config.entry), ...collectRefs(config.exit)]) {
+    const key = canonicalKey(ref)
+    if (!uniqueRefs.has(key)) uniqueRefs.set(key, ref)
+  }
+  let indicatorWarmup = 0
+  let resolved = 0
+  for (const ref of uniqueRefs.values()) {
+    checkAbort()
+    const first = firstDefinedIndex(cache.resolve(ref))
+    if (first > indicatorWarmup) indicatorWarmup = first
+    resolved += 1
+    report('indicators', resolved, uniqueRefs.size, `Resolved ${resolved} of ${uniqueRefs.size} indicator series`)
+  }
+  const configuredWarmup = Math.max(0, Math.floor(finiteNumber(config.warmup, 0)))
+  // Signals may only be evaluated once the configured warmup has elapsed *and*
+  // every referenced series has a defined value at that candle.
+  const warmupIndex = Math.max(configuredWarmup, indicatorWarmup)
+
+  // -- funding --------------------------------------------------------------
+  const fundingPoints: FundingPoint[] = [...(options.funding ?? [])]
+    .filter((point) => Number.isFinite(point.time) && Number.isFinite(point.rate))
+    .sort((a, b) => a.time - b.time)
+  if (mode === 'spot' && fundingPoints.length > 0)
+    warnings.push('Funding points were ignored because a spot account cannot hold a perpetual position.')
+  if (mode === 'perp' && fundingPoints.length > 0)
+    assumptions.push(
+      'Historical funding points are applied at the first simulated candle at or after the funding time, using that candle open as the mark price.',
+    )
+
+  // -- run state ------------------------------------------------------------
+  const trades: BacktestTrade[] = []
+  const exposure: { time: number; inMarket: boolean }[] = []
+  const processedBars: Candle[] = []
+  const intervalDuration = durationMs(interval)
+  let openTrade: OpenTradeState | undefined
+  let entryRecord: EntryRecord | undefined
+  let lastCloseIntent: TradeExitReason | undefined
+  let pendingIntent: PendingIntent | undefined
+  let exposureBars = 0
+  let skippedSessionBars = 0
+  let invalidBarCount = 0
+  let duplicateBarCount = 0
+  let gapWarningCount = 0
+  let sizeWarningIssued = false
+  let fundingIndex = 0
+  let previousBarTime: number | undefined
+
+  const positionFor = () => engine.positionFor(marketKey)
+
+  // Per-event warnings are capped so a pathological data/order situation cannot
+  // bloat a saved run. Aggregated counters (gaps, session skips) stay separate.
+  const warningCounts = new Map<string, number>()
+  const warn = (message: string, limit = 5) => {
+    const count = warningCounts.get(message) ?? 0
+    if (count < limit) warnings.push(message)
+    else if (count === limit)
+      warnings.push(`${message} (further identical warnings suppressed)`)
+    warningCounts.set(message, count + 1)
+  }
+
+  const updateExcursions = (bar: Candle) => {
+    if (!openTrade) return
+    const entryPrice = openTrade.entryPrice
+    if (!(entryPrice > 0)) return
+    const high = Math.max(bar.high, bar.open, bar.close)
+    const low = Math.min(bar.low, bar.open, bar.close)
+    const adverse =
+      openTrade.side === 'long'
+        ? ((low - entryPrice) / entryPrice) * 100
+        : ((entryPrice - high) / entryPrice) * 100
+    const favourable =
+      openTrade.side === 'long'
+        ? ((high - entryPrice) / entryPrice) * 100
+        : ((entryPrice - low) / entryPrice) * 100
+    if (Number.isFinite(adverse)) openTrade.maePct = Math.min(openTrade.maePct, adverse)
+    if (Number.isFinite(favourable)) openTrade.mfePct = Math.max(openTrade.mfePct, favourable)
+  }
+
+  const buildTrade = (
+    state: OpenTradeState,
+    fallbackReason: TradeExitReason,
+    fallbackExit?: { price: number; time: number },
+  ): BacktestTrade => {
+    const closingFills = engine.state.fills
+      .slice(state.fillIndex)
+      .filter((fill) => fill.marketKey === marketKey && fill.kind !== 'entry')
+    const sign = state.side === 'long' ? 1 : -1
+    let gross = 0
+    let exitFees = 0
+    let exitNotional = 0
+    let exitQty = 0
+    let exitTime = state.entryTime
+    let exitPrice = state.entryPrice
+    let liquidated = false
+    for (const fill of closingFills) {
+      gross += finiteNumber(fill.realizedPnl, 0)
+      // A liquidation fill's realised PnL is already net of its own fee.
+      if (fill.kind === 'liquidation') liquidated = true
+      else exitFees += finiteNumber(fill.fee, 0)
+      exitNotional += fill.price * fill.qty
+      exitQty += fill.qty
+      exitTime = Math.max(exitTime, fill.time)
+    }
+    if (exitQty > 0) exitPrice = exitNotional / exitQty
+    else if (fallbackExit) {
+      gross = (fallbackExit.price - state.entryPrice) * state.qty * sign
+      exitPrice = fallbackExit.price
+      exitTime = fallbackExit.time
+    }
+    const funding = engine.state.funding
+      .filter((entry) => entry.positionId === state.positionId)
+      .reduce((total, entry) => total + finiteNumber(entry.amount, 0), 0)
+    const pnl = gross - state.entryFees - exitFees - funding
+    let reason: TradeExitReason = fallbackReason
+    if (liquidated) reason = 'liquidation'
+    else {
+      const lastFill = closingFills.at(-1)
+      const order = lastFill
+        ? engine.state.orders.find((candidate) => candidate.id === lastFill.orderId)
+        : undefined
+      if (order?.role === 'stop-loss') reason = 'stop-loss'
+      else if (order?.role === 'take-profit') reason = 'take-profit'
+    }
+    return {
+      id: `trade-${String(trades.length + 1).padStart(4, '0')}`,
+      marketKey,
+      instrumentDisplay: instrument.display,
+      side: state.side,
+      entryTime: state.entryTime,
+      exitTime,
+      entryPrice: state.entryPrice,
+      exitPrice,
+      qty: state.qty,
+      notional: state.notional,
+      leverage: state.leverage,
+      pnl,
+      pnlPct: state.notional > 0 ? (pnl / state.notional) * 100 : 0,
+      fees: state.entryFees + exitFees,
+      funding,
+      durationMs: Math.max(0, exitTime - state.entryTime),
+      exitReason: reason,
+      maePct: state.maePct,
+      mfePct: state.mfePct,
+    }
+  }
+
+  /** Reconciles the tracked trade with the engine's position book. */
+  const syncTrade = (fallback: TradeExitReason) => {
+    const current = positionFor()
+    if (!openTrade && current && entryRecord) {
+      openTrade = {
+        side: current.side,
+        entryTime: entryRecord.fillTime,
+        entryPrice: entryRecord.entryPrice,
+        qty: entryRecord.qty,
+        notional: entryRecord.qty * entryRecord.entryPrice,
+        leverage: current.leverage,
+        entryFees: entryRecord.fees,
+        fillIndex: entryRecord.fillIndex,
+        positionId: entryRecord.positionId,
+        maePct: 0,
+        mfePct: 0,
+      }
+      entryRecord = undefined
+      return
+    }
+    if (openTrade && !current) {
+      trades.push(buildTrade(openTrade, lastCloseIntent ?? fallback))
+      openTrade = undefined
+      lastCloseIntent = undefined
+    }
+  }
+
+  /**
+   * Position size in base units, evaluated against the execution price.
+   *
+   * Sizing modes:
+   *  - `fixedNotional`: position notional in quote currency (leverage only
+   *    affects required margin and liquidation distance).
+   *  - `percentEquity`: `value` percent of current equity, multiplied by
+   *    leverage to express it as notional.
+   *  - `fixedQty`: base units, unchanged.
+   *
+   * The notional is capped so a full-equity request still fits after the taker
+   * fee and adverse slippage, instead of being rejected by the engine.
+   */
+  const entryQuantity = (referencePrice: number) => {
+    if (!(referencePrice > 0)) return 0
+    const sizing = config.positionSizing
+    const value = finiteNumber(sizing.value, 0)
+    if (!(value > 0)) return 0
+    if (sizing.mode === 'fixedQty') return value
+    const feeRate = tradingConfig.takerFeeBps / 10000
+    const slipRate = tradingConfig.slippageBps / 10000
+    const scale = mode === 'spot' ? 1 + feeRate : 1 / leverage + feeRate
+    const available = engine.availableBalance()
+    const maxNotional = available > 0 && scale > 0 ? available / (scale * (1 + slipRate)) : 0
+    const desired =
+      sizing.mode === 'percentEquity' ? engine.equityAt() * (value / 100) * leverage : value
+    const notional = Math.min(desired, maxNotional)
+    if (!(notional > 0)) return 0
+    return notional / referencePrice
+  }
+
+  const placeProtective = (opened: { id: string; side: 'long' | 'short'; qty: number; entryPrice: number; leverage: number }, time: number) => {
+    const stopPct = finiteNumber(config.stopLossPct, 0)
+    const takePct = finiteNumber(config.takeProfitPct, 0)
+    if (!(stopPct > 0) && !(takePct > 0)) return
+    const long = opened.side === 'long'
+    const side: OrderSide = long ? 'sell' : 'buy'
+    const entry = opened.entryPrice
+    if (stopPct > 0) {
+      const trigger = roundPrice(
+        instrument,
+        long ? entry * (1 - stopPct / 100) : entry * (1 + stopPct / 100),
+      )
+      const result = engine.place({
+        instrument,
+        side,
+        type: 'stop-market',
+        role: 'stop-loss',
+        qty: opened.qty,
+        triggerPrice: trigger,
+        reduceOnly: true,
+        leverage: opened.leverage,
+        parentPositionId: opened.id,
+        now: time,
+      })
+      if (!result.ok)
+        warn(`Stop-loss order could not be placed: ${result.error ?? 'unknown reason'}`)
+    }
+    if (takePct > 0) {
+      const trigger = roundPrice(
+        instrument,
+        long ? entry * (1 + takePct / 100) : entry * (1 - takePct / 100),
+      )
+      const result = engine.place({
+        instrument,
+        side,
+        type: 'stop-market',
+        role: 'take-profit',
+        qty: opened.qty,
+        triggerPrice: trigger,
+        reduceOnly: true,
+        leverage: opened.leverage,
+        parentPositionId: opened.id,
+        now: time,
+      })
+      if (!result.ok)
+        warn(`Take-profit order could not be placed: ${result.error ?? 'unknown reason'}`)
+    }
+  }
+
+  const applyCrossedFunding = (bar: Candle) => {
+    if (mode !== 'perp') return
+    while (fundingIndex < fundingPoints.length && fundingPoints[fundingIndex].time <= bar.timestamp) {
+      const point = fundingPoints[fundingIndex]
+      fundingIndex += 1
+      engine.applyFunding({ time: point.time, rate: point.rate })
+    }
+  }
+
+  /**
+   * Executes an intent decided on the previous candle at *this* candle's open.
+   * Observing the open as the last price is what makes the fill happen at the
+   * next open rather than at the signal candle close.
+   */
+  const executeIntent = (intent: PendingIntent, bar: Candle) => {
+    if (!(bar.open > 0)) return
+    engine.observePrice(instrument, { time: bar.timestamp, price: bar.open, source: 'last' })
+    if (intent.kind === 'entry') {
+      if (positionFor()) return
+      const referencePrice = engine.priceFor(marketKey)?.price ?? bar.open
+      const qty = entryQuantity(referencePrice)
+      if (!(qty > 0)) {
+        if (!sizeWarningIssued) {
+          warnings.push('At least one entry was skipped: position sizing produced no quantity.')
+          sizeWarningIssued = true
+        }
+        return
+      }
+      const side: OrderSide = intent.side === 'long' ? 'buy' : 'sell'
+      const result = engine.place({
+        instrument,
+        side,
+        type: 'market',
+        role: 'entry',
+        qty,
+        leverage,
+        now: bar.timestamp,
+      })
+      if (!result.ok) {
+        warn(`Entry order rejected: ${result.error ?? 'unknown reason'}`)
+        return
+      }
+      const opened = positionFor()
+      const fill = engine.state.fills.at(-1)
+      if (!opened || !fill) return
+      entryRecord = {
+        fillTime: fill.time,
+        fillIndex: engine.state.fills.length,
+        qty: opened.qty,
+        entryPrice: opened.entryPrice,
+        fees: result.order.fees,
+        positionId: opened.id,
+      }
+      placeProtective(opened, bar.timestamp)
+      syncTrade('signal')
+      return
+    }
+    const current = positionFor()
+    if (!current) return
+    const side: OrderSide = current.side === 'long' ? 'sell' : 'buy'
+    const result = engine.place({
+      instrument,
+      side,
+      type: 'market',
+      qty: current.qty,
+      reduceOnly: true,
+      leverage: current.leverage,
+      parentPositionId: current.id,
+      now: bar.timestamp,
+    })
+    if (!result.ok) {
+      warn(`Exit order rejected: ${result.error ?? 'unknown reason'}`)
+      return
+    }
+    lastCloseIntent = intent.reason
+    syncTrade(intent.reason)
+  }
+
+  // -- simulation -----------------------------------------------------------
+  const progressEvery = Math.max(1, Math.floor(supplied.length / 200))
+  for (let index = 0; index < supplied.length; index += 1) {
+    checkAbort()
+    const bar = supplied[index]
+    if (index % progressEvery === 0)
+      report('simulating', index, supplied.length, `Simulating candle ${index + 1} of ${supplied.length}`)
+
+    // Data gaps are measured on the supplied sequence and never interpolated.
+    if (index > 0) {
+      const gap = bar.timestamp - supplied[index - 1].timestamp
+      if (gap > intervalDuration * GAP_FACTOR) {
+        gapWarningCount += 1
+        if (gapWarningCount <= MAX_GAP_WARNINGS)
+          warnings.push(
+            `Data gap of ${gap} ms between ${new Date(supplied[index - 1].timestamp).toISOString()} and ${new Date(bar.timestamp).toISOString()}; candles were not interpolated.`,
+          )
+        else if (gapWarningCount === MAX_GAP_WARNINGS + 1)
+          warnings.push('Additional data gaps were detected and are not listed individually.')
+      }
+    }
+    if (previousBarTime !== undefined && bar.timestamp <= previousBarTime) {
+      duplicateBarCount += 1
+      continue
+    }
+    previousBarTime = bar.timestamp
+    if (!validCandle(bar)) {
+      invalidBarCount += 1
+      continue
+    }
+    // Out-of-session candles are not simulated at all: no fill, no stop, no
+    // equity sample. The strategy simply waits for the next session candle.
+    if (config.session && !sessionAllowed(config.session, bar.timestamp)) {
+      skippedSessionBars += 1
+      continue
+    }
+    processedBars.push(bar)
+
+    if (pendingIntent) {
+      const intent = pendingIntent
+      pendingIntent = undefined
+      executeIntent(intent, bar)
+    }
+    applyCrossedFunding(bar)
+
+    const exposed = !!positionFor()
+    if (exposed) exposureBars += 1
+    exposure.push({ time: bar.timestamp, inMarket: exposed })
+    if (openTrade) updateExcursions(bar)
+
+    if (!engine.advance(instrument, priceBar(bar))) {
+      warn(
+        `Candle at ${new Date(bar.timestamp).toISOString()} was rejected by the simulation engine; it was skipped.`,
+      )
+      continue
+    }
+    syncTrade('signal')
+
+    // Decide for the *next* candle only after this candle is complete.
+    if (index < warmupIndex) continue
+    if (positionFor()) {
+      if (evalGroup(config.exit, index, cache)) pendingIntent = { kind: 'exit', reason: 'signal' }
+    } else if (entrySide && evalGroup(config.entry, index, cache)) {
+      pendingIntent = { kind: 'entry', side: entrySide }
+    }
+  }
+
+  checkAbort()
+  report('finalising', 0, 1, 'Finalising metrics')
+
+  // -- end of data ----------------------------------------------------------
+  // An open position is flattened at the final close so end-of-data PnL, fees
+  // and funding are all part of the same result as realised trades.
+  const lastBar = processedBars.at(-1)
+  if (lastBar && positionFor()) {
+    const current = positionFor()!
+    const side: OrderSide = current.side === 'long' ? 'sell' : 'buy'
+    const result = engine.place({
+      instrument,
+      side,
+      type: 'market',
+      qty: current.qty,
+      reduceOnly: true,
+      leverage: current.leverage,
+      parentPositionId: current.id,
+      now: lastBar.timestamp,
+    })
+    if (result.ok) lastCloseIntent = 'end-of-data'
+    else
+      warnings.push(
+        `End-of-data close rejected (${result.error ?? 'unknown reason'}); the position is marked to the final close.`,
+      )
+    engine.cancelAll(marketKey, 'Backtest finished.', lastBar.timestamp)
+    syncTrade('end-of-data')
+    if (openTrade) {
+      // The engine refused the close; still record the trade at the final close
+      // rather than dropping it from the metrics.
+      trades.push(buildTrade(openTrade, 'end-of-data', { price: lastBar.close, time: lastBar.timestamp }))
+      openTrade = undefined
+    }
+  }
+
+  const equityPoints: EquityPoint[] = engine.state.equity.map((point) => ({
+    time: point.time,
+    equity: point.equity,
+    balance: point.balance,
+  }))
+  const finalEquity = processedBars.length > 0 ? engine.equityAt() : startingCapital
+  const finalTime = lastBar?.timestamp ?? 0
+  if (processedBars.length > 0) {
+    const lastPoint = equityPoints.at(-1)
+    if (lastPoint && lastPoint.time === finalTime) {
+      lastPoint.equity = finalEquity
+      lastPoint.balance = engine.state.balance
+    } else equityPoints.push({ time: finalTime, equity: finalEquity, balance: engine.state.balance })
+  }
+
+  if (skippedSessionBars > 0)
+    warnings.push(
+      `${skippedSessionBars} candle(s) fell outside the configured session and were skipped.`,
+    )
+  if (invalidBarCount > 0) warnings.push(`${invalidBarCount} invalid candle(s) were skipped.`)
+  if (duplicateBarCount > 0)
+    warnings.push(`${duplicateBarCount} duplicate or out-of-order candle(s) were skipped.`)
+  if (processedBars.length === 0)
+    warnings.push('No candles were simulated; all supplied candles were filtered out or invalid.')
+
+  assumptions.push(
+    'An open position is closed at the final candle close with a reduce-only market order (exitReason end-of-data) so end-of-data PnL and fees are included.',
+    'Protective stop-loss and take-profit orders are reduce-only stop-market orders placed right after the entry fill; the paper engine applies its documented conservative same-candle policy (stop-loss before take-profit, gap-aware trigger prices).',
+    'Opening market fills pay the adverse slippage assumption; closing fills reuse the paper engine rule and do not slip past their trigger or reference price.',
+    'Trade PnL is net of entry/exit fees and funding. MAE/MFE use the high/low of every candle held and are signed relative to the position (MAE <= 0 <= MFE, percent of entry price).',
+    'Positions are never reversed by an opposing entry signal; the exit rule must flatten the position first.',
+    'Position sizing is capped so a full-equity request still fits after fees and adverse slippage.',
+  )
+  if (config.session)
+    assumptions.push(
+      'Candles outside the session filter are skipped entirely; no entry, exit or protective fill can happen on a closed market.',
+    )
+  if (config.direction === 'both')
+    assumptions.push(
+      "Direction 'both' is treated as long-only because the contract has no explicit short-entry payload.",
+    )
+
+  const metrics = computeMetrics(trades, equityPoints, {
+    startingEquity: startingCapital,
+    bars: processedBars,
+    exposureBars,
+    totalBars: processedBars.length,
+  })
+
+  report('finalising', 1, 1, 'Backtest complete')
+  return {
+    id: `backtest-${config.id}-${supplied[0].timestamp}-${supplied[supplied.length - 1].timestamp}`,
+    strategyId: config.id,
+    strategyName: config.name,
+    instrumentKey: marketKey,
+    instrumentDisplay: instrument.display,
+    interval,
+    currency,
+    from: processedBars[0]?.timestamp ?? options.from ?? supplied[0].timestamp,
+    to: processedBars.at(-1)?.timestamp ?? options.to ?? supplied[supplied.length - 1].timestamp,
+    bars: processedBars.length,
+    metrics,
+    equity: equityPoints,
+    drawdown: computeDrawdown(equityPoints),
+    trades,
+    monthlyReturns: computeMonthlyReturns(trades, equityPoints, startingCapital),
+    returnDistribution: computeReturnDistribution(trades),
+    exposure,
+    warnings,
+    assumptions,
+    createdAt: Date.now(),
+  }
+}

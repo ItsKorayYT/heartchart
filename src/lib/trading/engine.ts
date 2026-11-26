@@ -30,6 +30,7 @@ import {
   type FeeRole,
   type Fill,
   type FundingEntry,
+  type FundingPoint,
   type InstrumentSnapshot,
   type Order,
   type OrderRole,
@@ -45,6 +46,8 @@ import {
   type TimeInForce,
   type TradingConfig,
 } from './types'
+
+export type { FundingPoint }
 
 // ---------------------------------------------------------------------------
 // Rounding helpers
@@ -174,16 +177,30 @@ export interface ModifyRequest {
   reduceOnly?: boolean
 }
 
-export interface FundingPoint {
-  time: number
-  rate: number
-  source?: FundingEntry['source']
-}
-
 /** Result of placing an order; rejected orders carry a human-readable reason. */
 export interface OrderResult {
   order: Order
   ok: boolean
+  error?: string
+}
+
+/** Pre-trade estimate shown by the order ticket and the chart overlay. */
+export interface OrderEstimate {
+  /** Reference price the estimate used. */
+  price: number
+  priceSource: PriceSource
+  /** Price after the configured slippage assumption. */
+  effectivePrice: number
+  notional: number
+  /** Fee role this fill would pay. */
+  feeRole: FeeRole
+  fee: number
+  /** Margin or cash the position would reserve. */
+  margin: number
+  /** Largest quantity the account could open at this price. */
+  maxQty: number
+  /** Liquidation price if the order opened an isolated position now. */
+  liquidationPrice?: number
   error?: string
 }
 
@@ -1139,6 +1156,102 @@ export class PaperEngine {
       parentPositionId: position.id,
       now: time,
     })
+  }
+
+  /**
+   * Estimates the cost of an order without mutating the simulation.
+   *
+   * Uses the same reference-price, fee-role and slippage rules as `place`, so the
+   * ticket, the chart overlay and the executor never disagree.
+   */
+  estimate(request: PlaceRequest): OrderEstimate {
+    const instrument = request.instrument
+    const empty: OrderEstimate = {
+      price: 0,
+      priceSource: 'last',
+      effectivePrice: 0,
+      notional: 0,
+      feeRole: 'taker',
+      fee: 0,
+      margin: 0,
+      maxQty: 0,
+    }
+    if (!this.settleable(instrument))
+      return { ...empty, error: `Cannot settle ${instrument.quote} into ${this.state.currency}.` }
+    if (this.state.mode === 'spot' && instrument.type !== 'spot')
+      return { ...empty, error: 'Spot account cannot trade this market.' }
+    if (this.state.mode === 'perp' && instrument.type === 'spot')
+      return { ...empty, error: 'Perpetual account cannot trade spot markets.' }
+    const reference = this.priceFor(instrument.key)
+    if (!reference) return { ...empty, error: 'No simulated price available yet.' }
+    const qty = roundQty(instrument, Math.max(0, request.qty))
+    const leverage = Math.max(
+      1,
+      Math.min(
+        this.state.mode === 'spot' ? 1 : instrument.maxLeverage ?? 100,
+        request.leverage ?? this.state.config.defaultLeverage,
+      ),
+    )
+    const type = request.type
+    const price =
+      type === 'limit' || type === 'stop-limit'
+        ? request.limitPrice ?? reference.price
+        : type === 'stop-market'
+          ? request.triggerPrice ?? reference.price
+          : reference.price
+    if (!(price > 0)) return { ...empty, error: 'Enter a valid price.' }
+    const position = this.positionFor(instrument.key)
+    const closing =
+      request.reduceOnly === true &&
+      !!position &&
+      sideSign(position.side) === -orderSideSign(request.side)
+    const crossingLimit =
+      type === 'limit' &&
+      (request.side === 'buy' ? (request.limitPrice ?? 0) >= reference.price : (request.limitPrice ?? 0) <= reference.price)
+    const feeRole: FeeRole = type === 'market' || type === 'stop-market' || crossingLimit ? 'taker' : 'maker'
+    const effectivePrice = closing
+      ? roundPrice(instrument, price)
+      : roundPrice(
+          instrument,
+          feeRole === 'taker'
+            ? applySlippage(price, this.state.config.slippageBps, request.side, this.state.config.slippageEnabled)
+            : price,
+        )
+    const notional = qty * effectivePrice
+    const fee = feeFor(notional, feeRole === 'maker' ? this.state.config.makerFeeBps : this.state.config.takerFeeBps)
+    const margin = this.state.mode === 'spot' ? notional + fee : initialMarginFor(notional, leverage)
+    const available = this.availableBalance()
+    const maxQty =
+      effectivePrice > 0
+        ? roundQty(
+            instrument,
+            this.state.mode === 'spot'
+              ? available / (effectivePrice * (1 + this.state.config.takerFeeBps / 10000))
+              : (available * leverage) / effectivePrice,
+          )
+        : 0
+    const liquidationPrice =
+      this.state.mode === 'perp' && !closing
+        ? liquidationPriceFor(
+            request.side === 'buy' ? 'long' : 'short',
+            Math.max(qty, 1e-12),
+            effectivePrice,
+            initialMarginFor(Math.max(qty, 1e-12) * effectivePrice, leverage),
+            this.state.config.maintenanceMarginRate,
+          )
+        : undefined
+    return {
+      price,
+      priceSource: reference.source,
+      effectivePrice,
+      notional,
+      feeRole,
+      fee,
+      margin,
+      maxQty,
+      liquidationPrice: liquidationPrice && liquidationPrice > 0 ? liquidationPrice : undefined,
+      error: qty > 0 ? undefined : 'Enter a quantity.',
+    }
   }
 
   /** Reverses a position: closes it and opens the same size the other way. */

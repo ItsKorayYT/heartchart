@@ -1,5 +1,6 @@
 import { mergeCandles, type Candle } from './market'
 import { migrateDrawingKey, parseMarketKey } from './exchanges/identity'
+import { exportScreenshots, replaceScreenshots } from './journal/screenshots'
 export const prefix = 'heartchart.v1.'
 export function preferences() {
   return Object.fromEntries(
@@ -136,17 +137,27 @@ export async function exportBackup() {
   // Never export provider credentials, even locally-scoped ones: a backup file
   // is easy to share and localStorage is not secret storage.
   delete stored.providerCredentials
+  // Trading journal screenshots live in IndexedDB next to the market history.
+  // They are optional: a browser without IndexedDB simply omits them.
+  let screenshots: Record<string, string> = {}
+  try {
+    screenshots = await exportScreenshots()
+  } catch {
+    screenshots = {}
+  }
   download('heartchart-backup.json', {
     format: 'heartchart/1',
     preferences: stored,
     history: Object.fromEntries(
       keys.result.map((k, i) => [String(k), values.result[i]]),
     ),
+    screenshots,
   })
 }
 export async function replaceBackup(data: {
   preferences: Record<string, unknown>
   history: Record<string, SavedBars>
+  screenshots?: Record<string, string>
 }) {
   const before = preferences(),
     d = await database(),
@@ -171,6 +182,12 @@ export async function replaceBackup(data: {
     if (preserved && !localStorage.getItem(prefix + 'providerCredentials'))
       localStorage.setItem(prefix + 'providerCredentials', preserved)
     await finished
+    try {
+      // Screenshots are a convenience: never fail a restore because of them.
+      await replaceScreenshots(data.screenshots ?? {})
+    } catch {
+      /* IndexedDB unavailable or out of quota. */
+    }
   } catch (e) {
     try {
       tx.abort()

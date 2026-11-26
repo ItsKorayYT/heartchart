@@ -126,6 +126,13 @@
     isSyntheticKey,
   } from './lib/exchanges/identity'
   import { migrateDrawingStorage } from './lib/storage'
+  import { tradingDesk } from './lib/trading/desk.svelte'
+  import { instrumentSnapshot } from './lib/trading/store'
+  import { trackedMarkets, tradeLevelsFor, tradeMarkersFor } from './lib/trading/presentation'
+  import type { TradeLevel, TradeMarker } from './lib/trading/chart-overlay'
+  import { replayPriceBars, replaySeedBars } from './lib/trading/replay-feed'
+  import TradingPanel from './ui/trading/TradingPanel.svelte'
+  import { FlaskConical, NotebookPen, Wallet } from '@lucide/svelte'
   type Modal =
     | 'layouts'
     | 'workspaces'
@@ -143,6 +150,8 @@
     | 'synthetics'
     | 'profile'
     | 'analytics'
+    | 'strategies'
+    | 'journal'
     | null
   let options = $state<GlobalOptions>(
       parseOptions(read('options', globalDefaults)),
@@ -300,6 +309,194 @@
     replaySpeed = $state(1),
     replayMessage = $state('')
   let replayRevision = 0
+
+  // ---- Paper trading -------------------------------------------------------
+  // The desk owns every simulated account. This component only feeds it prices,
+  // renders its state and routes chart interactions back into it.
+  let tradeDock = $state(false),
+    tradeHeight = $state(340),
+    tradeDrag = $state<{ y: number; height: number } | null>(null),
+    tradeLevels = $state.raw<TradeLevel[]>([]),
+    tradeMarkers = $state.raw<TradeMarker[]>([]),
+    replayAccountId = $state(''),
+    liveTradingSelection = $state(''),
+    journalFillMark = 0
+  let strategyDialog = $state.raw<Promise<typeof import('./ui/trading/StrategyTester.svelte')>>()
+  let journalDialog = $state.raw<Promise<typeof import('./ui/trading/TradingJournal.svelte')>>()
+  const replayFeed = { seq: 0 }
+
+  const tradeAccountState = $derived.by(() => {
+    void tradingDesk.revision
+    const account = tradingDesk.activeAccount()
+    if (!account) return undefined
+    // A historical practice session never renders a live account's state.
+    if (replay && account.kind !== 'replay') return undefined
+    return account.state
+  })
+  const liveTradeMarkets = $derived.by(() => {
+    void tradingDesk.revision
+    const keys = new Set<string>()
+    for (const account of tradingDesk.liveAccounts)
+      for (const key of trackedMarkets(account.state)) keys.add(key)
+    return JSON.stringify([...keys].sort())
+  })
+  const closingFillCount = $derived.by(() => {
+    void tradingDesk.revision
+    let total = 0
+    for (const account of tradingDesk.accounts)
+      total += account.state.fills.filter((fill) => fill.kind !== 'entry').length
+    return total
+  })
+
+  /**
+   * Seeds a practice session with the single candle that completed at the replay
+   * cursor. Older candles are irrelevant because the account starts flat, and no
+   * later candle may be revealed.
+   */
+  async function seedReplayTrading(through: number) {
+    const accountId = replayAccountId
+    const account = tradingDesk.accountFor(accountId)
+    const source = session
+    if (!account?.replay || !source) return
+    const frame = account.replay.interval as Interval
+    const key = account.replay.marketKey
+    const instrument = source.instrument(key)
+    const engine = tradingDesk.engineFor(accountId)
+    if (!instrument || !engine) return
+    const seq = ++replayFeed.seq
+    try {
+      const page = await source.hub.candles(
+        key,
+        frame,
+        Math.max(0, through - durationMs(frame) * 4),
+        through + 1,
+        12,
+        new AbortController().signal,
+      )
+      if (seq !== replayFeed.seq || !tradingDesk.accountFor(accountId)) return
+      const bars = replaySeedBars(page.candles, frame, through)
+      if (bars.length) tradingDesk.advanceReplay(bars, instrument, accountId)
+    } catch {
+      /* A missing history window simply leaves the cursor without a price. */
+    }
+    if (seq === replayFeed.seq) tradingDesk.setReplayCursor(through, accountId)
+  }
+
+  /**
+   * Feeds newly completed replay candles into the practice account.
+   *
+   * Only candles whose entire interval has elapsed at the cursor are passed, so
+   * simulated orders can never use information the replay has not revealed.
+   */
+  async function advanceReplayTrading(through: number) {
+    const accountId = replayAccountId
+    const account = tradingDesk.accountFor(accountId)
+    const source = session
+    if (!account?.replay || !source) return
+    const engine = tradingDesk.engineFor(accountId)
+    if (!engine) return
+    const after = engine.state.clock
+    if (!(through > after)) return
+    const frame = account.replay.interval as Interval
+    const key = account.replay.marketKey
+    const instrument = source.instrument(key)
+    if (!instrument) return
+    const seq = ++replayFeed.seq
+    try {
+      const page = await source.hub.candles(
+        key,
+        frame,
+        after,
+        through + 1,
+        400,
+        new AbortController().signal,
+      )
+      if (seq !== replayFeed.seq) return
+      const bars = replayPriceBars(page.candles, frame, through, after)
+      if (bars.length) tradingDesk.advanceReplay(bars, instrument, accountId)
+    } catch {
+      /* Keep the cursor usable; the next step retries the window. */
+    }
+    if (seq === replayFeed.seq) tradingDesk.setReplayCursor(through, accountId)
+  }
+
+  /** Starts a dedicated practice account for a replay session. */
+  function beginReplayTrading(through: number) {
+    if (!session) return
+    const active = tradingDesk.activeAccount()
+    if (active?.kind === 'live') liveTradingSelection = active.id
+    const reusable =
+      active?.kind === 'replay' &&
+      active.replay?.marketKey === market &&
+      active.replay.interval === interval &&
+      active.state.fills.length === 0
+    if (active?.kind === 'replay') {
+      if (reusable) {
+        tradingDesk.resetAccount(active.id, undefined, true)
+        if (active.replay) {
+          active.replay.startedAt = through
+          active.replay.cursor = through
+          active.replay.endedAt = undefined
+        }
+        replayAccountId = active.id
+        tradingDesk.flush()
+      } else {
+        tradingDesk.finishReplaySession()
+      }
+    }
+    if (!replayAccountId || tradingDesk.accountFor(replayAccountId)?.kind !== 'replay') {
+      const account = tradingDesk.beginReplaySession({
+        marketKey: market,
+        interval,
+        through,
+      })
+      replayAccountId = account.id
+    }
+    void seedReplayTrading(through)
+  }
+
+  /** Archives the practice session and returns to the live account. */
+  function endReplayTrading() {
+    replayFeed.seq += 1
+    if (tradingDesk.accountFor(replayAccountId)?.kind === 'replay') {
+      tradingDesk.finishReplaySession()
+      const live = tradingDesk.accountFor(liveTradingSelection)
+      if (live?.kind === 'live') tradingDesk.selectAccount(live.id)
+    }
+    replayAccountId = ''
+  }
+
+  function dragTradeLevel(id: string, price: number) {
+    const order = tradingDesk.activeAccount()?.state.orders.find((o) => o.id === id)
+    if (!order) return
+    if (order.type === 'limit') tradingDesk.modify(id, { limitPrice: price })
+    else if (order.type === 'stop-market' || order.type === 'stop-limit')
+      tradingDesk.modify(id, { triggerPrice: price })
+  }
+
+  function selectTradeLevel(id: string) {
+    tradeDock = true
+    const order = tradingDesk.activeAccount()?.state.orders.find((o) => o.id === id)
+    if (order)
+      tell(
+        `${order.side === 'buy' ? 'Buy' : 'Sell'} ${order.type.replace('-', ' ')} order · ${order.qty} ${order.instrument.base}`,
+      )
+  }
+
+  /** Imports completed simulated trades into the journal, idempotently. */
+  async function syncTradingJournal() {
+    try {
+      const [importer, entries] = await Promise.all([
+        import('./lib/journal/import'),
+        import('./lib/journal/entries'),
+      ])
+      const existing = entries.loadJournal()
+      const result = importer.importFromDesk(tradingDesk.accounts, existing)
+      if (result.added > 0) entries.saveJournal(result.entries)
+    } catch {
+      /* The journal is optional: trading must keep working without it. */
+    }
+  }
 
   const ranges = [
     ['1D', '15m', 96],
@@ -553,8 +750,10 @@
     replayBusy = false
     replayMessage = ''
     mobileWatch = false
+    beginReplayTrading(through)
   }
   function exitReplay() {
+    endReplayTrading()
     replay = undefined
     replayOpen = false
     replayPicking = false
@@ -581,6 +780,7 @@
       } else {
         replayMessage = ''
         replay = { ...before, through }
+        void advanceReplayTrading(through)
       }
     } catch (error) {
       if (replay !== before) return
@@ -596,6 +796,64 @@
     if (!replayPlaying || replayBusy || replayPicking || !replay) return
     const timer = setTimeout(() => void stepReplay(true), 1000 / replaySpeed)
     return () => clearTimeout(timer)
+  })
+
+  // Project the simulated account onto the active chart pane.
+  $effect(() => {
+    const state = tradeAccountState
+    const key = market
+    const decimals = places
+    if (!state) {
+      tradeLevels = []
+      tradeMarkers = []
+      return
+    }
+    untrack(() => {
+      tradeLevels = tradeLevelsFor(state, key, decimals)
+      tradeMarkers = tradeMarkersFor(state, key)
+    })
+  })
+  // Feed live paper accounts from live trades and statistics only. Replay
+  // accounts are fed exclusively by `advanceReplayTrading`.
+  $effect(() => {
+    const keys = JSON.parse(liveTradeMarkets) as string[]
+    const source = session
+    if (!source || replay || !keys.length) return
+    const stops: (() => void)[] = []
+    for (const key of keys) {
+      const instrument = source.instrument(key)
+      if (!instrument) continue
+      stops.push(
+        untrack(() =>
+          source.hub.subscribeTrades(key, (trades) => {
+            for (const trade of [...trades].sort((a, b) => a.time - b.time))
+              for (const account of tradingDesk.liveAccounts)
+                tradingDesk.onTick(
+                  instrument,
+                  { time: trade.time, price: trade.price, source: 'last' },
+                  account.id,
+                )
+          }),
+        ),
+      )
+      stops.push(
+        untrack(() =>
+          source.hub.subscribeStats(key, (stats) => {
+            for (const account of tradingDesk.liveAccounts)
+              tradingDesk.observeStats(instrument, stats, account.id)
+          }),
+        ),
+      )
+    }
+    return () => stops.forEach((stop) => stop())
+  })
+  // Import completed simulated trades into the journal whenever one closes.
+  $effect(() => {
+    const count = closingFillCount
+    if (replay || !tradingDesk.loaded) return
+    if (count === journalFillMark) return
+    journalFillMark = count
+    untrack(() => void syncTradingJournal())
   })
   let marketDialog =
     $state.raw<Promise<typeof import('./ui/MarketSearch.svelte')>>()
@@ -665,6 +923,8 @@
   })
   onMount(() => {
     migrateDrawingStorage()
+    tradingDesk.load()
+    liveTradingSelection = tradingDesk.activeId
     if (launch) savedId = launch.id
     const s = new MarketSession({
       market: pane.market,
@@ -676,6 +936,8 @@
     session = s
     const timer = setInterval(() => (now = Date.now()), 1000)
     window.addEventListener('pagehide', persistAlertMemory)
+    const flushTrading = () => tradingDesk.flush()
+    window.addEventListener('pagehide', flushTrading)
     const unlockAudio = () => { if (alertSound) configureAlertSound(true) }
     window.addEventListener('pointerdown', unlockAudio, { once: true })
     const network = () => {
@@ -713,6 +975,7 @@
     return () => {
       clearTimeout(toastTimer)
       window.removeEventListener('pagehide', persistAlertMemory)
+      window.removeEventListener('pagehide', flushTrading)
       window.removeEventListener('pointerdown', unlockAudio)
       void alertAudio?.close().catch(() => {})
       s.close()
@@ -739,6 +1002,8 @@
     if (m === 'screener') screenerDialog ??= import('./ui/Screener.svelte')
     if (m === 'synthetics') syntheticDialog ??= import('./ui/SyntheticEditor.svelte')
     if (m === 'analytics') analyticsDialog ??= import('./ui/MarketAnalytics.svelte')
+    if (m === 'strategies') strategyDialog ??= import('./ui/trading/StrategyTester.svelte')
+    if (m === 'journal') journalDialog ??= import('./ui/trading/TradingJournal.svelte')
     if (m === 'markets' || m === 'application' || m === 'alerts' || m === 'screener' || m === 'synthetics') session?.ensureDiscovery()
     modal = m
     await tick()
@@ -960,6 +1225,18 @@
       if (!replay) void open('analytics')
       return
     }
+    if (k === 'trading') {
+      tradeDock = !tradeDock
+      return
+    }
+    if (k === 'strategies') {
+      if (!replay) void open('strategies')
+      return
+    }
+    if (k === 'journal') {
+      if (!replay) void open('journal')
+      return
+    }
     if (k === 'immersive') immersive = !immersive
     if (k === 'save') {
       if (savedId) workspaceAction('save', savedId)
@@ -1139,6 +1416,22 @@
         onclick={() => open('screener')}><ScanSearch size={15} />Screener</button>{/if}
       {#if !replay}<button class="screen-navigation" aria-label="Market analytics" title="Market analytics"
         onclick={() => open('analytics')}><Activity size={15} />Analytics</button>{/if}
+      <button
+        class="screen-navigation trade-navigation"
+        class:active={tradeDock}
+        aria-pressed={tradeDock}
+        aria-label="Paper trading panel"
+        title={hint('Paper trading', 'trading')}
+        data-testid="open-paper-trading"
+        onclick={() => run('trading')}><Wallet size={15} /><span>Paper</span></button
+      >{#if !replay}<button class="screen-navigation" aria-label="Strategy tester" title={hint('Strategy tester', 'strategies')}
+        data-testid="open-strategy-tester"
+        onclick={() => run('strategies')}><FlaskConical size={15} /><span>Strategies</span></button>{/if}{#if !replay}<button
+        class="screen-navigation"
+        aria-label="Trading journal"
+        title={hint('Trading journal', 'journal')}
+        data-testid="open-trading-journal"
+        onclick={() => run('journal')}><NotebookPen size={15} /><span>Journal</span></button>{/if}
     </nav>
     <div class="app-actions">
       {#if appearance.connection}<span class="feed" class:connected={connected && !replay}
@@ -1590,6 +1883,11 @@
                       {replay}
                       profile={p.profile}
                       analytics={p.analytics}
+                      tradeLevels={p.market === market ? tradeLevels : []}
+                      tradeMarkers={p.market === market ? tradeMarkers : []}
+                      onTradeLevelDrag={dragTradeLevel}
+                      onTradeLevelSelect={selectTradeLevel}
+                      onTradeMarkerSelect={() => (tradeDock = true)}
                       onprofile={(settings) => (p.profile = settings)}
                       {alertLevels}
                       alertColor={options.accent}
@@ -1688,6 +1986,64 @@
               >
             </div>
           </div>
+          {#if tradeDock}<section
+              class="trading-dock"
+              style:--dock-height={tradeHeight + 'px'}
+              aria-label="Paper trading"
+              data-testid="paper-trading-dock"
+            >
+              <button
+                type="button"
+                class="dock-resize"
+                aria-label="Resize paper trading panel"
+                title="Drag to resize, or use the arrow keys"
+                onpointerdown={(e) => {
+                  tradeDrag = { y: e.clientY, height: tradeHeight }
+                  ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+                }}
+                onpointermove={(e) => {
+                  if (!tradeDrag) return
+                  tradeHeight = Math.min(
+                    Math.max(220, window.innerHeight - 240),
+                    Math.max(180, tradeDrag.height + tradeDrag.y - e.clientY),
+                  )
+                }}
+                onpointerup={(e) => {
+                  tradeDrag = null
+                  try {
+                    ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
+                  } catch {}
+                }}
+                onkeydown={(e) => {
+                  if (e.key === 'ArrowUp') tradeHeight = Math.min(720, tradeHeight + 24)
+                  if (e.key === 'ArrowDown') tradeHeight = Math.max(180, tradeHeight - 24)
+                }}
+              ></button>
+              <TradingPanel
+                desk={tradingDesk}
+                instrument={instrument}
+                {stats}
+                replay={!!replay}
+                onClose={() => (tradeDock = false)}
+                onRequestChartLevel={(level) => {
+                  tradeLevels = [
+                    ...tradeLevels,
+                    {
+                      id: 'draft:' + level.kind + ':' + level.price,
+                      kind: level.kind === 'stop' ? 'stop' : level.kind === 'target' ? 'target' : 'order',
+                      price: level.price,
+                      label:
+                        (level.kind === 'stop' ? 'SL' : level.kind === 'target' ? 'TP' : 'Entry') +
+                        ' · ' +
+                        price(level.price, places),
+                      editable: false,
+                      dashed: true,
+                    },
+                  ]
+                }}
+                onFocusChart={() => view?.fit()}
+              />
+            </section>{/if}
         </div>
       </div>
     </div>
@@ -1783,6 +2139,14 @@
       }}><Star />Watchlist</button
     >{/if}<button onclick={() => open('markets')}><Search />Markets</button>
     {#if !replay}<button class="mobile-screener" onclick={() => open('screener')}><ScanSearch />Screener</button>{/if}<button
+      class="mobile-paper"
+      class:active={tradeDock}
+      data-testid="mobile-paper-trading"
+      onclick={() => {
+        tradeDock = !tradeDock
+        close()
+      }}><Wallet />Paper</button
+    ><button
       onclick={() => open('tools')}><PencilRuler />Draw</button
     ><button onclick={() => open('application')}><Settings2 />Settings</button>
   </nav>
@@ -1801,6 +2165,8 @@
         class="dialog"
         class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts' || modal === 'synthetics' || modal === 'analytics'}
         class:screener-dialog={modal === 'screener'}
+        class:strategy-dialog={modal === 'strategies'}
+        class:journal-dialog={modal === 'journal'}
         bind:this={dialog}
         tabindex="-1"
         role="dialog"
@@ -1849,6 +2215,8 @@
                 synthetics: 'Synthetic instruments',
                 profile: 'Volume profile',
                 analytics: 'Market analytics',
+                strategies: 'Strategy tester',
+                journal: 'Trading journal',
               }[modal]}
             </h2>
             <button class="icon-btn" aria-label="Close" onclick={close}
@@ -1859,6 +2227,12 @@
             {instrument} {stats} hub={session?.hub} settings={pane.analytics ?? {}}
             update={(settings) => (pane.analytics = settings)}
           />{/if}{/await}
+          {:else if modal === 'strategies'}{#await strategyDialog then module}{#if module}<module.default
+              desk={tradingDesk} {instrument} hub={session?.hub} {close}
+            />{/if}{/await}
+          {:else if modal === 'journal'}{#await journalDialog then module}{#if module}<module.default
+              desk={tradingDesk} hub={session?.hub}
+            />{/if}{/await}
           {:else if modal === 'profile'}<ProfileSettings value={pane.profile ?? defaultProfile}
             update={(settings) => (pane.profile = settings)} pick={() => { close(); view?.pickProfile() }} />
           {:else if modal === 'synthetics'}{#await syntheticDialog then module}{#if module}<module.default
@@ -2009,10 +2383,22 @@
   .timeframe-library span { display: inline-flex; align-items: center; gap: 3px; margin-inline-end: 5px; }
   .timeframe-library button { padding: 2px; }
   .screen-navigation { display: inline-flex; gap: 5px; align-items: center; padding: 5px 8px; }
+  .trade-navigation.active { color: var(--purple); background: var(--purple-bg); border-radius: 4px; }
+  .trading-dock { position: relative; flex: none; display: flex; flex-direction: column; height: var(--dock-height); min-height: 180px; max-height: 78dvh; border-top: 1px solid var(--edge); background: var(--panel); }
+  .dock-resize { position: absolute; inset-inline: 0; top: -3px; height: 6px; z-index: 4; padding: 0; cursor: ns-resize; background: transparent; }
+  .dock-resize:hover, .dock-resize:focus-visible { background: color-mix(in srgb, var(--purple) 45%, transparent); }
+  .strategy-dialog { width: min(1180px, 96vw); max-height: min(94dvh, 980px); }
+  .journal-dialog { width: min(1120px, 96vw); max-height: min(94dvh, 960px); }
+  @media (max-width: 700px) {
+    .trading-dock { position: fixed; inset: 0; z-index: 40; height: 100dvh; max-height: none; border-top: 0; }
+    .dock-resize { display: none; }
+    .strategy-dialog, .journal-dialog { width: 100%; max-height: 92dvh; }
+  }
   .screener-dialog { width: min(1150px, 96vw); max-height: min(92dvh, 960px); }
   @media (max-width: 700px) {
     .screen-navigation, .replay-toggle span, .alert-toggle span { display: none; }
     .screener-dialog { width: 100%; }
     .mobile-nav:has(.mobile-screener) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .mobile-nav:has(.mobile-screener):has(.mobile-paper) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   }
 </style>
