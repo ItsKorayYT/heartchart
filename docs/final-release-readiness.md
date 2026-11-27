@@ -417,8 +417,9 @@ Production preview on `http://127.0.0.1:4173` (kept running):
 | `b5fc776` | verified starting commit |
 | `backup/release-readiness-start-b5fc776` | starting backup branch |
 | tag `checkpoint-release-readiness-start-b5fc776` | starting tag |
-| final source commit | recorded in the commit/tag created at the end of this task (`release-2.1.1-verified`) |
+| source commit `913ace2b4295900c147a6f7016f29e74c40aacf1` | verified 2.1.1 source tree (the commit containing this report and all fixes) |
 | branch `backup/release-readiness-final-2.1.1` | recoverable final backup branch |
+| tag `release-2.1.1-verified` | verification checkpoint (documentation commit on top of `913ace2`) |
 
 The tracked tree is clean apart from the pre-existing untracked `NUL`. Obsolete
 verification processes were stopped (Android emulator, test installations,
