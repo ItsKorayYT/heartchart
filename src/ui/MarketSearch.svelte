@@ -199,7 +199,15 @@
           .filter((row) => visible.includes(row.key))
           .sort((a, b) => visible.indexOf(a.key) - visible.indexOf(b.key))
       : local
-    return mergeSearchResults(base, untrack(() => remote), { limit })
+    // Provider-side hits must obey the same filters as the local catalogue:
+    // switching venue, type or favorites after a remote search must not leave
+    // out-of-scope rows in the list.
+    const remoteRows = filterInstruments(untrack(() => remote), filters, {
+      stats: volumes,
+      favorites: watch,
+      enabled,
+    })
+    return mergeSearchResults(base, remoteRows, { limit })
   })
 
   const available = $derived(enabledMarkets.length)
@@ -240,13 +248,19 @@
       let badge = 'Unavailable'
       let severity: StatusSeverity = 'warn'
       let needsConfig = false
-      if (kind === 'cors' || state.browserRestricted) {
+      if (kind === 'credentials') needsConfig = true
+      if (hasError && count > 0) {
+        // A usable cached catalogue whose refresh failed is stale, whatever the
+        // failure kind. Reporting only "connected" would imply that the listed
+        // markets and prices are current.
+        badge = 'Cached (stale)'
+        severity = 'stale'
+      } else if (kind === 'cors' || state.browserRestricted) {
         badge = 'Browser CORS'
         severity = 'restricted'
       } else if (kind === 'credentials') {
         badge = 'Needs key'
         severity = 'restricted'
-        needsConfig = true
       } else if (kind === 'rate-limit') {
         badge = cooldownSeconds > 0 ? `Rate limit (${cooldownSeconds}s)` : 'Rate limited'
         severity = 'warn'
@@ -278,7 +292,11 @@
         count,
         loading: state.loading,
         cooldownSeconds,
-        canRetry: !state.loading && cooldownSeconds === 0,
+        canRetry:
+          !state.loading &&
+          cooldownSeconds === 0 &&
+          !state.browserRestricted &&
+          kind !== 'credentials',
         needsConfig,
       })
     }
@@ -333,6 +351,7 @@
   let remoteController: AbortController | undefined
   $effect(() => {
     const needle = query.trim()
+    const activeVenue = venue
     untrack(() => {
       clearTimeout(remoteTimer)
       remoteController?.abort()
@@ -342,7 +361,7 @@
       const providers = exchangeIds.filter(
         (id) =>
           enabled[id] !== false &&
-          (venue === 'all' || venue === id) &&
+          (activeVenue === 'all' || activeVenue === id) &&
           hub?.providers[id]?.search !== undefined,
       )
       if (!providers.length) return
@@ -380,6 +399,11 @@
     void query
     void venue
     limit = 120
+  })
+  // Cancel pending provider-side searches when the dialog closes.
+  $effect(() => () => {
+    clearTimeout(remoteTimer)
+    remoteController?.abort()
   })
 
   function pctOf(instrument: Instrument) {
@@ -463,14 +487,23 @@
   </div>
   <div class="filter-group" role="group" aria-label="Market type">
     <button
-      class:active={typeFilter === 'all'}
-      onclick={() => (typeFilter = 'all')}>All types</button
+      class:active={category !== 'perp' && typeFilter === 'all'}
+      onclick={() => {
+        if (category === 'perp') category = 'all'
+        typeFilter = 'all'
+      }}>All types</button
     ><button
-      class:active={typeFilter === 'spot'}
-      onclick={() => (typeFilter = 'spot')}>Spot</button
+      class:active={category !== 'perp' && typeFilter === 'spot'}
+      onclick={() => {
+        if (category === 'perp') category = 'all'
+        typeFilter = 'spot'
+      }}>Spot</button
     ><button
-      class:active={typeFilter === 'perp'}
-      onclick={() => (typeFilter = 'perp')}>Perps</button
+      class:active={typeFilter === 'perp' || category === 'perp'}
+      onclick={() => {
+        if (category === 'perp') category = 'all'
+        typeFilter = 'perp'
+      }}>Perps</button
     >{#if hasFutures}<button
         class:active={typeFilter === 'futures'}
         onclick={() => (typeFilter = 'futures')}>Futures</button

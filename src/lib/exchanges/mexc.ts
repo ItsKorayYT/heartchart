@@ -40,12 +40,13 @@ import type {
  *    preflight from another origin returns 204 without an allow origin.
  *
  * A browser-only client therefore cannot read MEXC data. The adapter keeps the
- * full REST implementation (it is correct for a proxy/native caller) and marks
- * itself restricted; `createFeed` returns an inert offline feed instead of
- * opening a socket. The public WS protocols were still verified for the record:
- * spot `wss://wbs.mexc.com/ws` refused subscriptions from our probe IP with
- * `Blocked!`, while the contract socket `wss://contract.mexc.com/edge` accepts
- * `sub.ticker`, `sub.kline`, `sub.deal` and `sub.depth.full`.
+ * full REST implementation for the scoped native HTTPS transport and marks
+ * itself restricted. `createFeed` connects the contract socket
+ * (`sub.ticker`, `sub.kline`, `sub.deal`, `sub.depth.full`), which works from
+ * this project's probe IP. MEXC spot streaming is not implemented: its public
+ * spot socket requires protobuf channel decoding and refused subscriptions from
+ * the probe IP with `Blocked!`, so spot instruments receive REST snapshots and
+ * are explicitly reported as snapshot-only markets (`liveMarket`).
  */
 const SPOT = 'https://api.mexc.com'
 const CONTRACT = 'https://contract.mexc.com'
@@ -211,7 +212,11 @@ export class MexcProvider implements ExchangeProvider {
     credentials: 'none' as const,
     delayed: false,
     notes:
-      'CORS: api.mexc.com (spot) emits no Access-Control-Allow-Origin at all and contract.mexc.com only echoes https://www.mexc.com, so no MEXC REST host is readable from another browser origin; an OPTIONS preflight from a foreign origin returns 204 without an allow origin. The adapter is marked restricted and its live feed is an inert Offline feed. Spot WS (wbs.mexc.com/ws) additionally answers public subscriptions with "Blocked!" from a non-MEXC IP, while the contract WS (contract.mexc.com/edge) delivers ticker/kline/deal/depth pushes. Native intervals: spot 1m/5m/15m/30m/60m/4h/8h/1d/1W/1M, contract Min1/Min5/Min15/Min30/Min60/Hour4/Hour8/Day1/Week1/Month1. Funding interval varies per contract (1/4/8/24h) and is read from the bulk funding-rate endpoint. Requests are paced by ExchangeHttp (~16/s) because MEXC documents per-IP request limits and sends no Retry-After header.',
+      'CORS: api.mexc.com (spot) emits no Access-Control-Allow-Origin at all and contract.mexc.com only echoes https://www.mexc.com, so no MEXC REST host is readable from another browser origin; an OPTIONS preflight from a foreign origin returns 204 without an allow origin. The adapter is marked restricted and is served by the scoped native HTTPS transport. Live streaming covers perpetual contracts only: the contract WS (contract.mexc.com/edge) delivers ticker/kline/deal/depth pushes, while MEXC spot has no implemented live channel (its public spot socket requires protobuf decoding and refused subscriptions from the probe IP with "Blocked!"), so spot markets are labelled snapshot-only and refreshed through REST. Native intervals: spot 1m/5m/15m/30m/60m/4h/8h/1d/1W/1M, contract Min1/Min5/Min15/Min30/Min60/Hour4/Hour8/Day1/Week1/Month1. Funding interval varies per contract (1/4/8/24h) and is read from the bulk funding-rate endpoint. Requests are paced by ExchangeHttp (~16/s) because MEXC documents per-IP request limits and sends no Retry-After header.',
+  }
+  /** Only MEXC perpetual contracts have an implemented live stream. */
+  liveMarket(instrument: Instrument) {
+    return instrument.type === 'perp'
   }
   private http = new ExchangeHttp('MEXC', 60, 15000)
   private spotCache?: { at: number; rows: Map<string, SpotTicker> }
@@ -826,7 +831,9 @@ const CONTRACT_WS = 'wss://contract.mexc.com/edge'
 /**
  * Live WebSocket feed for MEXC perpetual contracts (`wss://contract.mexc.com/edge`).
  * Spot subscriptions remain safe no-ops because MEXC spot WS market channels
- * require protobuf binary decoding; spot instruments continue to poll REST.
+ * require protobuf binary decoding. Spot markets are therefore reported as
+ * snapshot-only (see `liveMarket`); their statistics still refresh through the
+ * session's REST polling.
  */
 class MexcContractFeed implements ExchangeFeed {
   state: FeedState = 'Idle'

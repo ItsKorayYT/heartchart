@@ -193,8 +193,7 @@ silently approximated across an unsupported boundary.
 
 ## 9. Incremental update strategy
 
-`ChartFeed` keeps a bounded raw history (10,000 bars) while a transformed type
-is active. On every confirmed live bar it:
+`ChartFeed` keeps a bounded raw history (50,000 bars, shared with Heartchart Script). A transformed type is active over a bounded window and reads the latest 10,000 source bars. On every confirmed live bar it:
 
 1. upserts the raw observation;
 2. recomputes the representation;

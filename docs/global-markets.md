@@ -1,6 +1,6 @@
 # Heartchart Global Markets
 
-Status: **implemented in the isolated `feature/global-markets` worktree**, branch
+Status: **merged into `master`** (merge commit `87de86a`); originally developed on branch
 `feature/global-markets`, based on `master` @ `e8c53cb46008eb276e1a03e4fd3bc634920e26f8`.
 
 This document covers what is actually implemented, what was verified live against
@@ -56,7 +56,7 @@ Hyperliquid (main perp DEX, spot, 10 HIP-3 namespaces), Binance, Bybit, OKX,
 Coinbase, Kraken spot, Kraken Derivatives, Bitget, Gate, MEXC (REST blocked in
 browser), KuCoin spot, KuCoin Futures (browser-blocked), Deribit, Crypto.com
 Exchange, Bitfinex (browser-blocked). That is **15 crypto venues** with working
-adapters; 4 of them are browser-restricted by the venue's own CORS policy.
+adapters; 5 of them are browser-restricted by the venue's own CORS policy (Bitfinex, Kraken Derivatives, MEXC, KuCoin and KuCoin Futures); EODHD's REST host is browser-blocked as well.
 
 ### Traditional venues through Twelve Data (browser-direct, free key)
 
@@ -349,6 +349,8 @@ No CORS proxy is used anywhere, and no restriction is circumvented.
 - ISO 10383 MIC list: https://www.iso10383.org/
 
 ## 15. Verification
+
+> **Historical verification snapshot.** The figures in this section describe the isolated feature branch at merge time. Current HEAD results are recorded in [`final-release-readiness.md`](./final-release-readiness.md).
 
 - `scripts/verify-providers.mjs` probes every documented public endpoint with an
   `Origin: http://127.0.0.1:4174` header and records status, CORS header and

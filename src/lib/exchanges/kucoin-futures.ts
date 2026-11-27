@@ -30,16 +30,19 @@ import type {
 /**
  * KuCoin perpetual-futures market data.
  *
- * REST: api-futures.kucoin.com (public, keyless). Live: the WebSocket API needs
- * a public token from `POST /api/v1/bullet-public` and connects to
- * `wss://ws-api-futures.kucoin.com/`.
+ * REST: api-futures.kucoin.com (public, keyless). Live: the token WebSocket
+ * (`POST /api/v1/bullet-public` + `wss://ws-api-futures.kucoin.com/`) is blocked
+ * by CORS for browser callers, but KuCoin's tokenless UTA V2 push socket
+ * (`wss://x-push-futures.kucoin.com`) works without a token and streams candles,
+ * trades and tickers. Live depth is not implemented on that socket, so the book
+ * panel uses the REST level2 snapshot (`liveBook: false`).
  *
  * Verified CORS behaviour: KuCoin returns an `Access-Control-Allow-Origin`
  * header only when the request origin is `https://www.kucoin.com`; from any
  * other origin public GETs have no allow-origin header and the token POST fails
- * CORS preflight (OPTIONS answers 200 without CORS headers). The token endpoint
- * itself works server-side, but a browser cannot read it, so the adapter is
- * marked restricted and `createFeed` degrades to an inert offline feed.
+ * CORS preflight (OPTIONS answers 200 without CORS headers). The adapter is
+ * therefore restricted: REST is served by the scoped native HTTPS transport,
+ * while the UTA V2 socket provides live updates.
  *
  * KuCoin quotes contract sizes in contracts. `multiplier` is the base-asset
  * amount per contract for linear (USDT-margined) contracts; inverse contracts
@@ -187,7 +190,7 @@ export class KucoinFuturesProvider implements ExchangeProvider {
     trades: true,
     liveTrades: true,
     book: true,
-    liveBook: true,
+    liveBook: false,
     funding: true,
     openInterest: true,
     fundingHistory: true,
@@ -202,7 +205,7 @@ export class KucoinFuturesProvider implements ExchangeProvider {
     credentials: 'none' as const,
     delayed: false,
     notes:
-      'CORS: KuCoin only sends Access-Control-Allow-Origin for https://www.kucoin.com. Public GETs from any other origin carry no allow-origin header, and POST /api/v1/bullet-public (the WS token) fails CORS preflight although it returns a token server-side. A browser cannot read KuCoin Futures data, so the adapter is restricted and the live feed is an inert Offline feed; WS topics below were verified but are not used. Endpoints verified: /api/v1/contracts/active, /api/v1/contracts/{symbol}, /api/v1/ticker, /api/v1/kline/query (native granularities 1/3/5/15/30/60/120/240/480/720/1440/10080/43200 minutes, max 200 bars), /api/v1/level2/snapshot, /api/v1/trade/history, /api/v1/contract/funding-rates. WS token endpoint wss://ws-api-futures.kucoin.com/ with topics /contractMarket/tickerV2, /contractMarket/execution, /contractMarket/level2 and /contractMarket/limitCandle (all verified live). Current funding, funding interval (1/4/8h from fundingRateGranularity) and open interest come from the contracts/active snapshot; open-interest history is not published. Inverse contracts (ETHUSDM, XBTUSDM, ...) are included; their base size is contract count / price. Public REST is throttled at ~2000 weighted requests per ~30 s per IP (gw-ratelimit-* headers); calls are paced by ExchangeHttp.',
+      'CORS: KuCoin only sends Access-Control-Allow-Origin for https://www.kucoin.com. Public GETs from any other origin carry no allow-origin header, and POST /api/v1/bullet-public (the WS token) fails CORS preflight although it returns a token server-side. A browser cannot read KuCoin Futures REST data, so the adapter is restricted and REST is served by the scoped native HTTPS transport. Live candles, trades and tickers use the tokenless UTA V2 push socket (wss://x-push-futures.kucoin.com); live depth is not implemented, so the order book shows the REST level2 snapshot. Endpoints verified: /api/v1/contracts/active, /api/v1/contracts/{symbol}, /api/v1/ticker, /api/v1/kline/query (native granularities 1/3/5/15/30/60/120/240/480/720/1440/10080/43200 minutes, max 200 bars), /api/v1/level2/snapshot, /api/v1/trade/history, /api/v1/contract/funding-rates. Current funding, funding interval (1/4/8h from fundingRateGranularity) and open interest come from the contracts/active snapshot; open-interest history is not published. Inverse contracts (ETHUSDM, XBTUSDM, ...) are included; their base size is contract count / price. Public REST is throttled at ~2000 weighted requests per ~30 s per IP (gw-ratelimit-* headers); calls are paced by ExchangeHttp.',
   }
   private http = new ExchangeHttp('KuCoin Futures', 60, 15000)
   private cache?: { at: number; rows: Map<string, ContractRow> }
@@ -629,6 +632,8 @@ class KucoinUtaFuturesFeed implements ExchangeFeed {
     })
   }
 
+  // The tokenless UTA push socket has no depth channel implemented here; the
+  // depth panel falls back to the REST level2 snapshot (liveBook is false).
   subscribeBook() {
     return () => {}
   }

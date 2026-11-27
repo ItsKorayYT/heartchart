@@ -53,6 +53,24 @@ export function query(params: Record<string, string | number | boolean | undefin
   return q.toString()
 }
 
+/**
+ * Removes the query string from a URL for diagnostics. Provider URLs can carry
+ * API keys in the query (for example EODHD's `api_token`), so user-visible error
+ * text and stored diagnostics must never include it.
+ */
+export function redactUrl(url: string): string {
+  const cut = url.search(/[?#]/)
+  return cut < 0 ? url : `${url.slice(0, cut)}?<redacted>`
+}
+
+/** Masks API-key-looking query parameters that a provider echoed in an error body. */
+export function redactSecrets(text: string): string {
+  return text.replace(
+    /\b(api_?token|api_?key|apikey|token|secret|access_?key)=([^&\s"'<]+)/gi,
+    (_match, key: string) => `${key}=<redacted>`,
+  )
+}
+
 export function parseRetryAfter(value: string | null | undefined): number {
   if (!value) return 0
   const numeric = Number(value.trim())
@@ -107,8 +125,8 @@ export function formatHttpFailure(
   status: number,
   rawBody: string,
 ): { message: string; detail: string; kind: ExchangeErrorKind } {
-  const reason = extractErrorReason(rawBody)
-  const rawSnippet = rawBody.trim().replace(/\s+/g, ' ').slice(0, 260)
+  const reason = redactSecrets(extractErrorReason(rawBody))
+  const rawSnippet = redactSecrets(rawBody.trim().replace(/\s+/g, ' ').slice(0, 260))
   const detail = `HTTP ${status}${rawSnippet ? ': ' + rawSnippet : ''}`
   if (status === 401)
     return {
@@ -310,7 +328,7 @@ export class ExchangeHttp {
           0,
           0,
           'timeout',
-          `Request timed out after ${Math.round(this.timeoutMs / 1000)}s: ${url}`,
+          `Request timed out after ${Math.round(this.timeoutMs / 1000)}s: ${redactUrl(url)}`,
         )
       if (typeof navigator !== 'undefined' && navigator.onLine === false)
         throw new ExchangeError(
@@ -325,7 +343,7 @@ export class ExchangeHttp {
         0,
         0,
         'cors',
-        `Browser fetch failed (${error instanceof Error ? error.message : String(error)}): ${url}`,
+        `Browser fetch failed (${error instanceof Error ? error.message : String(error)}): ${redactUrl(url)}`,
       )
     }
 
@@ -339,7 +357,7 @@ export class ExchangeHttp {
           response.status,
           this.coolUntil,
           'rate-limit',
-          `HTTP ${response.status} (Retry-After: ${retryAfter || 'none'}) on ${url}`,
+          `HTTP ${response.status} (Retry-After: ${retryAfter || 'none'}) on ${redactUrl(url)}`,
         )
       }
       let rawBody = ''
@@ -365,7 +383,7 @@ export class ExchangeHttp {
         0,
         0,
         'parse',
-        `Invalid JSON payload from ${url}`,
+        `Invalid JSON payload from ${redactUrl(url)}`,
       )
     }
   }
@@ -397,14 +415,14 @@ export class ExchangeHttp {
           0,
           0,
           'timeout',
-          `${text} (${url})`,
+          `${text} (${redactUrl(url)})`,
         )
       throw new ExchangeError(
         this.label + ' could not be reached. The service may be temporarily unavailable.',
         0,
         0,
         'network',
-        `Native HTTP failed (${text}): ${url}`,
+        `Native HTTP failed (${text}): ${redactUrl(url)}`,
       )
     }
     if (response.status < 200 || response.status >= 300) {
@@ -417,7 +435,7 @@ export class ExchangeHttp {
           response.status,
           this.coolUntil,
           'rate-limit',
-          `Native HTTP ${response.status} (Retry-After: ${retryAfter || 'none'}) on ${url}`,
+          `Native HTTP ${response.status} (Retry-After: ${retryAfter || 'none'}) on ${redactUrl(url)}`,
         )
       }
       const formatted = formatHttpFailure(this.label, response.status, response.body)
@@ -437,7 +455,7 @@ export class ExchangeHttp {
         0,
         0,
         'parse',
-        `Invalid JSON payload from native HTTP on ${url}`,
+        `Invalid JSON payload from native HTTP on ${redactUrl(url)}`,
       )
     }
   }

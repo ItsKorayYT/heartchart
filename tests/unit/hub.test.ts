@@ -246,3 +246,56 @@ it('shares the history request while any pane still needs it', async () => {
     hub.close()
   }
 })
+
+it('recovers when a provider is disabled and re-enabled while discovery is in flight', async () => {
+  const hub = new ExchangeHub({ enabled: ['binance'] })
+  const target = provider('binance')
+  let calls = 0
+  target.provider.discover = vi.fn(
+    (signal: AbortSignal) =>
+      new Promise<Discovery>((resolve, reject) => {
+        calls += 1
+        if (calls > 1) return resolve({ instruments: target.instruments, stats: {} })
+        signal.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError')),
+        )
+      }),
+  )
+  const original = hub.providers.binance
+  hub.providers.binance = target.provider
+  try {
+    const pending = hub.discover('binance')
+    expect(hub.discoveryState('binance').loading).toBe(true)
+    hub.configure(['bybit'])
+    await pending
+    expect(hub.discoveryState('binance').loading).toBe(false)
+    hub.configure(['binance'])
+    await hub.discover('binance')
+    expect(hub.discoveryState('binance').loading).toBe(false)
+    expect(hub.discoveryState('binance').loaded).toBe(true)
+  } finally {
+    hub.providers.binance = original
+    hub.close()
+  }
+})
+
+it('never force-retries a browser-CORS-restricted provider', async () => {
+  const hub = new ExchangeHub({ enabled: ['mexc'] })
+  const target = provider('mexc')
+  target.provider.capabilities = {
+    ...target.provider.capabilities,
+    browserAccess: 'restricted' as const,
+  }
+  const original = hub.providers.mexc
+  hub.providers.mexc = target.provider
+  vi.stubGlobal('window', {})
+  try {
+    await hub.retryProvider('mexc')
+    await hub.retryFailed()
+    expect(target.provider.discover).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+    hub.providers.mexc = original
+    hub.close()
+  }
+})

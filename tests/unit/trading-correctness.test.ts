@@ -1187,6 +1187,71 @@ describe('randomized invariant sweep', () => {
 })
 
 // ---------------------------------------------------------------------------
+// 12b. Spot reservations and malformed observation timestamps
+// ---------------------------------------------------------------------------
+describe('spot sells never spend base reserved by resting orders', () => {
+  it('clips a full close to the unreserved holding and keeps the resting sell backed', () => {
+    const spot = {
+      ...instrument(),
+      key: 'binance:spot:BTCUSDT' as const,
+      type: 'spot' as const,
+      tickSize: 0.01,
+    }
+    const engine = PaperEngine.create('spot-close', 'spot', 'USDT', 1_000, config())
+    engine.observePrice(spot, { time: T0, price: 100, source: 'last' })
+    expect(
+      engine.place({
+        instrument: spot,
+        side: 'buy',
+        type: 'market',
+        qty: 2,
+        now: T0 + 1,
+      }).ok,
+    ).toBe(true)
+    expect(
+      engine.place({
+        instrument: spot,
+        side: 'sell',
+        type: 'limit',
+        qty: 1,
+        limitPrice: 110,
+        now: T0 + 2,
+      }).ok,
+    ).toBe(true)
+    const position = engine.state.positions[0]
+    const close = engine.closePosition(position.id, 1, T0 + 3)!
+    expect(close.ok).toBe(true)
+    // One unit is reserved by the resting sell, so the close can deliver one.
+    expect(close.order.filledQty).toBeCloseTo(1, 9)
+    expect(engine.state.positions[0].qty).toBeCloseTo(1, 9)
+    expect(engine.reservedBase(spot.key)).toBeCloseTo(1, 9)
+    // Filling the resting sell later leaves the account flat, never negative.
+    engine.advance(spot, bar(T0 + HOUR, 110, 110, 110, 110))
+    expect(engine.state.positions.at(-1)?.qty ?? 0).toBeGreaterThanOrEqual(-dustEpsilon)
+    expect(engine.openOrders()).toHaveLength(0)
+    expect(engine.snapshot().balance).toBeGreaterThan(0)
+  })
+})
+
+describe('malformed observation timestamps never poison persisted state', () => {
+  it('falls back to the simulation clock instead of storing NaN', () => {
+    const engine = perp(1_000)
+    engine.observePrice(instrument(), { time: Number.NaN, price: 101, source: 'last' })
+    engine.observeMark(instrument(), { time: Number.POSITIVE_INFINITY, price: 102, source: 'mark' })
+    for (const observation of [
+      engine.state.lastPrices[instrument().key],
+      engine.state.markPrices[instrument().key],
+    ]) {
+      expect(observation).toBeDefined()
+      expect(Number.isFinite(observation!.time)).toBe(true)
+    }
+    const serialised = JSON.parse(JSON.stringify(engine.state))
+    expect(serialised.lastPrices[instrument().key].time).not.toBeNull()
+    expect(serialised.markPrices[instrument().key].time).not.toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
 // 13. Reduce-only cannot increase exposure
 // ---------------------------------------------------------------------------
 describe('reduce-only orders can only shrink exposure', () => {

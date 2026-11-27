@@ -2,11 +2,12 @@
 
 A client-side multi-exchange charting terminal for spot and perpetual markets.
 Svelte 5 drives the workspace, KLineChart 10 renders the chart, and the browser
-talks directly to Hyperliquid, Binance, Bybit and OKX public market data APIs.
+talks directly to public market data APIs from 17 registered providers (15 keyless crypto venues, including Hyperliquid, Binance, Bybit, OKX, Coinbase, Kraken, Bitget, Gate, MEXC and others, plus the optional Twelve Data and EODHD aggregators).
 The default workspace opens Hyperliquid BTC/USD at one hour with a 20-period EMA
 and volume.
 
 Supported venues and capabilities are documented in
+[docs/global-markets.md](docs/global-markets.md) and
 [docs/exchanges.md](docs/exchanges.md).
 
 ## Run locally
@@ -105,8 +106,10 @@ as `BTC` become `hyperliquid:perp:BTC`; legacy drawing blobs are copied to
 market-scoped keys; saved workspaces, watchlists and backups are upgraded. The
 original keys are retained, so a rollback does not lose local data.
 
-This release supports spot and perpetual markets from Hyperliquid, Binance, Bybit
-and OKX with single, side-by-side, stacked, and four-chart workspaces. Browser data
+This release supports spot and perpetual markets from the registered providers
+with single, side-by-side, stacked, and four-chart workspaces; five venues are
+browser-CORS-restricted and are served through the scoped native HTTPS bridge in
+the desktop and mobile apps. Browser data
 belongs to the device and origin. The app requires a successful online session
 before offline markets and candles become available.
 

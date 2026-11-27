@@ -102,6 +102,7 @@ test `tests/browser/advanced-drawings.spec.ts`):
 * Support/resistance zone.
 * Brush/freehand (continuous drawing).
 * Callout.
+* Measured move (price and time projection from two anchors).
 
 Colour, line style, width, opacity, labels, locking, visibility, duplication,
 undo/redo and persistence use the existing `DrawingBook` pipeline. Magnet/snap

@@ -403,6 +403,20 @@ export class ExchangeHub {
       : 'Disabled'
   }
 
+  /**
+   * True when the provider can deliver live updates for this concrete market.
+   * Providers with mixed coverage override `liveMarket`; everything else follows
+   * its declared live-channel capabilities.
+   */
+  marketLive(instrument: Instrument): boolean {
+    const provider = this.providers[instrument.exchange]
+    if (!provider || !this.enabled.has(instrument.exchange)) return false
+    if (instrument.synthetic) return false
+    return provider.liveMarket
+      ? provider.liveMarket(instrument)
+      : hasLiveChannels(provider.capabilities)
+  }
+
   configure(enabled: ExchangeId[]) {
     const next = new Set(enabled.filter((id) => exchangeIds.includes(id)))
     if (!next.size) next.add('hyperliquid')
@@ -415,6 +429,9 @@ export class ExchangeHub {
         this.controllers.get(id)?.abort()
         this.moreControllers.get(id)?.abort()
         this.statControllers.get(id)?.abort()
+        // Drop the in-flight promise reference so re-enabling starts a fresh
+        // discovery instead of waiting on the aborted one.
+        this.discoverPromises.delete(id)
         for (const feed of this.derivedFeeds.values())
           if (feed.exchanges.includes(id)) feed.stop()
         this.feeds.get(id)?.close()
@@ -600,7 +617,9 @@ export class ExchangeHub {
           browserRestricted: false,
         })
         this.rebuildIndex()
-        save('instruments.' + exchange, result.instruments)
+        // Persist the merged catalogue so HIP-3/secondary instruments survive an
+        // offline reload instead of being dropped by the next primary refresh.
+        save('instruments.' + exchange, merged)
         save('catalogMeta.' + exchange, { updatedAt: completedAt })
         save('stats.' + exchange, {
           ...read<Record<MarketKey, MarketStats>>('stats.' + exchange, {}),
@@ -639,6 +658,25 @@ export class ExchangeHub {
       } finally {
         if (this.discoverPromises.get(exchange) === run)
           this.discoverPromises.delete(exchange)
+        // A disabled provider (or a closed hub) aborts the in-flight run before
+        // it can settle. Clear the pending flag so a later re-enable is not
+        // blocked by a discovery that will never finish.
+        if (
+          this.controllers.get(exchange) === controller &&
+          controller.signal.aborted
+        ) {
+          const pending = this.discovery.get(exchange)
+          if (pending?.loading) {
+            this.discovery.set(exchange, {
+              ...pending,
+              loading: false,
+              error: '',
+              errorKind: '',
+              nextRetryAt: 0,
+            })
+            this.onEvent?.({ type: 'discovery', exchange })
+          }
+        }
       }
     })()
 
@@ -646,17 +684,25 @@ export class ExchangeHub {
     return run
   }
 
-  /** Retries a single enabled provider immediately (respecting strict 429 cooldowns). */
+  /**
+   * Retries a single enabled provider immediately (respecting strict 429
+   * cooldowns). Browser-CORS-restricted providers are skipped: a forced retry
+   * cannot succeed there and would only replace the honest limitation with a
+   * generic network error.
+   */
   async retryProvider(exchange: ExchangeId): Promise<void> {
+    if (this.isBrowserRestricted(exchange)) return
     return this.discover(exchange, true)
   }
 
   /** Retries all enabled providers that currently have errors or stale caches. */
   async retryFailed(): Promise<void> {
     const targets = [...this.enabled].filter((id) => {
+      if (this.isBrowserRestricted(id)) return false
       const state = this.discovery.get(id)
       if (!state) return true
       if (state.loading) return false
+      if (state.browserRestricted) return false
       if (state.errorKind === 'rate-limit' && state.nextRetryAt && Date.now() < state.nextRetryAt)
         return false
       return !!state.error || !!state.stale || !state.loaded

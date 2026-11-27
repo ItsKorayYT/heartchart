@@ -221,9 +221,11 @@ trades and prices**, never against a provider adapter:
   removed.
 - Settlement is refused when the quote currency cannot be converted at a real
   rate — no invented prices, no substitute instruments.
-- Paper trading on an ECB-style **reference** market is possible, but it fills
-  from completed daily candles only (no live trades). That is documented in the
-  UI and in `docs/paper-trading.md`.
+- Historical note: the ECB reference-rate adapter from audit commit `6450332` was
+  rolled back by `a6f46e0` before this integration and is **not** part of the
+  current product. No reference-market provider or `instrument.reference` label
+  exists in the shipped tree; paper trading uses the normal spot/perpetual
+  providers only.
 
 ---
 

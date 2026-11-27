@@ -22,6 +22,22 @@ const candle = (offset: number, price: number) => ({
   trades: 1,
 })
 
+describe('script market request type safety', () => {
+  it('rejects a record-valued request instead of silently returning missing fields', () => {
+    // A request projects one value per requested bar, so a record result cannot
+    // be aligned. The compiler must reject it rather than emit all-missing data.
+    expect(() =>
+      compile(
+        'indicator("macd")\nm = request.security(symbol.current, "1d", ta.macd(close))\nplot(m.line)',
+      ),
+    ).toThrow(/record/)
+    // Selecting the field inside the request remains supported.
+    const program = compile(
+      'indicator("macd")\nm = request.security(symbol.current, "1d", ta.macd(close).line)\nplot(m)',
+    )
+    expect(program.instructions.some((instruction) => instruction.operation.op === 'request')).toBe(true)
+  })
+})
 describe('script market requests', () => {
   it('publishes EMA results only at requested candle close and retains a warmup gap', () => {
     const program = compile(

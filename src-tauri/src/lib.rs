@@ -1,5 +1,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tauri::async_runtime::Mutex;
 #[cfg(desktop)]
@@ -21,6 +22,10 @@ struct MarketHttpResponse {
 
 const MAX_MARKET_URL_BYTES: usize = 2048;
 const MAX_MARKET_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+/// Upper bound on public market-data requests that may be in flight at once.
+/// The renderer is expected to pace requests, but the native bridge must not
+/// allow unbounded concurrent downloads of 16 MiB responses.
+const MAX_MARKET_CONCURRENCY: usize = 8;
 const ALLOWED_PUBLIC_MARKET_ENDPOINTS: &[(&str, &[&str])] = &[
     (
         "futures.kraken.com",
@@ -34,6 +39,60 @@ const ALLOWED_PUBLIC_MARKET_ENDPOINTS: &[(&str, &[&str])] = &[
     ("api-pub.bitfinex.com", &["/v2/"]),
     ("eodhd.com", &["/api/"]),
 ];
+
+static MARKET_IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+/// Releases one concurrency slot when the request finishes or fails.
+struct MarketRequestSlot;
+
+impl Drop for MarketRequestSlot {
+    fn drop(&mut self) {
+        MARKET_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn acquire_market_slot() -> Result<MarketRequestSlot, String> {
+    let previous = MARKET_IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+    if previous >= MAX_MARKET_CONCURRENCY {
+        MARKET_IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+        return Err("Too many concurrent public market-data requests.".into());
+    }
+    Ok(MarketRequestSlot)
+}
+
+/// Decodes one layer of percent-encoding in a URL path. Returns `None` for
+/// malformed escapes or non-UTF-8 output.
+fn percent_decode_path(path: &str) -> Option<String> {
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            if index + 2 >= bytes.len() {
+                return None;
+            }
+            let high = (bytes[index + 1] as char).to_digit(16)?;
+            let low = (bytes[index + 2] as char).to_digit(16)?;
+            out.push((high * 16 + low) as u8);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// True when a decoded path still carries an escape, traversal or control byte.
+fn decoded_path_is_unsafe(decoded: &str) -> bool {
+    decoded.contains('%')
+        || decoded.contains("..")
+        || decoded.contains('\\')
+        || decoded.contains('\0')
+        || decoded
+            .bytes()
+            .any(|byte| byte < 0x20 || byte == 0x7f)
+}
 
 fn validate_public_market_url(raw: &str) -> Result<Url, String> {
     if raw.is_empty() || raw.len() > MAX_MARKET_URL_BYTES {
@@ -53,21 +112,22 @@ fn validate_public_market_url(raw: &str) -> Result<Url, String> {
         .ok_or_else(|| "Missing market-data host.".to_string())?
         .to_ascii_lowercase();
     let path = url.path();
-    let lower_path = path.to_ascii_lowercase();
-    if path.contains('\\')
-        || lower_path.contains("%2e")
-        || lower_path.contains("%2f")
-        || lower_path.contains("%5c")
-        || url
-            .path_segments()
-            .is_none_or(|mut segs| segs.any(|segment| segment == "." || segment == ".."))
-    {
+    if path.contains('\\') {
+        return Err("Path traversal is not permitted in market-data URLs.".into());
+    }
+    // Normalise one layer of percent-encoding before matching. Providers encode
+    // symbols (for example a base currency containing a slash), so encodings are
+    // legitimate - but the decoded path must not hide traversal or escapes.
+    let decoded = percent_decode_path(path).ok_or_else(|| {
+        "Malformed percent-encoding is not permitted in market-data URLs.".to_string()
+    })?;
+    if decoded_path_is_unsafe(&decoded) {
         return Err("Path traversal is not permitted in market-data URLs.".into());
     }
     let allowed = ALLOWED_PUBLIC_MARKET_ENDPOINTS
         .iter()
         .find(|(allowed_host, _)| *allowed_host == host)
-        .is_some_and(|(_, prefixes)| prefixes.iter().any(|prefix| path.starts_with(prefix)));
+        .is_some_and(|(_, prefixes)| prefixes.iter().any(|prefix| decoded.starts_with(prefix)));
     if !allowed {
         return Err("Host or path is outside the permitted public market-data scope.".into());
     }
@@ -129,6 +189,7 @@ async fn fetch_public_market_data(
     client: tauri::State<'_, MarketHttp>,
 ) -> Result<MarketHttpResponse, String> {
     let parsed = validate_public_market_url(&url)?;
+    let _slot = acquire_market_slot()?;
     let timeout = Duration::from_millis(timeout_ms.unwrap_or(15_000).clamp(1_000, 30_000));
     let mut response = client
         .0
@@ -142,8 +203,12 @@ async fn fetch_public_market_data(
                 "timeout: The provider did not respond in time.".to_string()
             } else if error.is_connect() {
                 "network: Could not reach the provider over HTTPS.".to_string()
+            } else if let Some(status) = error.status() {
+                // Never forward the raw error: reqwest includes the full request
+                // URL (and therefore any query-string API token) in its message.
+                format!("network: The provider returned HTTP {}.", status.as_u16())
             } else {
-                format!("network: {error}")
+                "network: The provider request failed.".to_string()
             }
         })?;
     let status = response.status().as_u16();
@@ -441,7 +506,10 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_app_origin, validate_public_market_url, Url};
+    use super::{
+        acquire_market_slot, is_app_origin, validate_public_market_url, Url,
+        MAX_MARKET_CONCURRENCY,
+    };
 
     #[test]
     fn production_navigation_accepts_only_the_app_origins() {
@@ -475,6 +543,14 @@ mod tests {
             "https://www.deribit.com/api/v2/public/get_tradingview_chart_data?instrument_name=BTC-PERPETUAL",
             "https://api-pub.bitfinex.com/v2/conf/pub:list:pair:exchange",
             "https://eodhd.com/api/eod/AAPL.US?api_token=demo&fmt=json",
+            // Host/scheme case and the default HTTPS port are canonicalised by
+            // the URL parser and must still resolve to the same allowlisted host.
+            "HTTPS://API.MEXC.COM/api/v3/exchangeInfo",
+            "https://api.mexc.com:443/api/v3/exchangeInfo",
+            // Providers percent-encode symbols in path segments; a single
+            // well-formed encoding layer is legitimate.
+            "https://api.mexc.com/api/v3/%42TCUSDT",
+            "https://api-pub.bitfinex.com/v2/candles/trade:1h:tBTCUSD/hist",
         ] {
             assert!(
                 validate_public_market_url(allowed).is_ok(),
@@ -486,18 +562,57 @@ mod tests {
             "https://api.mexc.com:8443/api/v3/exchangeInfo",
             "https://user:pass@api.mexc.com/api/v3/exchangeInfo",
             "https://api.mexc.com/api/v3/exchangeInfo#frag",
+            "https://api.mexc.com/api/v3/exchangeInfo#",
             "https://example.com/api/v3/exchangeInfo",
             "https://www.deribit.com/api/v2/private/get_account_summary",
             "https://futures.kraken.com/derivatives/api/v3/../../private/orders",
             "https://futures.kraken.com/derivatives/api/v3/%2e%2e/private",
             "https://api.kucoin.com/api/v2/accounts",
             "https://127.0.0.1/api/v3/exchangeInfo",
+            "https://[::1]/api/v3/exchangeInfo",
+            "https://169.254.169.254/api/v3/exchangeInfo",
+            "https://api.mexc.com./api/v3/exchangeInfo",
+            "https://localapi.mexc.com/api/v3/exchangeInfo",
+            "https://api.mexc.com@evil.com/api/v3/exchangeInfo",
+            "https://api.mexc.com\\@evil.com/api/v3/exchangeInfo",
+            "https://api.mexc.com/api/v3/..%2f..%2fprivate",
+            "https://api.mexc.com/api/v3/..;/private",
+            "https://api.mexc.com/api/v3/%2e%2e%3b/private",
+            "https://api.mexc.com/api/v3/%252e%252e/private",
+            "https://api.mexc.com/api/v3/%252e%252e%252fprivate",
+            "https://api.mexc.com/api/v3/..%252f..%252fprivate",
+            "https://api.mexc.com/api/v3/%c0%ae%c0%ae/private",
+            "https://api.mexc.com/api/v3/%00",
+            "https://api.mexc.com/api/v3/x%0d%0aHost:%20evil.com",
             "file:///etc/passwd",
+            "data:text/plain,hello",
+            "javascript:alert(1)",
         ] {
             assert!(
                 validate_public_market_url(rejected).is_err(),
                 "expected rejected URL: {rejected}"
             );
         }
+        // The 2 KiB URL bound is enforced before parsing.
+        let long = format!(
+            "https://api.mexc.com/api/v3/exchangeInfo?query={}",
+            "a".repeat(2048)
+        );
+        assert!(validate_public_market_url(&long).is_err());
+    }
+
+    #[test]
+    fn public_market_bridge_bounds_concurrent_requests() {
+        let mut slots = Vec::new();
+        for _ in 0..MAX_MARKET_CONCURRENCY {
+            slots.push(acquire_market_slot().expect("slot within the concurrency limit"));
+        }
+        assert!(acquire_market_slot().is_err());
+        slots.pop();
+        let extra = acquire_market_slot().expect("released slot can be reused");
+        drop(extra);
+        drop(slots);
+        let again = acquire_market_slot().expect("all slots released");
+        drop(again);
     }
 }

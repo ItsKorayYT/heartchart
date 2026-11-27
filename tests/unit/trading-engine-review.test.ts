@@ -733,6 +733,20 @@ describe('L-3 liquidation fills are rounded against the trader', () => {
     expect(fill.price).toBeCloseTo(109.5, 6)
     expect(fill.price).toBeGreaterThanOrEqual(109.45226131)
   })
+
+  it('ceils a short liquidation on a coarse tick instead of rounding toward the trader', () => {
+    // With tickSize 1, nearest-tick rounding (the reviewed defect) fills at 109,
+    // which is better than the 109.4527 bankruptcy price. The corrected engine
+    // must fill at 110. This assertion therefore fails against the pre-fix code.
+    const coarse = { ...instrument(), tickSize: 1 }
+    const engine = perp(1_000)
+    engine.observePrice(coarse, { time: T0, price: 100, source: 'last' })
+    engine.place({ instrument: coarse, side: 'sell', type: 'market', qty: 1, leverage: 10, now: T0 + 1 })
+    engine.advance(coarse, bar(T0 + HOUR, 110, 110, 110, 110))
+    const fill = engine.state.fills.find((entry) => entry.kind === 'liquidation')!
+    expect(fill.price).toBe(110)
+    expect(fill.price).toBeGreaterThanOrEqual(109.45226131)
+  })
 })
 
 // ---------------------------------------------------------------------------

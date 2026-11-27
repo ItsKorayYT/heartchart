@@ -95,7 +95,7 @@ export class CoinbaseProvider implements ExchangeProvider {
     browserAccess: 'direct' as const,
     credentials: 'none' as const,
     delayed: false,
-    notes: 'Public Exchange REST API and Advanced Trade WebSocket; no key needed.',
+    notes: 'Public Coinbase Exchange REST API and Exchange WebSocket feed; no key needed.',
   }
   // Discovery and candle reads are rate-limited, so requests are paced.
   private http = new ExchangeHttp('Coinbase', 90, 20000)

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-25T19:57:56.022Z",
-  "origin": "http://127.0.0.1:4174",
+  "generatedAt": "2026-11-27T20:56:31.917Z",
+  "origin": "http://127.0.0.1:4173",
   "note": "Live probes of documented public endpoints. CORS is judged from the Access-Control-Allow-Origin response header with an Origin request header, which mirrors browser behaviour.",
   "providers": [
     {
@@ -90,22 +90,22 @@
       "endpoint": "spot instruments",
       "ok": true,
       "status": 200,
-      "cors": "http://127.0.0.1:4174",
-      "instruments": 499
+      "cors": "http://127.0.0.1:4173",
+      "instruments": 494
     },
     {
       "provider": "bybit",
       "endpoint": "linear instruments",
       "ok": true,
       "status": 200,
-      "instruments": 946
+      "instruments": 947
     },
     {
       "provider": "okx",
       "endpoint": "spot instruments",
       "ok": true,
       "status": 200,
-      "cors": "http://127.0.0.1:4174",
+      "cors": "http://127.0.0.1:4173",
       "instruments": 1250
     },
     {
@@ -128,24 +128,24 @@
       "endpoint": "AssetPairs(assetVersion=1) + OHLC",
       "ok": true,
       "instruments": 1436,
-      "cors": "http://127.0.0.1:4174",
+      "cors": "http://127.0.0.1:4173",
       "rows": 721
     },
     {
       "provider": "kraken-futures",
       "endpoint": "instruments + charts + funding",
       "ok": true,
-      "instruments": 206,
+      "instruments": 205,
       "candles": 2000,
-      "fundingPoints": 8910,
+      "fundingPoints": 8791,
       "cors": "(none)"
     },
     {
       "provider": "bitget",
       "endpoint": "spot symbols + mix contracts",
       "ok": true,
-      "spot": 3666,
-      "perps": 897,
+      "spot": 3654,
+      "perps": 902,
       "cors": "*"
     },
     {
@@ -174,7 +174,7 @@
       "provider": "mexc",
       "endpoint": "spot exchangeInfo + klines",
       "ok": true,
-      "spot": 1699,
+      "spot": 1646,
       "klines": 5,
       "cors": "(none)"
     },
@@ -182,7 +182,7 @@
       "provider": "mexc",
       "endpoint": "contract detail + funding history",
       "ok": true,
-      "perps": 1180,
+      "perps": 1184,
       "funding": 0,
       "cors": "(none)"
     },
@@ -190,7 +190,7 @@
       "provider": "kucoin",
       "endpoint": "symbols + candles + CORS",
       "ok": true,
-      "instruments": 970,
+      "instruments": 973,
       "candles": 100,
       "cors": "(none — browser REST blocked)"
     },
@@ -206,10 +206,10 @@
       "provider": "deribit",
       "endpoint": "instruments + chart data + funding history + CORS",
       "ok": true,
-      "instruments": 215,
+      "instruments": 228,
       "candles": 25,
       "fundingPoints": 168,
-      "cors": "http://127.0.0.1:4174",
+      "cors": "http://127.0.0.1:4173",
       "note": "Instruments/funding CORS mirrors the origin; get_tradingview_chart_data sends no Access-Control-Allow-Origin, so browser candle history is restricted (live candles stream over WS).",
       "candleCors": "(none — browser candle history blocked)"
     },
@@ -220,7 +220,7 @@
       "instruments": 968,
       "candles": 5,
       "fundingPoints": 0,
-      "cors": "http://127.0.0.1:4174"
+      "cors": "http://127.0.0.1:4173"
     },
     {
       "provider": "bitfinex",
@@ -261,7 +261,7 @@
       "endpoint": "CORS verdict + demo EOD (expected browser-blocked)",
       "ok": true,
       "status": 200,
-      "rows": 11581,
+      "rows": 11583,
       "cors": "(none — browser access blocked; adapter requires server proxy)"
     },
     {

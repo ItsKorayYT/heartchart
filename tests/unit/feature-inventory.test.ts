@@ -49,7 +49,8 @@ describe('integrated feature inventory', () => {
 
   it('keeps the advanced drawing tools alongside the original set', () => {
     const names = Object.keys(toolNames)
-    expect(names.length).toBeGreaterThanOrEqual(32)
+    // 18 original tools + 15 Advanced Charting additions (including Measured move).
+    expect(names).toHaveLength(33)
     for (const tool of [
       'segment',
       'horizontalStraightLine',
@@ -69,6 +70,7 @@ describe('integrated feature inventory', () => {
       'supportResistance',
       'brush',
       'callout',
+      'measure',
     ])
       expect(names, tool).toContain(tool)
   })

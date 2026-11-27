@@ -566,7 +566,21 @@
       (stats?.openInterestValue !== undefined ||
         (stats?.openInterest !== undefined && lastPrice !== undefined)),
   )
-  const connected = $derived(session?.state === 'Connected')
+  const instrumentLive = $derived(
+    !!instrument && !!session && session.hub.marketLive(instrument),
+  )
+  const liveUnsupportedLabel = $derived(
+    instrument?.latency === 'delayed'
+      ? 'Delayed data'
+      : instrument?.latency === 'eod'
+        ? 'End-of-day data'
+        : instrument?.latency === 'historical'
+          ? 'Historical data'
+          : 'Snapshot data',
+  )
+  const connected = $derived(
+    session?.state === 'Connected' && instrumentLive,
+  )
   const alertSubscriptions = $derived(
     JSON.stringify(
       [...new Set(alerts.filter((rule) => isAlertActive(rule, now))
@@ -585,6 +599,8 @@
         ? 'Live feed'
         : instrument?.synthetic
           ? 'Synthetic data'
+        : instrument && !instrumentLive
+          ? liveUnsupportedLabel
         : session?.state === 'Idle' || !session
           ? 'Connecting'
           : session.state,
@@ -2068,7 +2084,8 @@
                           const venue = parseMarketKey(key)?.exchange
                           return venue && session?.states[venue] === 'Connected'
                         })
-                        : session.states[inst.exchange] === 'Connected'}
+                        : session.states[inst.exchange] === 'Connected' &&
+                          session.hub.marketLive(inst)}
                       clock={now}
                       {magnet}
                       previousClose={paneStats?.prevDayPrice}

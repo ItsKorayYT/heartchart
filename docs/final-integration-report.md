@@ -6,6 +6,8 @@ final verified foundation checkpoint before the next product direction.
 
 ## 1. Starting state
 
+> **Historical checkpoint report.** This document records the state and verification of the integrated foundation at commit `403109d` (engine v3, 650 unit tests, 59 browser scenarios). Current HEAD verification, corrected totals and release status are in [`final-release-readiness.md`](./final-release-readiness.md).
+
 | Item | Value |
 | --- | --- |
 | Canonical checkout | `C:/Users/koray/Documents/heartchart` |
@@ -86,14 +88,14 @@ compact/scroll behaviour on phones), verified at 1024/1280/1440/1600/1920 px.
 | Area | Preserved |
 | --- | --- |
 | Market data | 17 provider registrations; dynamic Hyperliquid HIP-3 discovery; exchange-qualified identities; shared WebSocket hub; custom timeframes; multi-chart workspaces; screener; synthetic instruments; alerts; funding/open-interest analytics |
-| Indicators and drawings | All 62 built-in indicators; original 19 drawing tools plus the 13 Advanced Charting tools |
+| Indicators and drawings | All 62 built-in indicators; original 19 drawing tools plus the 14 Advanced Charting tools (33 total) |
 | Heartchart Script 1.1 | Compiler, sandboxed worker, editor/diagnostics, 62 `ta.*` functions, 23 examples, multi-timeframe and multi-instrument requests, incremental TA, provisional rollback, persistent variables, typed arrays, script drawings, historical inspector, script alerts, strategies, optimization, seeded/grid search, sensitivity heatmaps, walk-forward, bidirectional backtests, saved provenance |
 | Advanced Charting | Heikin Ashi, Renko, range bars, Kagi, Point & Figure, hollow candles, OHLC bars, baseline, step line, high-low, comparison overlays, session/anchored/trade profiles, existing fixed/visible-range profiles, developing POC/VA, live footprint, order-flow analytics, CVD, depth curves, liquidity heatmap, worker-based transformations, bounded trade buffers |
 | Platform | Desktop and mobile layouts, PWA/offline, workspace persistence and backups |
 
 An inventory test (`tests/unit/feature-inventory.test.ts`) now fails loudly if
 the 17 providers, 62 indicators, 62 script functions, 23 examples, 13 chart
-types or 32+ drawing tools disappear.
+types or fewer than 33 drawing tools disappear.
 
 ## 4. Raw vs transformed semantics
 

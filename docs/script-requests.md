@@ -2,7 +2,7 @@
 
 `request.security(symbol, timeframe, expression)` runs a Heartchart Script expression on a second normalized candle series. Use `symbol.current` or a canonical Heartchart key such as `"hyperliquid:perp:ETH"`. Use `timeframe.current` or a literal timeframe such as `"1D"`, `"1h"`, or `"45m"`. `1M` denotes a calendar month. Available derived frames use the same aggregation rules as the chart hub.
 
-The expression sees the requested instrument’s OHLCV, history, timeframe and market metadata. It can use scalar inputs, ordinary expression helpers, and technical-analysis functions. Select a record field inside the expression. Requests within requested expressions and requested persistent state are unsupported. A request produces a series even when the expression refers to scalar market metadata.
+The expression sees the requested instrument’s OHLCV, history, timeframe and market metadata. It can use scalar inputs, ordinary expression helpers, and technical-analysis functions. Select a record field inside the expression; a requested expression that returns a record is rejected at compile time because a record cannot be aligned as a one-value-per-bar series. Requests within requested expressions and requested persistent state are unsupported. A request produces a series even when the expression refers to scalar market metadata.
 
 The **Daily Trend Confirmation**, **Daily Support and Resistance**, **BTC and ETH Relative Strength**, **Cross-market Correlation**, and **Spread Mean Reversion** examples are available in the editor.
 

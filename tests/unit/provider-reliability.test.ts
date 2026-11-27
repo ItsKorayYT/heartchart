@@ -4,6 +4,8 @@ import {
   ExchangeHttp,
   extractErrorReason,
   formatHttpFailure,
+  redactSecrets,
+  redactUrl,
 } from '../../src/lib/exchanges/http'
 import { ExchangeHub } from '../../src/lib/exchanges/hub'
 import { DeribitProvider } from '../../src/lib/exchanges/deribit'
@@ -160,6 +162,7 @@ describe('scoped native public market-data URL allowlist', () => {
       'https://www.deribit.com/api/v2/public/get_tradingview_chart_data?instrument_name=BTC-PERPETUAL',
       'https://api-pub.bitfinex.com/v2/conf/pub:list:pair:exchange',
       'https://eodhd.com/api/exchanges-list/?fmt=json',
+      'https://api.mexc.com/api/v3/%42TCUSDT',
     ]) {
       expect(isNativePublicMarketUrl(url), url).toBe(true)
     }
@@ -171,6 +174,18 @@ describe('scoped native public market-data URL allowlist', () => {
       'https://api.kucoin.com/api/v2/accounts',
       'https://api.mexc.com/api/v3/../../private',
       'https://api.mexc.com/api/v3/%2e%2e/private',
+      'https://api.mexc.com/api/v3/%252e%252e/private',
+      'https://api.mexc.com/api/v3/%252e%252e%252fprivate',
+      'https://api.mexc.com/api/v3/..%2f..%2fprivate',
+      'https://api.mexc.com/api/v3/..;/private',
+      'https://api.mexc.com/api/v3/%2e%2e%3b/private',
+      'https://api.mexc.com/api/v3/%c0%ae%c0%ae/private',
+      'https://api.mexc.com/api/v3/%00',
+      'https://api.mexc.com.',
+      'https://api.mexc.com./api/v3/exchangeInfo',
+      'https://api.mexc.com@evil.com/api/v3/exchangeInfo',
+      'https://api.mexc.com/api/v3/exchangeInfo#',
+      'https://api.mexc.com\\@evil.com/api/v3/exchangeInfo',
       'https://evil.example/api/v3/exchangeInfo',
     ]) {
       expect(isNativePublicMarketUrl(url), url).toBe(false)
@@ -505,5 +520,24 @@ describe('Deribit WS JSON-RPC candle history and new live WS feeds', () => {
     expect(bitfinex.capabilities.browserAccess).toBe('restricted')
     setNativeHttpOverrideForTests(true)
     expect(canNativeFetch('https://api-pub.bitfinex.com/v2/conf/pub:list:pair:exchange')).toBe(true)
+  })
+})
+
+describe('native URL and diagnostics hardening', () => {
+  it('redacts query-string credentials from user-visible diagnostics', () => {
+    const raw = 'https://eodhd.com/api/eod/AAPL.US?api_token=SECRET123&fmt=json'
+    expect(redactUrl(raw)).toContain('eodhd.com/api/eod/AAPL.US')
+    expect(redactUrl(raw)).not.toContain('SECRET123')
+    expect(redactSecrets('{"message":"invalid api_token=SECRET123"}')).not.toContain('SECRET123')
+    const failure = formatHttpFailure('EODHD', 401, '{"message":"invalid api_token=SECRET123"}')
+    expect(JSON.stringify(failure)).not.toContain('SECRET123')
+  })
+
+  it('reports live coverage per market where a provider differs', () => {
+    const mexc = new MexcProvider()
+    expect(mexc.liveMarket!(makeInstrument('mexc', 'perp', 'BTC_USDT'))).toBe(true)
+    expect(mexc.liveMarket!(makeInstrument('mexc', 'spot', 'BTCUSDT'))).toBe(false)
+    expect(new KucoinProvider().capabilities.liveBook).toBe(false)
+    expect(new KucoinFuturesProvider().capabilities.liveBook).toBe(false)
   })
 })

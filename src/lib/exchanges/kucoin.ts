@@ -28,19 +28,21 @@ import type {
 /**
  * KuCoin spot market data.
  *
- * REST: api.kucoin.com (public, keyless). Live: the WebSocket API requires a
- * short-lived public token from `POST /api/v1/bullet-public`; the socket is
- * `wss://ws-api-spot.kucoin.com/`.
+ * REST: api.kucoin.com (public, keyless). Live: the token WebSocket
+ * (`POST /api/v1/bullet-public` + `wss://ws-api-spot.kucoin.com/`) is blocked by
+ * CORS for browser callers, but KuCoin's tokenless UTA V2 push socket
+ * (`wss://x-push-spot.kucoin.com`) works without a token and streams candles,
+ * trades and tickers. Live depth is not implemented on that socket, so the book
+ * panel uses the REST level2 snapshot (`liveBook: false`).
  *
  * Verified CORS behaviour: KuCoin answers with an
  * `Access-Control-Allow-Origin` header only for `https://www.kucoin.com`
  * (echoed, with credentials). From any other origin — including a local dev
  * server — public GET responses carry no allow-origin header and
  * `POST /api/v1/bullet-public` fails preflight (the OPTIONS response is 200 but
- * has no CORS headers). The token POST itself does succeed server-side and
- * returns a token, but a browser cannot read it. The adapter is therefore
- * restricted: REST is fully implemented for proxy/native callers, while
- * `createFeed` degrades to an inert offline feed.
+ * has no CORS headers). The adapter is therefore restricted: REST is fully
+ * implemented for the scoped native HTTPS transport, while the UTA V2 socket
+ * provides live ticker/candle/trade updates.
  */
 const REST = 'https://api.kucoin.com'
 
@@ -126,7 +128,7 @@ export class KucoinProvider implements ExchangeProvider {
     trades: true,
     liveTrades: true,
     book: true,
-    liveBook: true,
+    liveBook: false,
     funding: false,
     openInterest: false,
     fundingHistory: false,
@@ -140,7 +142,7 @@ export class KucoinProvider implements ExchangeProvider {
     credentials: 'none' as const,
     delayed: false,
     notes:
-      'CORS: KuCoin only echoes Access-Control-Allow-Origin for https://www.kucoin.com; public GETs from any other origin have no allow-origin header, and POST /api/v1/bullet-public (the public WS token) fails CORS preflight even though the token endpoint itself returns 200 server-side. A browser cannot read KuCoin data, so the adapter is restricted and the live feed is an inert Offline feed; the socket topics below are verified but unused. Endpoints verified: /api/v1/symbols, /api/v1/market/allTickers, /api/v1/market/candles (1500 bars, native 1min/3min/5min/15min/30min/1hour/2hour/4hour/6hour/8hour/12hour/1day/1week/1month), /api/v1/market/histories (latest 100), /api/v1/market/orderbook/level2_20 and level2_100. WS token endpoint: wss://ws-api-spot.kucoin.com/ with topics /market/candles, /market/match, /market/ticker and /market/level2(all verified live). Public REST is throttled by the gateway at ~2000 weighted requests per ~30 s per IP (gw-ratelimit-limit/gw-ratelimit-reset headers); ExchangeHttp spaces calls to stay well under it.',
+      'CORS: KuCoin only echoes Access-Control-Allow-Origin for https://www.kucoin.com; public GETs from any other origin have no allow-origin header, and POST /api/v1/bullet-public (the public WS token) fails CORS preflight even though the token endpoint itself returns 200 server-side. A browser cannot read KuCoin REST data, so the adapter is restricted and REST is served by the scoped native HTTPS transport. Live candles, trades and tickers use the tokenless UTA V2 push socket (wss://x-push-spot.kucoin.com); live depth is not implemented, so the order book shows the REST level2_20/level2_100 snapshot. Endpoints verified: /api/v1/symbols, /api/v1/market/allTickers, /api/v1/market/candles (1500 bars, native 1min/3min/5min/15min/30min/1hour/2hour/4hour/6hour/8hour/12hour/1day/1week/1month), /api/v1/market/histories (latest 100), /api/v1/market/orderbook/level2_20 and level2_100. Public REST is throttled by the gateway at ~2000 weighted requests per ~30 s per IP (gw-ratelimit-limit/gw-ratelimit-reset headers); ExchangeHttp spaces calls to stay well under it.',
   }
   private http = new ExchangeHttp('KuCoin', 60, 15000)
   private tickers?: { at: number; rows: Map<string, TickerRow> }
@@ -473,6 +475,8 @@ class KucoinUtaSpotFeed implements ExchangeFeed {
     })
   }
 
+  // The tokenless UTA push socket has no depth channel implemented here; the
+  // depth panel falls back to the REST level2 snapshot (liveBook is false).
   subscribeBook() {
     return () => {}
   }

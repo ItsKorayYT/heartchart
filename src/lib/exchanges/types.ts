@@ -423,6 +423,13 @@ export interface ExchangeProvider {
     signal: AbortSignal,
   ): Promise<ProviderSearchResult>
   /**
+   * True when this concrete market receives live updates. Providers default to
+   * their live-channel capabilities; a provider whose live coverage differs by
+   * market type (for example spot snapshots but live perpetuals) overrides it so
+   * the terminal never labels a static chart as a live feed.
+   */
+  liveMarket?(instrument: Instrument): boolean
+  /**
    * Reconstructs an instrument from a market key. Needed for aggregators whose
    * global catalogue is too large to download: a saved workspace or a search
    * hit may reference an instrument that was never part of `discover()`.

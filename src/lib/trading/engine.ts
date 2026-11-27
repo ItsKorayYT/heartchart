@@ -318,16 +318,34 @@ export class PaperEngine {
 
   observePrice(instrument: InstrumentSnapshot, point: PricePoint) {
     if (!Number.isFinite(point.price) || point.price <= 0) return
+    const time = this.observationTime(point)
+    if (time === undefined) return
+    const observation = { ...point, time }
     const previous = this.state.lastPrices[instrument.key]
-    if (previous && previous.time > point.time) return
-    this.state.lastPrices[instrument.key] = { ...point }
+    if (previous && previous.time > time) return
+    this.state.lastPrices[instrument.key] = observation
   }
 
   observeMark(instrument: InstrumentSnapshot, point: PricePoint) {
     if (!Number.isFinite(point.price) || point.price <= 0) return
+    const time = this.observationTime(point)
+    if (time === undefined) return
+    const observation = { ...point, time }
     const previous = this.state.markPrices[instrument.key]
-    if (previous && previous.time > point.time) return
-    this.state.markPrices[instrument.key] = { ...point }
+    if (previous && previous.time > time) return
+    this.state.markPrices[instrument.key] = observation
+  }
+
+  /**
+   * Falls back to the simulation clock when a provider observation carries a
+   * malformed timestamp. Never stores `NaN`, which would serialise as `null` and
+   * silence the monotonic guard.
+   */
+  private observationTime(point: PricePoint): number | undefined {
+    if (Number.isFinite(point.time)) return point.time
+    if (Number.isFinite(this.state.clock) && this.state.clock > 0) return this.state.clock
+    const now = Date.now()
+    return Number.isFinite(now) ? now : undefined
   }
 
   /**
@@ -386,9 +404,14 @@ export class PaperEngine {
   }
 
   /** Base quantity already committed to resting sell orders for a market. */
-  reservedBase(market: MarketKey) {
+  reservedBase(market: MarketKey, excludeOrderId?: string) {
     return this.openOrders()
-      .filter((order) => order.instrument.key === market && order.side === 'sell')
+      .filter(
+        (order) =>
+          order.instrument.key === market &&
+          order.side === 'sell' &&
+          order.id !== excludeOrderId,
+      )
       .reduce((total, order) => total + (order.qty - order.filledQty), 0)
   }
 
@@ -792,7 +815,25 @@ export class PaperEngine {
       const held = position?.qty ?? 0
       if (!(held > 0))
         return this.cancelOrder(order, 'Spot accounts cannot open short positions.', time)
-      qty = Math.min(qty, held)
+      // Base units already reserved by other resting sells cannot be delivered
+      // by a discretionary close; otherwise a resting order would later fire
+      // against a re-entry and silently reduce the new holding.
+      const reserved = this.reservedBase(instrument.key, order.id)
+      const available = Math.max(0, held - reserved)
+      if (!(available > dustEpsilon))
+        return this.cancelOrder(
+          order,
+          `Only ${this.trim(available)} ${instrument.base} is available to sell; ${this.trim(reserved)} is reserved by resting orders.`,
+          time,
+        )
+      const requested = roundQty(instrument, order.qty - order.filledQty)
+      if (available < requested - dustEpsilon) {
+        // Reconcile the spent order so a clipped spot sell becomes terminal
+        // instead of staying open and firing again later.
+        order.qty = roundQty(instrument, order.filledQty + available)
+        order.reason = 'Spot sell clipped to the unreserved holding.'
+      }
+      qty = Math.min(qty, available)
     }
 
     const closing = !!opposing

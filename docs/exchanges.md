@@ -1,7 +1,12 @@
 # Supported exchanges
 
-Heartchart reads public market data directly from four venues in the browser. No
-API keys, account authentication, wallet connection or order execution are used.
+Heartchart's authoritative registry contains **17 market-data providers**
+(15 keyless crypto venues plus the credential-gated Twelve Data and EODHD
+aggregators); see [`global-markets.md`](./global-markets.md) and the current
+per-provider matrix in [`final-release-readiness.md`](./final-release-readiness.md).
+This page documents the four browser-direct venues that shipped with the original
+charting foundation in detail. No API keys, account authentication, wallet
+connection or order execution are used for these four venues.
 
 | Venue | Spot | USDT-margined perpetuals | Notes |
 | --- | --- | --- | --- |
@@ -82,9 +87,10 @@ events during verification, so Heartchart uses `/market/stream`.
 
 Timeframes are exposed per instrument:
 
-- Hyperliquid and Binance: all 14 Heartchart intervals.
-- Bybit: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 12h, 1d, 1w, 1M (no 8h or 3d).
-- OKX: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 12h, 1d, 3d, 1w, 1M (no 8h).
+- Hyperliquid: all 14 Heartchart intervals.
+- Binance: all 14 Heartchart intervals plus `6h`.
+- Bybit: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 12h, 1d, 1w, 1M (no 8h or 3d).
+- OKX: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h, 6h, 12h, 1d, 2d, 3d, 1w, 1M (no 8h).
 
 If a workspace or saved default requests an unsupported interval after switching
 markets, Heartchart selects the nearest supported interval.
@@ -202,9 +208,10 @@ does not attempt to bypass those restrictions.
 
 ## Known limitations
 
-- Binance, Bybit and OKX discovery is limited to USD-stablecoin-quoted spot pairs
-  (USDT, USDC, FDUSD, USD1, USD). Fiat-quoted, BTC-quoted and ETH-quoted spot
-  pairs are excluded so the terminal never labels a non-USD quote as USD.
+- Binance discovery is limited to USDT, USDC, FDUSD, USD1 and USD quoted spot
+  pairs; Bybit and OKX discovery is limited to USDT- and USDC-quoted spot pairs.
+  Fiat-quoted, BTC-quoted and ETH-quoted spot pairs are excluded so the terminal
+  never labels a non-USD quote as USD.
 - Binance USDT-M discovery includes `PERPETUAL` contracts only; delivery futures
   and TradFi perpetuals are excluded.
 - Hyperliquid has no public REST trades or order-book endpoints in this

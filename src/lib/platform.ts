@@ -59,25 +59,35 @@ export interface NativeHttpResponse {
   body: string
 }
 
+/**
+ * Decodes a percent-encoded path once so the allowlist sees what the remote
+ * server would route on. Returns undefined when the encoding is malformed.
+ */
+function decodePercentPath(path: string): string | undefined {
+  if (!path.includes('%')) return path
+  try {
+    return decodeURIComponent(path)
+  } catch {
+    return undefined
+  }
+}
+
 /** True when `url` matches the strictly scoped read-only native market-data allowlist. */
 export function isNativePublicMarketUrl(raw: string): boolean {
+  if (raw.length === 0 || raw.length > 2048) return false
   try {
     const parsed = new URL(raw)
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port || parsed.hash)
-      return false
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port) return false
+    if (raw.includes('#')) return false
     const host = parsed.hostname.toLowerCase()
     const path = parsed.pathname
-    const lowerPath = path.toLowerCase()
-    if (
-      path.includes('\\') ||
-      lowerPath.includes('%2e') ||
-      lowerPath.includes('%2f') ||
-      lowerPath.includes('%5c') ||
-      path.split('/').some((segment) => segment === '.' || segment === '..')
-    )
-      return false
+    if (path.includes('\\')) return false
+    // Reject any path that still decodes to a percent escape (double encoding).
+    const decoded = decodePercentPath(path)
+    if (decoded === undefined || decoded.includes('%') || decoded.includes('..')) return false
+    if (decoded.includes('\\') || decoded.includes('\0')) return false
     const entry = NATIVE_PUBLIC_MARKET_ENDPOINTS.find(([allowed]) => allowed === host)
-    return !!entry && entry[1].some((prefix) => path.startsWith(prefix))
+    return !!entry && entry[1].some((prefix) => decoded.startsWith(prefix))
   } catch {
     return false
   }

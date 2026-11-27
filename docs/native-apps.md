@@ -1,6 +1,6 @@
 # Heartchart native applications
 
-Heartchart builds from the same Svelte source for web, PWA and Tauri 2. The native build embeds `dist-native` with no development server or hosted frontend dependency. The production window loads packaged assets from Tauri's application origin. Live market connections still originate in the platform WebView and use the existing adapters. Providers retain their own CORS, authentication and regional policies.
+Heartchart builds from the same Svelte source for web, PWA and Tauri 2. The native build embeds `dist-native` with no development server or hosted frontend dependency. The production window loads packaged assets from Tauri's application origin. Live market connections use the existing adapters: browser-direct venues connect from the platform WebView, while the providers whose REST hosts omit CORS headers (Kraken Derivatives, MEXC, KuCoin, KuCoin Futures, Bitfinex and EODHD) are read through a strictly scoped, read-only native HTTPS bridge limited to approved public market-data hosts and path prefixes. Providers retain their own CORS, authentication and regional policies.
 
 The default edition uses the identifier `app.heartchart.terminal`. Treat the identifier and Windows/Android HTTPS application origin as persistent across releases. The version comes from `package.json`. Keep the first package version in `src-tauri/Cargo.toml` and its lockfile entry in step when making a release.
 
@@ -38,7 +38,7 @@ The desktop and mobile GitHub Actions workflows run on manual dispatch. They col
 The web edition links to `/downloads/` from About. The page shows release notes and labels platforms without packages. Generate a manifest from built files, then copy the resulting `manifest.json`, `SHA256SUMS.txt` and `packages/` into the same directory as the built download page. For a local preview, generate them in `dist/downloads/` after building the web edition.
 
 ```text
-npm run release:manifest -- --output dist/downloads --artifact "windows:x64:installer:Unsigned=path/to/Heartchart_2.1.0_x64-setup.exe"
+npm run release:manifest -- --output dist/downloads --artifact "windows:x64:installer:Unsigned=path/to/Heartchart_2.1.1_x64-setup.exe"
 ```
 
 Pass a separate `--artifact` per file. Allowed package kinds are `installer`, `standalone`, `dmg`, `appimage`, `deb`, `apk` and `aab`. Supply the actual architecture and signing status. A release rebuild clears `dist/`, so stage downloads again after a web rebuild.
@@ -53,7 +53,7 @@ Updater signatures authenticate updates to Heartchart. Authenticode, Developer I
 
 ## Application boundaries
 
-The production application grants its native permissions only to the local main window. Remote navigation opens HTTPS links in the system browser. No raw shell, general filesystem or native HTTP permissions are exposed to the frontend. An export command writes only through the OS location picker, validates the filename and limits the payload size. Capability files scope clipboard access to writing text and scope notifications to permission and delivery. Content Security Policy permits packaged scripts, local workers and the existing provider endpoints.
+The production application grants its native permissions only to the local main window. Remote navigation opens HTTPS links in the system browser. No raw shell, general filesystem or general-purpose HTTP plugin is exposed to the frontend. The one native network command is a read-only market-data fetch restricted to eight approved public HTTPS hosts and path prefixes, with GET-only requests, no redirects, no credentials or custom headers, a 16 MiB response cap, a request timeout and a concurrency limit; Heartchart Script cannot reach it. An export command writes only through the OS location picker, validates the filename and limits the payload size. Capability files scope clipboard access to writing text and scope notifications to permission and delivery. Content Security Policy permits packaged scripts, local workers and the existing provider endpoints.
 
 Heartchart Trade can reuse this build and frontend from a separate Tauri configuration or app crate, with a new bundle identifier, product name, icon assets, command/capability set, store identity and updater key and endpoint. Keep wallet and order execution integrations behind separate native permissions and give that edition its own release workflow and storage profile.
 
