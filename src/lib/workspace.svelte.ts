@@ -93,11 +93,21 @@ export class MarketSession {
       if (navigator.onLine === false) return
       for (const exchange of this.touched) void this.hub.discover(exchange)
     }, 300000)
+    if (typeof window !== 'undefined' && window.addEventListener) {
+      window.addEventListener('online', this.handleOnline)
+    }
     const preferred = parseMarketKey(options.market)?.exchange
     const initial = preferred && this.hub.enabled.has(preferred) ? preferred : 'hyperliquid'
     this.touched.add(initial)
     void this.hub.discover(initial)
     if (options.market) this.select(options.market)
+  }
+
+  private handleOnline = () => {
+    if (this.closed) return
+    void this.hub.recoverOnline()
+    const keys = [...this.tracked, this.activeKey].filter(Boolean)
+    if (keys.length) void this.hub.refreshStats(keys, true)
   }
 
   get activeInstrument(): Instrument | undefined {
@@ -229,6 +239,15 @@ export class MarketSession {
     }
   }
 
+  retryDiscovery(exchange?: ExchangeId) {
+    if (exchange) {
+      this.touched.add(exchange)
+      void this.hub.retryProvider(exchange)
+    } else {
+      void this.hub.retryFailed()
+    }
+  }
+
   reconnectAll() {
     this.hub.reconnectAll()
   }
@@ -238,6 +257,9 @@ export class MarketSession {
     clearInterval(this.batchTimer)
     clearInterval(this.pollTimer)
     clearInterval(this.discoveryTimer)
+    if (typeof window !== 'undefined' && window.removeEventListener) {
+      window.removeEventListener('online', this.handleOnline)
+    }
     this.stops.forEach((stop) => stop())
     this.hub.close()
   }

@@ -190,9 +190,10 @@ describe('advanced indicators on newly supported exchanges', () => {
   })
 
   it('preserves the documented CORS/proxy restrictions', () => {
-    for (const id of ['mexc', 'kucoin', 'kucoin-futures', 'bitfinex', 'eodhd'] as const)
+    for (const id of ['kraken-futures', 'mexc', 'kucoin', 'kucoin-futures', 'bitfinex', 'eodhd'] as const)
       expect(providers[id].capabilities.browserAccess, id).toBe('restricted')
-    expect(providers.deribit.capabilities.browserAccess).toBe('restricted')
+    // Deribit chart history uses documented JSON-RPC WebSocket in browsers.
+    expect(providers.deribit.capabilities.browserAccess).toBe('direct')
     expect(providers.deribit.capabilities.liveTrades).toBe(true)
     expect(providers.twelvedata.capabilities.credentials).toBe('required-key')
     expect(providers.eodhd.capabilities.credentials).toBe('required-key')

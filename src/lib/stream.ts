@@ -186,6 +186,7 @@ export class ChannelSocket {
     }
     this.setState(this.attempt ? 'Reconnecting' : 'Connecting')
     const ws = (this.socket = new WebSocket(this.config.url))
+    ws.binaryType = 'arraybuffer'
     this.last = Date.now()
     this.connectTimer = setTimeout(() => {
       if (ws.readyState === 0) ws.close()
@@ -222,8 +223,13 @@ export class ChannelSocket {
       this.last = Date.now()
       let message: unknown
       try {
-        message =
-          typeof event.data === 'string' ? JSON.parse(event.data) : event.data
+        if (typeof event.data === 'string') {
+          message = JSON.parse(event.data)
+        } else if (event.data instanceof ArrayBuffer) {
+          message = JSON.parse(new TextDecoder().decode(event.data))
+        } else {
+          message = event.data
+        }
       } catch {
         return
       }

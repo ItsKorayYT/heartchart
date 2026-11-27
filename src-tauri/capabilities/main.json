@@ -6,6 +6,7 @@
     "allow-save-export",
     "allow-about",
     "allow-open-external",
+    "allow-fetch-public-market-data",
     "clipboard-manager:allow-write-text",
     "notification:allow-is-permission-granted",
     "notification:allow-request-permission",

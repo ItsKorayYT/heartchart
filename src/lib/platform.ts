@@ -42,6 +42,72 @@ export async function copyText(text: string) {
 export const showNativeAbout = () => invoke('about')
 export const openNativeLink = (url: string) => invoke('open_external', { url })
 
+const NATIVE_PUBLIC_MARKET_ENDPOINTS: ReadonlyArray<[string, readonly string[]]> = [
+  ['futures.kraken.com', ['/derivatives/api/v3/', '/api/charts/v1/']],
+  ['api.mexc.com', ['/api/v3/']],
+  ['contract.mexc.com', ['/api/v1/contract/']],
+  ['api.kucoin.com', ['/api/v1/', '/api/ua/v2/market/']],
+  ['api-futures.kucoin.com', ['/api/v1/']],
+  ['www.deribit.com', ['/api/v2/public/']],
+  ['api-pub.bitfinex.com', ['/v2/']],
+  ['eodhd.com', ['/api/']],
+]
+
+export interface NativeHttpResponse {
+  status: number
+  retryAfter: string | null
+  body: string
+}
+
+/** True when `url` matches the strictly scoped read-only native market-data allowlist. */
+export function isNativePublicMarketUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.port || parsed.hash)
+      return false
+    const host = parsed.hostname.toLowerCase()
+    const path = parsed.pathname
+    const lowerPath = path.toLowerCase()
+    if (
+      path.includes('\\') ||
+      lowerPath.includes('%2e') ||
+      lowerPath.includes('%2f') ||
+      lowerPath.includes('%5c') ||
+      path.split('/').some((segment) => segment === '.' || segment === '..')
+    )
+      return false
+    const entry = NATIVE_PUBLIC_MARKET_ENDPOINTS.find(([allowed]) => allowed === host)
+    return !!entry && entry[1].some((prefix) => path.startsWith(prefix))
+  } catch {
+    return false
+  }
+}
+
+let nativeHttpOverride: boolean | undefined
+
+/** Test hook to override native HTTP detection in unit tests. */
+export function setNativeHttpOverrideForTests(value: boolean | undefined) {
+  nativeHttpOverride = value
+}
+
+export function isNativeHttpAvailable(): boolean {
+  return nativeHttpOverride ?? nativeApp
+}
+
+export function canNativeFetch(url: string): boolean {
+  return isNativeHttpAvailable() && isNativePublicMarketUrl(url)
+}
+
+export function nativePublicMarketFetch(
+  url: string,
+  timeoutMs = 15000,
+): Promise<NativeHttpResponse> {
+  return invoke<NativeHttpResponse>('fetch_public_market_data', {
+    url,
+    timeoutMs,
+  })
+}
+
 export async function nativeNotificationPermission(request = false): Promise<NotificationPermission> {
   const { isPermissionGranted, requestPermission } = await import('@tauri-apps/plugin-notification')
   if (await isPermissionGranted()) return 'granted'

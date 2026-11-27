@@ -274,9 +274,8 @@ test('exchange settings disable, default and reconnect', async ({ page }) => {
   await expect(
     page
       .locator('.exchange-filters button')
-      .filter({ hasText: 'Binance' })
-      .first(),
-  ).toBeDisabled()
+      .filter({ hasText: 'Binance' }),
+  ).toHaveCount(0)
   await page.keyboard.press('Escape')
 
   await page

@@ -1,6 +1,7 @@
 import { ExchangeHttp, number, query } from './http'
 import { bar, candleWindow } from './common'
 import { marketKey } from './identity'
+import { canNativeFetch } from '../platform'
 import type {
   CandlePage,
   CandleQuery,
@@ -797,9 +798,10 @@ export class BitfinexProvider implements ExchangeProvider {
   private candleHttp = new ExchangeHttp('Bitfinex candles', 2000, 20000)
 
   async discover(signal: AbortSignal): Promise<Discovery> {
-    // A browser-only build cannot reach Bitfinex REST; fail with the documented
-    // reason instead of a generic "Failed to fetch" from ExchangeHttp.
-    if (restBase === REST) throw new Error(bitfinexBrowserAccessError)
+    // A browser-only build cannot reach Bitfinex REST directly; native Tauri
+    // builds use scoped native HTTPS and custom proxies override `restBase`.
+    if (restBase === REST && !canNativeFetch(restBase + '/conf/pub:list:pair:exchange'))
+      throw new Error(bitfinexBrowserAccessError)
     const [spotPairs, spotInfo, futuresPairs, futuresInfo] = await Promise.all([
       this.http.json<unknown>(restBase + '/conf/pub:list:pair:exchange', signal),
       this.http.json<unknown>(restBase + '/conf/pub:info:pair', signal),

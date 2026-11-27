@@ -1,6 +1,7 @@
-import { ExchangeHttp, query } from './http'
+import { ExchangeError, ExchangeHttp, query } from './http'
 import { bar, StaticFeed } from './common'
 import { marketKey } from './identity'
+import { canNativeFetch } from '../platform'
 import type {
   CandlePage,
   CandleQuery,
@@ -133,15 +134,29 @@ export class EodhdProvider implements ExchangeProvider {
   }
 
   /**
-   * Discovery requires a server proxy. In the browser the lack of CORS headers
-   * is reported explicitly instead of returning a misleading empty catalogue.
+   * Discovery requires credentials and either native HTTP or a server proxy
+   * because eodhd.com sends no CORS headers to web browsers.
    */
-  async discover(): Promise<Discovery> {
-    throw Error(
-      'EODHD cannot be used directly from a browser: the API sends no CORS headers. ' +
-        'Heartchart ships a fixture-tested adapter for a server proxy; see docs/global-markets.md. ' +
-        'Enable a browser-direct provider (Twelve Data) for traditional markets.',
+  async discover(signal: AbortSignal): Promise<Discovery> {
+    if (!this.apiToken)
+      throw new ExchangeError(
+        'EODHD requires an API token. Configure one in Application settings -> Exchanges.',
+        401,
+        0,
+        'credentials',
+      )
+    if (!canNativeFetch(BASE + '/exchanges-list/'))
+      throw new ExchangeError(
+        'EODHD blocks direct browser requests (no CORS headers). Use the Heartchart desktop/mobile app or Twelve Data in web browsers.',
+        0,
+        0,
+        'cors',
+      )
+    await this.http.json<unknown[]>(
+      BASE + '/exchanges-list/?' + query({ api_token: this.apiToken, fmt: 'json' }),
+      signal,
     )
+    return { instruments: [], stats: {} }
   }
 
   private symbol(instrument: Instrument) {

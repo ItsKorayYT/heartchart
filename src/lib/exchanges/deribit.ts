@@ -1,6 +1,7 @@
-import { ExchangeHttp, number, query } from './http'
+import { ExchangeError, ExchangeHttp, number, query } from './http'
 import { bar } from './common'
 import { marketKey } from './identity'
+import { canNativeFetch } from '../platform'
 import type {
   CandlePage,
   CandleQuery,
@@ -304,16 +305,17 @@ export class DeribitProvider implements ExchangeProvider {
     orderBook: 'snapshot' as const,
     assetClasses: ['crypto' as const],
     latency: 'realtime' as const,
-    browserAccess: 'restricted' as const,
+    browserAccess: 'direct' as const,
     credentials: 'none' as const,
     delayed: false,
     notes:
-      'Public REST and JSON-RPC WebSocket, no key needed. Rate limits: 20 req/s sustained (burst 100) for most public methods; public/get_instruments is 1 req/s. public/ticker + public/get_order_book share a 5 req/s pool. ' +
-      'Candle history (public/get_tradingview_chart_data) is the only method without CORS headers, so browser-direct history is unavailable while live candles stream over the WebSocket. ' +
+      'Public REST and JSON-RPC 2.0 WebSocket, no key needed. Rate limits: 20 req/s sustained (burst 100) for most public methods; public/get_instruments is 1 req/s. public/ticker + public/get_order_book share a 5 req/s pool. ' +
+      'Candle history (public/get_tradingview_chart_data) lacks REST CORS headers in web browsers, so browser clients request chart history directly over Deribit\'s documented JSON-RPC WebSocket (wss://www.deribit.com/ws/api/v2) while native apps use scoped native HTTPS. ' +
       'Inverse BTC/ETH contracts are USD-denominated and are normalised to base units; USDC linear contracts are base-denominated. Deribit candles for 3h/6h/12h/1D anchor to its 08:00 UTC settlement day. ' +
       'Tokenised equity/commodity USDC perps are excluded (crypto venue). Open interest is a current snapshot only.',
   }
   private http = new ExchangeHttp('Deribit', 70, 20000)
+  private wsRpc = new DeribitWsRpc(WS)
 
   async discover(signal: AbortSignal): Promise<Discovery> {
     const envelope = await this.http.json<{ result?: DeribitInstrument[] }>(
@@ -468,6 +470,34 @@ export class DeribitProvider implements ExchangeProvider {
     return result
   }
 
+  private async chartData(
+    params: {
+      instrument_name: string
+      start_timestamp: number
+      end_timestamp: number
+      resolution: string
+    },
+    signal: AbortSignal,
+  ): Promise<DeribitChart | undefined> {
+    const restUrl =
+      REST + '/public/get_tradingview_chart_data?' + query(params)
+    // Native apps can call REST directly via scoped native HTTP; web browsers
+    // use Deribit's documented JSON-RPC WebSocket because the REST chart
+    // endpoint omits Access-Control-Allow-Origin headers.
+    if (canNativeFetch(restUrl) || typeof WebSocket === 'undefined') {
+      const envelope = await this.http.json<{ result?: DeribitChart }>(
+        restUrl,
+        signal,
+      )
+      return envelope.result
+    }
+    return this.wsRpc.call<DeribitChart>(
+      'public/get_tradingview_chart_data',
+      params,
+      signal,
+    )
+  }
+
   async candles(query_: CandleQuery, signal: AbortSignal): Promise<CandlePage> {
     const instrument = query_.instrument
     const frame = resolution[query_.interval]
@@ -483,18 +513,15 @@ export class DeribitProvider implements ExchangeProvider {
     let cursor = Math.max(0, query_.start)
     for (let page = 0; page < 8 && cursor <= query_.end; page++) {
       const windowEnd = Math.min(query_.end, cursor + perPage * step)
-      const envelope = await this.http.json<{ result?: DeribitChart }>(
-        REST +
-          '/public/get_tradingview_chart_data?' +
-          query({
-            instrument_name: symbol,
-            start_timestamp: Math.floor(cursor),
-            end_timestamp: Math.floor(windowEnd),
-            resolution: frame,
-          }),
+      const result = await this.chartData(
+        {
+          instrument_name: symbol,
+          start_timestamp: Math.floor(cursor),
+          end_timestamp: Math.floor(windowEnd),
+          resolution: frame,
+        },
         signal,
       )
-      const result = envelope.result
       if (!result || !Array.isArray(result.ticks) || !result.ticks.length) break
       const ticks = result.ticks
       for (let i = 0; i < ticks.length; i++) {
@@ -521,18 +548,16 @@ export class DeribitProvider implements ExchangeProvider {
     const probeStart = query_.start - step
     if (candles.length && probeStart > 0) {
       try {
-        const envelope = await this.http.json<{ result?: DeribitChart }>(
-          REST +
-            '/public/get_tradingview_chart_data?' +
-            query({
-              instrument_name: symbol,
-              start_timestamp: Math.floor(probeStart),
-              end_timestamp: Math.floor(query_.start - 1),
-              resolution: frame,
-            }),
+        const probe = await this.chartData(
+          {
+            instrument_name: symbol,
+            start_timestamp: Math.floor(probeStart),
+            end_timestamp: Math.floor(query_.start - 1),
+            resolution: frame,
+          },
           signal,
         )
-        hasMore = (envelope.result?.ticks ?? []).some((tick) => {
+        hasMore = (probe?.ticks ?? []).some((tick) => {
           const time = Number(tick)
           return time >= probeStart && time < query_.start
         })
@@ -800,5 +825,227 @@ class DeribitFeed implements ExchangeFeed {
 
   close() {
     this.socket.close()
+  }
+}
+
+/**
+ * Lightweight pooled JSON-RPC 2.0 WebSocket client for Deribit public RPC
+ * methods (such as `public/get_tradingview_chart_data`) whose REST counterparts
+ * omit CORS headers in web browsers. Closes automatically after idle time.
+ */
+class DeribitWsRpc {
+  private socket?: WebSocket
+  private openPromise?: Promise<WebSocket>
+  private idleTimer?: ReturnType<typeof setTimeout>
+  private pending = new Map<
+    number,
+    {
+      resolve: (value: unknown) => void
+      reject: (error: Error) => void
+      timer: ReturnType<typeof setTimeout>
+    }
+  >()
+
+  constructor(private url: string, private timeoutMs = 15000) {}
+
+  async call<T>(
+    method: string,
+    params: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<T> {
+    if (signal.aborted) throw signal.reason
+    const ws = await this.connect(signal)
+    if (signal.aborted) throw signal.reason
+    const id = nextRequestId()
+    return new Promise<T>((resolve, reject) => {
+      const cleanup = () => {
+        signal.removeEventListener('abort', onAbort)
+        const entry = this.pending.get(id)
+        if (entry) {
+          clearTimeout(entry.timer)
+          this.pending.delete(id)
+        }
+        this.scheduleIdle()
+      }
+      const onAbort = () => {
+        cleanup()
+        reject(signal.reason)
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      const timer = setTimeout(() => {
+        cleanup()
+        reject(
+          new ExchangeError(
+            'Deribit did not respond in time.',
+            0,
+            0,
+            'timeout',
+            `WebSocket JSON-RPC timeout for ${method}`,
+          ),
+        )
+      }, this.timeoutMs)
+      this.pending.set(id, {
+        resolve: (value) => {
+          cleanup()
+          resolve(value as T)
+        },
+        reject: (error) => {
+          cleanup()
+          reject(error)
+        },
+        timer,
+      })
+      clearTimeout(this.idleTimer)
+      try {
+        ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
+      } catch (error) {
+        cleanup()
+        reject(
+          new ExchangeError(
+            'Deribit WebSocket connection interrupted.',
+            0,
+            0,
+            'network',
+            String(error),
+          ),
+        )
+      }
+    })
+  }
+
+  private connect(signal: AbortSignal): Promise<WebSocket> {
+    clearTimeout(this.idleTimer)
+    if (this.socket?.readyState === 1) return Promise.resolve(this.socket)
+    if (this.openPromise) return this.openPromise
+    this.openPromise = new Promise<WebSocket>((resolve, reject) => {
+      let settled = false
+      const ws = new WebSocket(this.url)
+      this.socket = ws
+      const fail = (error: Error) => {
+        if (settled) return
+        settled = true
+        this.openPromise = undefined
+        if (this.socket === ws) this.socket = undefined
+        try {
+          ws.close()
+        } catch {}
+        reject(error)
+      }
+      const timer = setTimeout(
+        () =>
+          fail(
+            new ExchangeError(
+              'Deribit did not respond in time.',
+              0,
+              0,
+              'timeout',
+              `Timed out opening ${this.url}`,
+            ),
+          ),
+        10000,
+      )
+      const onAbort = () => {
+        clearTimeout(timer)
+        fail(signal.reason instanceof Error ? signal.reason : new Error('Aborted'))
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
+      ws.onopen = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', onAbort)
+        if (settled) return
+        settled = true
+        this.openPromise = undefined
+        resolve(ws)
+      }
+      ws.onmessage = (event) => {
+        if (typeof event.data !== 'string') return
+        let frame: {
+          id?: number
+          result?: unknown
+          error?: { code?: number; message?: string }
+        }
+        try {
+          frame = JSON.parse(event.data)
+        } catch {
+          return
+        }
+        if (typeof frame.id !== 'number') return
+        const entry = this.pending.get(frame.id)
+        if (!entry) return
+        if (frame.error) {
+          const code = frame.error.code
+          const kind = code === 10028 ? 'rate-limit' : 'http'
+          entry.reject(
+            new ExchangeError(
+              code === 10028
+                ? 'Deribit is rate limited. Please wait before retrying.'
+                : `Deribit rejected the request: ${frame.error.message ?? 'unknown error'}`,
+              code === 10028 ? 429 : 400,
+              code === 10028 ? Date.now() + 10000 : 0,
+              kind,
+              `WS JSON-RPC error ${code ?? ''}: ${frame.error.message ?? ''}`,
+            ),
+          )
+        } else {
+          entry.resolve(frame.result)
+        }
+      }
+      ws.onerror = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', onAbort)
+        fail(
+          new ExchangeError(
+            'Deribit WebSocket could not be reached.',
+            0,
+            0,
+            'network',
+            `WebSocket error on ${this.url}`,
+          ),
+        )
+      }
+      ws.onclose = () => {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', onAbort)
+        if (this.socket === ws) this.socket = undefined
+        this.openPromise = undefined
+        if (!settled) {
+          fail(
+            new ExchangeError(
+              'Deribit WebSocket closed unexpectedly.',
+              0,
+              0,
+              'network',
+              `WebSocket closed before opening ${this.url}`,
+            ),
+          )
+        }
+        for (const [id, entry] of [...this.pending]) {
+          this.pending.delete(id)
+          clearTimeout(entry.timer)
+          entry.reject(
+            new ExchangeError(
+              'Deribit WebSocket connection closed.',
+              0,
+              0,
+              'network',
+            ),
+          )
+        }
+      }
+    })
+    return this.openPromise
+  }
+
+  private scheduleIdle() {
+    if (this.pending.size) return
+    clearTimeout(this.idleTimer)
+    this.idleTimer = setTimeout(() => {
+      if (this.pending.size) return
+      const ws = this.socket
+      this.socket = undefined
+      try {
+        ws?.close()
+      } catch {}
+    }, 25000)
   }
 }

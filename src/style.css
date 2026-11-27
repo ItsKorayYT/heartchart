@@ -2114,3 +2114,33 @@ kbd {
     padding-block: 0;
   }
 }
+
+/* Redesigned responsive Market Search dialog */
+.dialog.market-dialog {
+  width: min(640px, 95vw);
+  max-height: min(84dvh, 720px);
+}
+.dialog.market-dialog .result-list {
+  flex: 1;
+  min-height: 180px;
+}
+.dialog.market-dialog .result-asset {
+  min-width: 0;
+  overflow: hidden;
+}
+.dialog.market-dialog .result-asset > span:nth-child(2) b {
+  max-width: none;
+}
+@media (max-width: 700px) {
+  .dialog.market-dialog {
+    width: 100%;
+    max-height: 90dvh;
+  }
+  .dialog.market-dialog .result {
+    padding: 0 8px 0 12px;
+  }
+  .dialog.market-dialog .result-price {
+    min-width: 56px;
+    font-size: 11px;
+  }
+}

@@ -16,6 +16,9 @@ import {
   type ProviderCredentials,
   type Trade,
 } from './types'
+import { ExchangeError, extractErrorReason, type ExchangeErrorKind } from './http'
+import { bitfinexRestBase } from './bitfinex'
+import { isNativeHttpAvailable } from '../platform'
 import { hyperliquidIntervals } from './common'
 import {
   exchangeMeta,
@@ -40,11 +43,120 @@ import { AnalyticsHistory, type AnalyticsMetric, type AnalyticsWindow } from '..
 
 type CandleListener = (bar: Candle) => void
 
+export type DiscoveryErrorKind = '' | ExchangeErrorKind
+
 export interface DiscoveryState {
   loading: boolean
   loaded: boolean
   error: string
+  detail?: string
+  errorKind?: DiscoveryErrorKind
   updatedAt: number
+  /** True when instruments were hydrated from or retained from local cache. */
+  cached?: boolean
+  /** Timestamp when the cached catalog was last refreshed live. */
+  cachedAt?: number
+  /** True when the displayed catalog is stale or its last refresh failed. */
+  stale?: boolean
+  /** Consecutive discovery failures since the last successful refresh. */
+  failures?: number
+  /** Earliest timestamp (ms) before an automatic retry should run. */
+  nextRetryAt?: number
+  /** True when this runtime cannot call the provider's REST host due to CORS. */
+  browserRestricted?: boolean
+}
+
+const CATALOG_FRESH_MS = 300_000
+const CATALOG_STALE_MS = 1_800_000
+const BITFINEX_DIRECT_REST = 'https://api-pub.bitfinex.com/v2'
+
+function discoveryBackoffMs(failures: number): number {
+  const base = Math.min(300_000, 5_000 * 2 ** Math.min(6, Math.max(0, failures - 1)))
+  const jitter = Math.round(Math.random() * Math.min(2_500, base * 0.25))
+  return base + jitter
+}
+
+function classifyDiscoveryError(
+  label: string,
+  error: unknown,
+  priorFailures: number,
+  browserRestricted: boolean,
+): {
+  message: string
+  detail: string
+  kind: DiscoveryErrorKind
+  retryAt: number
+} {
+  if (error instanceof ExchangeError) {
+    const failures = priorFailures + 1
+    let kind: DiscoveryErrorKind = error.kind
+    let message = error.message
+    if (
+      failures >= 2 &&
+      (kind === 'timeout' || kind === 'network' || kind === 'outage')
+    ) {
+      kind = 'outage'
+      message = `${label} appears to be experiencing a temporary outage. Try again shortly.`
+    }
+    const retryAt =
+      error.retryAt > Date.now()
+        ? error.retryAt
+        : kind === 'cors' || kind === 'credentials'
+          ? Date.now() + 3_600_000
+          : Date.now() + discoveryBackoffMs(failures)
+    return { message, detail: error.detail || error.message, kind, retryAt }
+  }
+  const raw = error instanceof Error ? error.message : String(error)
+  const lower = raw.toLowerCase()
+  const failures = priorFailures + 1
+  if (browserRestricted || /cors|cross-origin|server proxy/i.test(raw)) {
+    return {
+      kind: 'cors',
+      message: `${label} blocks direct web browser requests (CORS). Available in Heartchart desktop and mobile apps.`,
+      detail: raw,
+      retryAt: Date.now() + 3_600_000,
+    }
+  }
+  if (/api key|api token|credential|unauthori/i.test(lower)) {
+    return {
+      kind: 'credentials',
+      message: `${label} requires an API key. Configure one in Application settings -> Exchanges.`,
+      detail: raw,
+      retryAt: Date.now() + 3_600_000,
+    }
+  }
+  if (/rate limit|too many requests|429/i.test(lower)) {
+    return {
+      kind: 'rate-limit',
+      message: `${label} is rate limited. Waiting before retrying.`,
+      detail: raw,
+      retryAt: Date.now() + Math.max(15_000, discoveryBackoffMs(failures)),
+    }
+  }
+  if (/timeout|timed out|in time/i.test(lower)) {
+    return {
+      kind: failures >= 2 ? 'outage' : 'timeout',
+      message:
+        failures >= 2
+          ? `${label} appears to be experiencing a temporary outage.`
+          : `${label} did not respond in time.`,
+      detail: raw,
+      retryAt: Date.now() + discoveryBackoffMs(failures),
+    }
+  }
+  const cleaned = extractErrorReason(raw)
+  const message =
+    cleaned && cleaned.length < raw.length
+      ? `${label}: ${cleaned}`
+      : raw.startsWith('{') || raw.startsWith('[')
+        ? `${label} returned an unexpected error.`
+        : raw
+  return {
+    kind: failures >= 2 ? 'outage' : 'network',
+    message,
+    detail: raw,
+    retryAt: Date.now() + discoveryBackoffMs(failures),
+  }
 }
 
 export type HubEvent =
@@ -96,6 +208,7 @@ export class ExchangeHub {
   private feeds = new Map<ExchangeId, ExchangeFeed>()
   private states = new Map<ExchangeId, FeedState>()
   private controllers = new Map<ExchangeId, AbortController>()
+  private discoverPromises = new Map<ExchangeId, Promise<void>>()
   private moreControllers = new Map<ExchangeId, AbortController>()
   private secondaryLoadedAt = new Map<ExchangeId, number>()
   private statControllers = new Map<ExchangeId, AbortController>()
@@ -196,18 +309,38 @@ export class ExchangeHub {
         'instruments.' + id,
         undefined,
       )
-      if (cached?.length)
-        this.instruments.set(
-          id,
-          cached.filter((row) => {
-            const parsed = parseMarketKey(row.key)
-            return (
-              parsed?.exchange === id &&
-              Array.isArray(row.timeframes) &&
-              row.timeframes.every(isInterval)
-            )
-          }),
-        )
+      if (cached?.length) {
+        const valid = cached.filter((row) => {
+          const parsed = parseMarketKey(row.key)
+          return (
+            parsed?.exchange === id &&
+            Array.isArray(row.timeframes) &&
+            row.timeframes.every(isInterval)
+          )
+        })
+        if (valid.length) {
+          this.instruments.set(id, valid)
+          const meta = read<{ updatedAt?: number } | undefined>(
+            'catalogMeta.' + id,
+            undefined,
+          )
+          const cachedAt = typeof meta?.updatedAt === 'number' ? meta.updatedAt : 0
+          const stale = !cachedAt || Date.now() - cachedAt > CATALOG_STALE_MS
+          this.discovery.set(id, {
+            loading: false,
+            loaded: false,
+            error: '',
+            detail: '',
+            errorKind: '',
+            updatedAt: cachedAt,
+            cached: true,
+            cachedAt,
+            stale,
+            failures: 0,
+            nextRetryAt: 0,
+          })
+        }
+      }
       const stats = read<Record<MarketKey, MarketStats>>('stats.' + id, {})
       for (const [key, value] of Object.entries(stats)) {
         const parsed = parseMarketKey(key)
@@ -322,12 +455,81 @@ export class ExchangeHub {
     }
   }
 
-  async discover(exchange: ExchangeId, force = false) {
+  private isBrowserRestricted(exchange: ExchangeId): boolean {
+    if (typeof window === 'undefined' || isNativeHttpAvailable()) return false
+    const provider = this.providers[exchange]
+    if (!provider || provider.capabilities.browserAccess !== 'restricted')
+      return false
+    if (exchange === 'bitfinex' && bitfinexRestBase() !== BITFINEX_DIRECT_REST)
+      return false
+    return true
+  }
+
+  async discover(exchange: ExchangeId, force = false): Promise<void> {
     if (this.closed || !this.enabled.has(exchange)) return
+    const existing = this.discoverPromises.get(exchange)
+    if (existing && !force) return existing
     const current = this.discovery.get(exchange)
-    if (current?.loading) return
-    if (current?.loaded && !force && Date.now() - current.updatedAt < 300000)
+    const now = Date.now()
+    if (current?.loading && !force) return
+    if (current?.loaded && !force && now - current.updatedAt < CATALOG_FRESH_MS)
       return
+    // Respect active rate-limit cooldowns even on manual retry to avoid worsening bans.
+    if (
+      current?.errorKind === 'rate-limit' &&
+      current.nextRetryAt &&
+      now < current.nextRetryAt
+    )
+      return
+    // Automatic discovery honours backoff / browser-restriction cooldowns.
+    if (!force && current?.nextRetryAt && now < current.nextRetryAt) return
+
+    const hasCached = (this.instruments.get(exchange)?.length ?? 0) > 0
+    const browserRestricted = this.isBrowserRestricted(exchange)
+    const provider = this.providers[exchange]
+
+    // Avoid firing doomed cross-origin requests from a web browser when we
+    // already know the provider omits CORS headers; report the limitation cleanly.
+    if (browserRestricted && !force) {
+      this.discovery.set(exchange, {
+        loading: false,
+        loaded: current?.loaded ?? false,
+        error: `${provider.label} blocks direct web browser requests (CORS). Available in Heartchart desktop and mobile apps.`,
+        detail:
+          provider.capabilities.notes ||
+          `${provider.label} REST endpoints do not send browser CORS headers.`,
+        errorKind: 'cors',
+        updatedAt: current?.updatedAt ?? now,
+        cached: hasCached,
+        cachedAt: current?.cachedAt ?? current?.updatedAt ?? 0,
+        stale: hasCached,
+        failures: (current?.failures ?? 0) + 1,
+        nextRetryAt: now + 3_600_000,
+        browserRestricted: true,
+      })
+      this.onEvent?.({ type: 'discovery', exchange })
+      return
+    }
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      this.discovery.set(exchange, {
+        loading: false,
+        loaded: current?.loaded ?? false,
+        error: `${provider.label} is offline. Waiting for network reconnection.`,
+        detail: 'Browser reports navigator.onLine === false.',
+        errorKind: 'offline',
+        updatedAt: current?.updatedAt ?? now,
+        cached: hasCached,
+        cachedAt: current?.cachedAt ?? current?.updatedAt ?? 0,
+        stale: hasCached,
+        failures: current?.failures ?? 0,
+        nextRetryAt: now + 15_000,
+        browserRestricted,
+      })
+      this.onEvent?.({ type: 'discovery', exchange })
+      return
+    }
+
     const controller = new AbortController()
     this.controllers.get(exchange)?.abort()
     this.controllers.set(exchange, controller)
@@ -335,71 +537,179 @@ export class ExchangeHub {
       loading: true,
       loaded: current?.loaded ?? false,
       error: '',
+      detail: current?.detail ?? '',
+      errorKind: '',
       updatedAt: current?.updatedAt ?? 0,
+      cached: hasCached,
+      cachedAt: current?.cachedAt ?? current?.updatedAt ?? 0,
+      stale: current?.stale ?? false,
+      failures: current?.failures ?? 0,
+      nextRetryAt: 0,
+      browserRestricted,
     })
     this.onEvent?.({ type: 'discovery', exchange })
-    try {
-      const result = await this.providers[exchange].discover(controller.signal)
-      if (controller.signal.aborted || this.closed) return
-      // Keep on-demand instruments that were resolved before this refresh, and
-      // keep a provider's secondary instruments (HIP-3) while they refresh in
-      // the background instead of briefly dropping them from the UI.
-      const extra = this.extras.get(exchange)
-      const previous = this.providers[exchange].discoverMore
-        ? (this.instruments.get(exchange) ?? []).filter(
-            (instrument) =>
-              !result.instruments.some((row) => row.key === instrument.key),
-          )
-        : []
-      const merged = [
-        ...result.instruments,
-        ...previous,
-        ...(extra?.size
-          ? [...extra.values()].filter(
+
+    let run: Promise<void> | undefined
+    run = (async () => {
+      try {
+        const result = await provider.discover(controller.signal)
+        if (controller.signal.aborted || this.closed) return
+        // Keep on-demand instruments that were resolved before this refresh, and
+        // keep a provider's secondary instruments (HIP-3) while they refresh in
+        // the background instead of briefly dropping them from the UI.
+        const extra = this.extras.get(exchange)
+        const previous = provider.discoverMore
+          ? (this.instruments.get(exchange) ?? []).filter(
               (instrument) =>
-                !result.instruments.some((row) => row.key === instrument.key) &&
-                !previous.some((row) => row.key === instrument.key),
+                !result.instruments.some((row) => row.key === instrument.key),
             )
-          : []),
-      ]
-      this.instruments.set(exchange, merged)
-      const keys = new Set(
-        merged.map((instrument) => instrument.key),
-      )
-      for (const key of [...this.stats.keys()])
-        if (key.startsWith(exchange + ':') && !keys.has(key))
-          this.stats.delete(key)
-      for (const [key, value] of Object.entries(result.stats))
-        if (keys.has(key))
-          this.stats.set(key, mergeStats(this.stats.get(key), value))
-      this.lastRefresh.set(exchange, Date.now())
-      this.discovery.set(exchange, {
-        loading: false,
-        loaded: true,
-        error: '',
-        updatedAt: Date.now(),
-      })
-      this.rebuildIndex()
-      save('instruments.' + exchange, result.instruments)
-      save('stats.' + exchange, {
-        ...read<Record<MarketKey, MarketStats>>('stats.' + exchange, {}),
-        ...Object.fromEntries(
-          Object.entries(result.stats).filter(([key]) => keys.has(key)),
-        ),
-      })
-      this.onEvent?.({ type: 'discovery', exchange })
-      this.onEvent?.({ type: 'markets', exchange })
-      this.onEvent?.({ type: 'stats', exchange })
-    } catch (error) {
-      if (controller.signal.aborted || this.closed) return
-      this.discovery.set(exchange, {
-        loading: false,
-        loaded: current?.loaded ?? false,
-        error: error instanceof Error ? error.message : String(error),
-        updatedAt: current?.updatedAt ?? Date.now(),
-      })
-      this.onEvent?.({ type: 'discovery', exchange })
+          : []
+        const merged = [
+          ...result.instruments,
+          ...previous,
+          ...(extra?.size
+            ? [...extra.values()].filter(
+                (instrument) =>
+                  !result.instruments.some((row) => row.key === instrument.key) &&
+                  !previous.some((row) => row.key === instrument.key),
+              )
+            : []),
+        ]
+        this.instruments.set(exchange, merged)
+        const keys = new Set(merged.map((instrument) => instrument.key))
+        for (const key of [...this.stats.keys()])
+          if (key.startsWith(exchange + ':') && !keys.has(key))
+            this.stats.delete(key)
+        for (const [key, value] of Object.entries(result.stats))
+          if (keys.has(key))
+            this.stats.set(key, mergeStats(this.stats.get(key), value))
+        const completedAt = Date.now()
+        this.lastRefresh.set(exchange, completedAt)
+        this.discovery.set(exchange, {
+          loading: false,
+          loaded: true,
+          error: '',
+          detail: '',
+          errorKind: '',
+          updatedAt: completedAt,
+          cached: false,
+          cachedAt: completedAt,
+          stale: false,
+          failures: 0,
+          nextRetryAt: 0,
+          browserRestricted: false,
+        })
+        this.rebuildIndex()
+        save('instruments.' + exchange, result.instruments)
+        save('catalogMeta.' + exchange, { updatedAt: completedAt })
+        save('stats.' + exchange, {
+          ...read<Record<MarketKey, MarketStats>>('stats.' + exchange, {}),
+          ...Object.fromEntries(
+            Object.entries(result.stats).filter(([key]) => keys.has(key)),
+          ),
+        })
+        this.onEvent?.({ type: 'discovery', exchange })
+        this.onEvent?.({ type: 'markets', exchange })
+        this.onEvent?.({ type: 'stats', exchange })
+      } catch (error) {
+        if (controller.signal.aborted || this.closed) return
+        const prior = this.discovery.get(exchange)
+        const cachedPresent = (this.instruments.get(exchange)?.length ?? 0) > 0
+        const classified = classifyDiscoveryError(
+          provider.label,
+          error,
+          prior?.failures ?? 0,
+          browserRestricted,
+        )
+        this.discovery.set(exchange, {
+          loading: false,
+          loaded: prior?.loaded ?? false,
+          error: classified.message,
+          detail: classified.detail,
+          errorKind: classified.kind,
+          updatedAt: prior?.updatedAt ?? Date.now(),
+          cached: cachedPresent,
+          cachedAt: prior?.cachedAt ?? prior?.updatedAt ?? 0,
+          stale: cachedPresent,
+          failures: (prior?.failures ?? 0) + 1,
+          nextRetryAt: classified.retryAt,
+          browserRestricted: classified.kind === 'cors' || browserRestricted,
+        })
+        this.onEvent?.({ type: 'discovery', exchange })
+      } finally {
+        if (this.discoverPromises.get(exchange) === run)
+          this.discoverPromises.delete(exchange)
+      }
+    })()
+
+    this.discoverPromises.set(exchange, run)
+    return run
+  }
+
+  /** Retries a single enabled provider immediately (respecting strict 429 cooldowns). */
+  async retryProvider(exchange: ExchangeId): Promise<void> {
+    return this.discover(exchange, true)
+  }
+
+  /** Retries all enabled providers that currently have errors or stale caches. */
+  async retryFailed(): Promise<void> {
+    const targets = [...this.enabled].filter((id) => {
+      const state = this.discovery.get(id)
+      if (!state) return true
+      if (state.loading) return false
+      if (state.errorKind === 'rate-limit' && state.nextRetryAt && Date.now() < state.nextRetryAt)
+        return false
+      return !!state.error || !!state.stale || !state.loaded
+    })
+    const queue = [...targets]
+    const workers = Math.max(1, Math.min(4, queue.length))
+    await Promise.all(
+      Array.from({ length: workers }, async () => {
+        for (;;) {
+          const exchange = queue.shift()
+          if (!exchange) return
+          await this.discover(exchange, true)
+        }
+      }),
+    )
+  }
+
+  /** Clears transient outage/offline cooldowns and re-discovers affected providers after reconnection. */
+  async recoverOnline(): Promise<void> {
+    if (this.closed) return
+    const toRetry: ExchangeId[] = []
+    for (const id of this.enabled) {
+      const state = this.discovery.get(id)
+      if (
+        state &&
+        (state.errorKind === 'offline' ||
+          state.errorKind === 'timeout' ||
+          state.errorKind === 'outage' ||
+          state.errorKind === 'network' ||
+          state.stale)
+      ) {
+        this.discovery.set(id, {
+          ...state,
+          nextRetryAt: 0,
+          failures: 0,
+        })
+        toRetry.push(id)
+      }
+      const feed = this.feeds.get(id)
+      if (feed && (feed.state === 'Offline' || feed.state === 'Reconnecting'))
+        feed.reconnect()
     }
+    const queue = [...toRetry]
+    const workers = Math.max(1, Math.min(4, queue.length))
+    await Promise.all(
+      Array.from({ length: workers }, async () => {
+        for (;;) {
+          const exchange = queue.shift()
+          if (!exchange) return
+          await this.discover(exchange, true)
+        }
+      }),
+    )
   }
 
   /**

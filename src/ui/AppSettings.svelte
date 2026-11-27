@@ -46,7 +46,7 @@
   import { assetClassLabel } from '../lib/exchanges/identity'
   import { parseBackup } from '../lib/backup'
   import { exportBackup, replaceBackup, type SavedBars } from '../lib/storage'
-  import { nativeApp, nativeDesktop, showNativeAbout } from '../lib/platform'
+  import { nativeApp, nativeDesktop, isNativeHttpAvailable, showNativeAbout } from '../lib/platform'
   import packageInfo from '../../package.json' with { type: 'json' }
   import NativeUpdates from './NativeUpdates.svelte'
   let {
@@ -449,7 +449,12 @@
                 : markets.filter((market) => market.exchange === id).length +
                   ' markets · ' +
                   provider.capabilities.pageSize +
-                  ' candles/request'}
+                  ' candles/request' +
+                  (info?.stale
+                    ? ' · cached (stale)'
+                    : info?.updatedAt
+                      ? ' · updated ' + new Date(info.updatedAt).toLocaleTimeString()
+                      : '')}
             </p>
             <p class="exchange-caps">
               {capabilitiesText(provider.capabilities)}
@@ -474,14 +479,57 @@
               {:else if provider.capabilities.credentials === 'optional-key'}
                 · optional API key
               {:else if provider.capabilities.browserAccess === 'restricted'}
-                · browser access restricted
+                · {isNativeHttpAvailable()
+                  ? 'native scoped HTTPS'
+                  : 'browser CORS restricted'}
               {/if}
             </p>
             {#if info?.error}<p class="exchange-error">{info.error}</p>{/if}
-            {#if provider.capabilities.notes}
-              <p class="exchange-caps provider-note">
-                {provider.capabilities.notes}
-              </p>
+            {#if info?.detail || provider.capabilities.notes || info?.failures}
+              <details class="provider-diagnostics">
+                <summary>Technical diagnostics</summary>
+                <dl class="diag-grid">
+                  <dt>Transport</dt>
+                  <dd>
+                    {provider.capabilities.browserAccess === 'restricted'
+                      ? isNativeHttpAvailable()
+                        ? 'Scoped native HTTPS + WebSocket'
+                        : 'Browser CORS blocked (REST requires native app)'
+                      : 'Direct browser HTTPS + WebSocket'}
+                  </dd>
+                  <dt>Status</dt>
+                  <dd>
+                    {info?.loading
+                      ? 'Discovering'
+                      : info?.errorKind
+                        ? info.errorKind
+                        : info?.stale
+                          ? 'Cached (stale)'
+                          : info?.loaded
+                            ? 'Connected'
+                            : enabled
+                              ? 'Idle'
+                              : 'Disabled'}
+                    {#if info?.failures} ({info.failures} consecutive failure{info.failures === 1 ? '' : 's'}){/if}
+                  </dd>
+                  {#if info?.cachedAt}
+                    <dt>Last live catalog</dt>
+                    <dd>{new Date(info.cachedAt).toLocaleString()}</dd>
+                  {/if}
+                  {#if info?.nextRetryAt && info.nextRetryAt > Date.now()}
+                    <dt>Cooldown until</dt>
+                    <dd>{new Date(info.nextRetryAt).toLocaleTimeString()}</dd>
+                  {/if}
+                  {#if info?.detail}
+                    <dt>Last error detail</dt>
+                    <dd class="diag-mono">{info.detail}</dd>
+                  {/if}
+                  {#if provider.capabilities.notes}
+                    <dt>Adapter notes</dt>
+                    <dd>{provider.capabilities.notes}</dd>
+                  {/if}
+                </dl>
+              </details>
             {/if}
             {#if (provider.capabilities.credentialFields ?? []).length}
               <div class="credential-form">
@@ -774,6 +822,41 @@
     font-size: 12px;
     color: #e67484;
   }
+  .provider-diagnostics {
+    margin-top: 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .provider-diagnostics summary {
+    cursor: pointer;
+    user-select: none;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .diag-grid {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 10px;
+    margin: 6px 0 0;
+    padding: 8px;
+    border: 1px solid var(--edge);
+    border-radius: 6px;
+    background: color-mix(in srgb, currentColor 2.5%, transparent);
+  }
+  .diag-grid dt {
+    color: var(--muted);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .diag-grid dd {
+    margin: 0;
+    min-width: 0;
+    word-break: break-word;
+  }
+  .diag-mono {
+    font-family: var(--mono);
+    font-size: 10px;
+  }
   .exchange-actions {
     display: flex;
     gap: 14px;
@@ -791,9 +874,6 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     opacity: 0.75;
-  }
-  .provider-note {
-    opacity: 0.55;
   }
   .latency-tag {
     display: inline-block;

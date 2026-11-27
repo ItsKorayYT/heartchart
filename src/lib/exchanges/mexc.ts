@@ -2,6 +2,7 @@ import { ExchangeHttp, number, query } from './http'
 import { bar, candleWindow } from './common'
 import { marketKey } from './identity'
 import { snapshotBook } from './book'
+import { ChannelSocket } from '../stream'
 import {
   decimalsFromStep,
   durationMs,
@@ -816,50 +817,207 @@ export class MexcProvider implements ExchangeProvider {
   }
 
   createFeed(handlers: FeedHandlers): ExchangeFeed {
-    return new OfflineFeed(handlers)
+    return new MexcContractFeed(handlers)
   }
 }
 
-/**
- * MEXC cannot be reached from a browser (see the provider notes). The feed
- * still implements the contract: it settles on `Offline`, reports that state
- * once, and every subscription is an inert no-op. Nothing here throws.
- */
-class OfflineFeed implements ExchangeFeed {
-  state: FeedState = 'Offline'
-  private closed = false
+const CONTRACT_WS = 'wss://contract.mexc.com/edge'
 
-  constructor(handlers: FeedHandlers) {
-    setTimeout(() => {
-      if (!this.closed) handlers.state('Offline')
-    }, 0)
+/**
+ * Live WebSocket feed for MEXC perpetual contracts (`wss://contract.mexc.com/edge`).
+ * Spot subscriptions remain safe no-ops because MEXC spot WS market channels
+ * require protobuf binary decoding; spot instruments continue to poll REST.
+ */
+class MexcContractFeed implements ExchangeFeed {
+  state: FeedState = 'Idle'
+  private socket: ChannelSocket
+
+  constructor(private handlers: FeedHandlers) {
+    this.socket = new ChannelSocket({
+      name: 'MEXC',
+      url: CONTRACT_WS,
+      heartbeatMs: 15000,
+      staleMs: 45000,
+      batchSize: 20,
+      subscribePayload: (natives) => this.messages('sub', natives),
+      unsubscribePayload: (natives) => this.messages('unsub', natives),
+      heartbeat: () => ({ method: 'ping' }),
+      decode: (message) => this.decode(message),
+      onState: (state) => {
+        this.state = state
+        this.handlers.state(state)
+      },
+      onRecovered: () => this.handlers.recovered(),
+    })
+  }
+
+  private messages(prefix: 'sub' | 'unsub', natives: string[]) {
+    return natives.flatMap((native) => {
+      const [kind, symbol, extra] = native.split('|')
+      if (!kind || !symbol) return []
+      if (kind === 'kline' && extra)
+        return [{ method: `${prefix}.kline`, param: { symbol, interval: extra } }]
+      if (kind === 'depth.full')
+        return [{ method: `${prefix}.depth.full`, param: { symbol, limit: 20 } }]
+      return [{ method: `${prefix}.${kind}`, param: { symbol } }]
+    })
+  }
+
+  private decode(message: unknown): { key: string; data: unknown }[] | null {
+    const frame = message as {
+      channel?: string
+      symbol?: string
+      data?: Record<string, unknown> | unknown[]
+    }
+    if (!frame?.channel || !frame.symbol || !frame.data) return null
+    switch (frame.channel) {
+      case 'push.ticker':
+        return [{ key: `ticker|${frame.symbol}`, data: frame.data }]
+      case 'push.deal':
+        return [{ key: `deal|${frame.symbol}`, data: frame.data }]
+      case 'push.depth.full':
+        return [{ key: `depth.full|${frame.symbol}`, data: frame.data }]
+      case 'push.kline': {
+        const interval =
+          !Array.isArray(frame.data) && typeof frame.data.interval === 'string'
+            ? frame.data.interval
+            : ''
+        return interval
+          ? [{ key: `kline|${frame.symbol}|${interval}`, data: frame.data }]
+          : null
+      }
+      default:
+        return null
+    }
   }
 
   subscribeCandles(
-    _instrument: Instrument,
-    _interval: Interval,
-    _cb: (candle: Candle) => void,
+    instrument: Instrument,
+    interval: Interval,
+    cb: (candle: Candle) => void,
   ) {
-    return () => {}
+    if (instrument.type !== 'perp') return () => {}
+    const symbol = instrument.streamSymbol ?? instrument.symbol
+    const code = contractInterval[interval]
+    if (!symbol || !code) return () => {}
+    const native = `kline|${symbol}|${code}`
+    return this.socket.subscribe(native, native, (raw) => {
+      const row = raw as {
+        t?: unknown
+        o?: unknown
+        h?: unknown
+        l?: unknown
+        c?: unknown
+        q?: unknown
+      }
+      const sec = number(row.t)
+      const candle =
+        sec !== undefined
+          ? bar(sec * 1000, row.o, row.h, row.l, row.c, row.q, 0)
+          : null
+      if (candle) cb(candle)
+    })
   }
 
-  subscribeTrades(_instrument: Instrument, _cb: (trades: Trade[]) => void) {
-    return () => {}
+  subscribeTrades(instrument: Instrument, cb: (trades: Trade[]) => void) {
+    if (instrument.type !== 'perp') return () => {}
+    const symbol = instrument.streamSymbol ?? instrument.symbol
+    if (!symbol) return () => {}
+    const multiplier = instrument.contractSize > 0 ? instrument.contractSize : 1
+    const native = `deal|${symbol}`
+    return this.socket.subscribe(native, native, (raw) => {
+      const rows = Array.isArray(raw) ? raw : [raw]
+      const trades: Trade[] = []
+      for (const item of rows) {
+        const row = item as {
+          p?: unknown
+          v?: unknown
+          T?: unknown
+          t?: unknown
+          i?: unknown
+        }
+        const price = number(row.p)
+        const size = number(row.v)
+        const time = number(row.t)
+        if (price === undefined || size === undefined || time === undefined)
+          continue
+        trades.push({
+          id: String(row.i ?? time + ':' + price),
+          price,
+          size: size * multiplier,
+          side: row.T === 1 ? 'buy' : 'sell',
+          time,
+        })
+      }
+      if (trades.length) cb(trades)
+    })
   }
 
-  subscribeBook(_instrument: Instrument, _cb: (book: OrderBook) => void) {
-    return () => {}
+  subscribeBook(instrument: Instrument, cb: (book: OrderBook) => void) {
+    if (instrument.type !== 'perp') return () => {}
+    const symbol = instrument.streamSymbol ?? instrument.symbol
+    if (!symbol) return () => {}
+    const multiplier = instrument.contractSize > 0 ? instrument.contractSize : 1
+    const native = `depth.full|${symbol}`
+    return this.socket.subscribe(native, native, (raw) => {
+      const row = raw as {
+        bids?: [number, number, number][]
+        asks?: [number, number, number][]
+        timestamp?: number
+      }
+      cb(
+        snapshotBook(
+          row.bids?.map(([p, s]) => [String(p), String(s)] as [string, string]),
+          row.asks?.map(([p, s]) => [String(p), String(s)] as [string, string]),
+          number(row.timestamp) ?? Date.now(),
+          multiplier,
+        ),
+      )
+    })
   }
 
-  subscribeStats(_instrument: Instrument, _cb: (stats: MarketStats) => void) {
-    return () => {}
+  subscribeStats(instrument: Instrument, cb: (stats: MarketStats) => void) {
+    if (instrument.type !== 'perp') return () => {}
+    const symbol = instrument.streamSymbol ?? instrument.symbol
+    if (!symbol) return () => {}
+    const multiplier = instrument.contractSize > 0 ? instrument.contractSize : 1
+    const native = `ticker|${symbol}`
+    return this.socket.subscribe(native, native, (raw) => {
+      const row = raw as ContractTicker & { lower24Price?: number }
+      const stats: MarketStats = { updatedAt: number(row.timestamp) ?? Date.now() }
+      stats.price = number(row.lastPrice)
+      stats.markPrice = number(row.fairPrice)
+      stats.indexPrice = number(row.indexPrice)
+      stats.bidPrice = number(row.bid1)
+      stats.askPrice = number(row.ask1)
+      stats.high24h = number(row.high24Price)
+      stats.low24h = number(row.low24Price ?? row.lower24Price)
+      const change = number(row.riseFallRate)
+      if (change !== undefined) stats.changePct = change * 100
+      const vol = number(row.volume24)
+      if (vol !== undefined) stats.baseVolume24h = vol * multiplier
+      stats.quoteVolume24h = number(row.amount24)
+      stats.fundingRate = number(row.fundingRate)
+      const hold = number(row.holdVol)
+      if (hold !== undefined) {
+        const base = hold * multiplier
+        stats.openInterestContracts = hold
+        stats.openInterest = base
+        const ref = stats.markPrice ?? stats.price
+        if (ref !== undefined) {
+          stats.openInterestValue = base * ref
+          stats.openInterestUsd = base * ref
+        }
+      }
+      if (Object.keys(stats).length > 1) cb(stats)
+    })
   }
 
   reconnect() {
-    /* no socket to reopen */
+    this.socket.reconnect()
   }
 
   close() {
-    this.closed = true
+    this.socket.close()
   }
 }

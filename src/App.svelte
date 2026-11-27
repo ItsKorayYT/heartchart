@@ -2407,6 +2407,7 @@
       ></button>
       <div
         class="dialog"
+        class:market-dialog={modal === 'markets'}
         class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts' || modal === 'synthetics' || modal === 'analytics' || modal === 'compare' || modal === 'flow'}
         class:screener-dialog={modal === 'screener'}
         class:strategy-dialog={modal === 'strategies'}
@@ -2428,6 +2429,11 @@
                 enabled={options.enabled}
                 discovery={session?.discoveries ?? emptyDiscoveries}
                 discover={() => session?.ensureDiscovery()}
+                retry={(id) => session?.retryDiscovery(id)}
+                openSettings={() => {
+                  appGroup = 'Exchanges'
+                  void open('application')
+                }}
                 loadSecondary={() => void session?.hub.ensureSecondary()}
                 hub={session?.hub}
                 toggle={toggleWatch}

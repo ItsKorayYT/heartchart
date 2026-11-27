@@ -1,4 +1,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::Serialize;
+use std::time::Duration;
 use tauri::async_runtime::Mutex;
 #[cfg(desktop)]
 use tauri::Manager;
@@ -6,6 +8,175 @@ use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_fs::{FsExt, OpenOptions};
 use tauri_plugin_opener::OpenerExt;
+
+struct MarketHttp(reqwest::Client);
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MarketHttpResponse {
+    status: u16,
+    retry_after: Option<String>,
+    body: String,
+}
+
+const MAX_MARKET_URL_BYTES: usize = 2048;
+const MAX_MARKET_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+const ALLOWED_PUBLIC_MARKET_ENDPOINTS: &[(&str, &[&str])] = &[
+    (
+        "futures.kraken.com",
+        &["/derivatives/api/v3/", "/api/charts/v1/"],
+    ),
+    ("api.mexc.com", &["/api/v3/"]),
+    ("contract.mexc.com", &["/api/v1/contract/"]),
+    ("api.kucoin.com", &["/api/v1/", "/api/ua/v2/market/"]),
+    ("api-futures.kucoin.com", &["/api/v1/"]),
+    ("www.deribit.com", &["/api/v2/public/"]),
+    ("api-pub.bitfinex.com", &["/v2/"]),
+    ("eodhd.com", &["/api/"]),
+];
+
+fn validate_public_market_url(raw: &str) -> Result<Url, String> {
+    if raw.is_empty() || raw.len() > MAX_MARKET_URL_BYTES {
+        return Err("Market data URL length is out of bounds.".into());
+    }
+    let url = Url::parse(raw).map_err(|_| "Invalid market data URL.".to_string())?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("Only plain HTTPS public market-data endpoints are permitted.".into());
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| "Missing market-data host.".to_string())?
+        .to_ascii_lowercase();
+    let path = url.path();
+    let lower_path = path.to_ascii_lowercase();
+    if path.contains('\\')
+        || lower_path.contains("%2e")
+        || lower_path.contains("%2f")
+        || lower_path.contains("%5c")
+        || url
+            .path_segments()
+            .is_none_or(|mut segs| segs.any(|segment| segment == "." || segment == ".."))
+    {
+        return Err("Path traversal is not permitted in market-data URLs.".into());
+    }
+    let allowed = ALLOWED_PUBLIC_MARKET_ENDPOINTS
+        .iter()
+        .find(|(allowed_host, _)| *allowed_host == host)
+        .is_some_and(|(_, prefixes)| prefixes.iter().any(|prefix| path.starts_with(prefix)));
+    if !allowed {
+        return Err("Host or path is outside the permitted public market-data scope.".into());
+    }
+    Ok(url)
+}
+
+#[cfg(target_os = "android")]
+fn load_android_system_certs() -> Vec<reqwest::Certificate> {
+    let mut certs = Vec::new();
+    for dir in [
+        "/apex/com.android.conscrypt/cacerts",
+        "/system/etc/security/cacerts",
+    ] {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let Ok(bytes) = std::fs::read(entry.path()) else {
+                continue;
+            };
+            if let Ok(bundle) = reqwest::Certificate::from_pem_bundle(&bytes) {
+                certs.extend(bundle);
+            } else if let Ok(cert) = reqwest::Certificate::from_pem(&bytes) {
+                certs.push(cert);
+            } else if let Ok(cert) = reqwest::Certificate::from_der(&bytes) {
+                certs.push(cert);
+            }
+        }
+        if !certs.is_empty() {
+            break;
+        }
+    }
+    certs
+}
+
+fn build_market_http() -> reqwest::Client {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    #[allow(unused_mut)]
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(10))
+        .user_agent(concat!("Heartchart/", env!("CARGO_PKG_VERSION")));
+    #[cfg(target_os = "android")]
+    {
+        let certs = load_android_system_certs();
+        if !certs.is_empty() {
+            builder = builder.tls_certs_only(certs);
+        }
+    }
+    builder
+        .build()
+        .expect("failed to initialize Heartchart public market-data HTTP client")
+}
+
+#[tauri::command]
+async fn fetch_public_market_data(
+    url: String,
+    timeout_ms: Option<u64>,
+    client: tauri::State<'_, MarketHttp>,
+) -> Result<MarketHttpResponse, String> {
+    let parsed = validate_public_market_url(&url)?;
+    let timeout = Duration::from_millis(timeout_ms.unwrap_or(15_000).clamp(1_000, 30_000));
+    let mut response = client
+        .0
+        .get(parsed)
+        .header(reqwest::header::ACCEPT, "application/json")
+        .timeout(timeout)
+        .send()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                "timeout: The provider did not respond in time.".to_string()
+            } else if error.is_connect() {
+                "network: Could not reach the provider over HTTPS.".to_string()
+            } else {
+                format!("network: {error}")
+            }
+        })?;
+    let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|error| {
+            if error.is_timeout() {
+                "timeout: The provider timed out while streaming the response.".to_string()
+            } else {
+                format!("network: {error}")
+            }
+        })?
+    {
+        if bytes.len().saturating_add(chunk.len()) > MAX_MARKET_RESPONSE_BYTES {
+            return Err("Response exceeded the 16 MiB public market-data limit.".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let body = String::from_utf8(bytes)
+        .map_err(|_| "The provider returned non-UTF-8 response data.".to_string())?;
+    Ok(MarketHttpResponse {
+        status,
+        retry_after,
+        body,
+    })
+}
 
 #[tauri::command]
 async fn save_export(
@@ -211,7 +382,8 @@ pub fn run() {
                 .open_js_links_on_click(false)
                 .build(),
         )
-        .manage(Mutex::new(()));
+        .manage(Mutex::new(()))
+        .manage(MarketHttp(build_market_http()));
     #[cfg(desktop)]
     let builder = {
         use tauri_plugin_window_state::{Builder, StateFlags};
@@ -226,7 +398,8 @@ pub fn run() {
             save_export,
             about,
             open_external,
-            updates_enabled
+            updates_enabled,
+            fetch_public_market_data
         ])
         .setup(|app| {
             #[cfg(desktop)]
@@ -268,7 +441,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_app_origin, Url};
+    use super::{is_app_origin, validate_public_market_url, Url};
 
     #[test]
     fn production_navigation_accepts_only_the_app_origins() {
@@ -286,6 +459,45 @@ mod tests {
             "file:///index.html",
         ] {
             assert!(!is_app_origin(&Url::parse(remote).unwrap(), None));
+        }
+    }
+
+    #[test]
+    fn public_market_http_allows_only_scoped_endpoints() {
+        for allowed in [
+            "https://futures.kraken.com/derivatives/api/v3/instruments",
+            "https://futures.kraken.com/api/charts/v1/trade/PF_XBTUSD/1h?from=1&to=2",
+            "https://api.mexc.com/api/v3/exchangeInfo",
+            "https://contract.mexc.com/api/v1/contract/detail",
+            "https://api.kucoin.com/api/v1/symbols",
+            "https://api.kucoin.com/api/ua/v2/market/open-interest?symbol=XBTUSDTM",
+            "https://api-futures.kucoin.com/api/v1/contracts/active",
+            "https://www.deribit.com/api/v2/public/get_tradingview_chart_data?instrument_name=BTC-PERPETUAL",
+            "https://api-pub.bitfinex.com/v2/conf/pub:list:pair:exchange",
+            "https://eodhd.com/api/eod/AAPL.US?api_token=demo&fmt=json",
+        ] {
+            assert!(
+                validate_public_market_url(allowed).is_ok(),
+                "expected allowed URL: {allowed}"
+            );
+        }
+        for rejected in [
+            "http://api.mexc.com/api/v3/exchangeInfo",
+            "https://api.mexc.com:8443/api/v3/exchangeInfo",
+            "https://user:pass@api.mexc.com/api/v3/exchangeInfo",
+            "https://api.mexc.com/api/v3/exchangeInfo#frag",
+            "https://example.com/api/v3/exchangeInfo",
+            "https://www.deribit.com/api/v2/private/get_account_summary",
+            "https://futures.kraken.com/derivatives/api/v3/../../private/orders",
+            "https://futures.kraken.com/derivatives/api/v3/%2e%2e/private",
+            "https://api.kucoin.com/api/v2/accounts",
+            "https://127.0.0.1/api/v3/exchangeInfo",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                validate_public_market_url(rejected).is_err(),
+                "expected rejected URL: {rejected}"
+            );
         }
     }
 }

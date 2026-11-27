@@ -134,10 +134,10 @@ export class KrakenFuturesProvider implements ExchangeProvider {
     orderBook: 'sequenced' as const,
     assetClasses: ['crypto' as const],
     latency: 'realtime' as const,
-    browserAccess: 'direct' as const,
+    browserAccess: 'restricted' as const,
     credentials: 'none' as const,
     delayed: false,
-    notes: 'Public futures market data. Open-interest history is not published; only current OI.',
+    notes: 'Public futures REST (futures.kraken.com) returns an empty Access-Control-Allow-Origin header, so web browsers block direct REST requests. Heartchart desktop and mobile apps use scoped native HTTPS for full discovery, historical candles, order book and funding history; WebSocket streams work everywhere. Open-interest history is not published; only current OI.',
   }
   private http = new ExchangeHttp('Kraken Derivatives', 70, 20000)
   private keys = new Map<string, string>()
