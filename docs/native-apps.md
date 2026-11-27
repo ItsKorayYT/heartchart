@@ -8,6 +8,13 @@ The default edition uses the identifier `app.heartchart.terminal`. Treat the ide
 
 Use Node 22, npm from that Node installation, and current stable Rust (1.93 or newer). Install Java 21 for Android. Run these commands from the repository root.
 
+On the original Windows build host, select the installed portable Node 22.23.5 for the current PowerShell session.
+
+```powershell
+$env:Path = "$env:LOCALAPPDATA\heartchart-tools\node-v22.23.5-win-x64;$env:Path"
+node --version
+```
+
 | Target | Commands | Output |
 | --- | --- | --- |
 | Web and PWA | `npm ci`, `npm run build`, `npm run preview -- --port 4173 --strictPort` | `dist/` |
@@ -53,3 +60,5 @@ Heartchart Trade can reuse this build and frontend from a separate Tauri configu
 ## Generated files
 
 Keep `dist/`, `dist-native/`, `release-artifacts/`, `src-tauri/target/`, generated iOS projects and Android Gradle build/cache directories out of Git. The Android Gradle wrapper and project source are committed. To free space, run `cargo clean --manifest-path src-tauri/Cargo.toml` after the build finishes. Run the Android wrapper's `clean` task from `src-tauri/gen/android` for Gradle outputs, and remove only the specific ignored output directories you no longer need. Preserve any setup executables, APKs and checksums you intend to distribute before cleaning.
+
+On the Windows test host, `.qa/android-sdk`, `.qa/cargo-mobile`, and `.qa/gradle` contain the local Android SDK and build caches. `.qa/native-verification` holds the install test screenshots and measurements.
