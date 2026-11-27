@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#09090b">
+    <meta name="description" content="Download Heartchart, the free multi-exchange charting terminal.">
+    <link rel="icon" href="/mark.svg" type="image/svg+xml">
+    <title>Download Heartchart</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="Heartchart web app">
+        <img src="/mark.svg" width="28" height="28" alt=""> Heartchart
+      </a>
+      <a href="/">Open web app ↗</a>
+    </header>
+    <main>
+      <section class="intro" aria-labelledby="title">
+        <p class="version">Heartchart <span id="version"></span></p>
+        <h1 id="title">Download Heartchart</h1>
+        <p class="description">Chart live markets, test strategies and organize your trading workspace in a free app for desktop and mobile.</p>
+        <a id="recommended" class="primary" href="/">Open web app</a>
+        <p id="recommendation-note" class="muted">Looking for packages for this device…</p>
+      </section>
+      <section class="platforms" aria-labelledby="platform-heading">
+        <h2 id="platform-heading">Choose your platform</h2>
+        <nav id="platform-nav" aria-label="Download platforms"></nav>
+        <div id="packages" aria-live="polite"></div>
+      </section>
+      <section class="notes" aria-labelledby="notes-heading">
+        <h2 id="notes-heading">Release notes</h2>
+        <ul id="release-notes"></ul>
+      </section>
+    </main>
+    <script type="module" src="/src/downloads.ts"></script>
+  </body>
+</html>

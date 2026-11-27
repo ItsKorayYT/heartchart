@@ -1,0 +1,109 @@
+name: Native desktop packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v6
+        with:
+          name: heartchart-web
+          path: dist/
+          if-no-files-found: error
+
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: windows
+            target: x86_64-pc-windows-msvc
+            arch: x64
+            bundles: nsis
+          - runner: macos-15
+            platform: macos
+            target: aarch64-apple-darwin
+            arch: arm64
+            bundles: dmg
+          - runner: macos-15-intel
+            platform: macos
+            target: x86_64-apple-darwin
+            arch: x64
+            bundles: dmg
+          - runner: ubuntu-22.04
+            platform: linux
+            target: x86_64-unknown-linux-gnu
+            arch: x64
+            bundles: appimage,deb
+          - runner: ubuntu-22.04-arm
+            platform: linux
+            target: aarch64-unknown-linux-gnu
+            arch: arm64
+            bundles: appimage,deb
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - name: Linux packaging dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2
+      - run: rustup update stable
+      - run: rustup target add "${{ matrix.target }}"
+      - run: npm ci
+      - run: npm run native -- build --ci --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}" -- --locked
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+      - name: Stage packages and checksums
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          TARGET: ${{ matrix.target }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          bundle="src-tauri/target/$TARGET/release/bundle"
+          case "$PLATFORM" in
+            windows)
+              setup=("$bundle"/nsis/*-setup.exe)
+              npm run release:manifest -- --artifact "windows:$ARCH:installer:Unsigned=${setup[0]}" \
+                --artifact "windows:$ARCH:standalone:Unsigned=src-tauri/target/$TARGET/release/heartchart.exe"
+              ;;
+            macos)
+              dmg=("$bundle"/dmg/*.dmg)
+              npm run release:manifest -- --artifact "macos:$ARCH:dmg:Not notarized=${dmg[0]}"
+              ;;
+            linux)
+              appimage=("$bundle"/appimage/*.AppImage)
+              deb=("$bundle"/deb/*.deb)
+              npm run release:manifest -- --artifact "linux:$ARCH:appimage:Unsigned=${appimage[0]}" \
+                --artifact "linux:$ARCH:deb:Unsigned=${deb[0]}"
+              ;;
+          esac
+      - uses: actions/upload-artifact@v6
+        with:
+          name: heartchart-${{ matrix.platform }}-${{ matrix.arch }}
+          path: release-artifacts/downloads/
+          if-no-files-found: error

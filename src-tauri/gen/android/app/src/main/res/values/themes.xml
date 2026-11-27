@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.heartchart" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/heartchart_background</item>
+    </style>
+    <style name="Theme.heartchart.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/heartchart_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.heartchart</item>
+    </style>
+</resources>

@@ -1,0 +1,14 @@
+{
+  "identifier": "main",
+  "description": "Local Heartchart window",
+  "windows": ["main"],
+  "permissions": [
+    "allow-save-export",
+    "allow-about",
+    "allow-open-external",
+    "clipboard-manager:allow-write-text",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-notify"
+  ]
+}

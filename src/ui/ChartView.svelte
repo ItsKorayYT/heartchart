@@ -60,6 +60,7 @@
     Settings2,
   } from '@lucide/svelte'
   import { exportCharts } from '../lib/export-chart'
+  import { copyText, saveFile } from '../lib/platform'
   import CustomSeries from './charting/CustomSeries.svelte'
   import ComparisonOverlay from './charting/ComparisonOverlay.svelte'
   import ProfilesLayer from './charting/ProfilesLayer.svelte'
@@ -779,7 +780,7 @@
       )
     menu = null
   }
-  export function csv() {
+  export async function csv() {
     if (!chart || status.kind === 'loading') return
     const synthetic = instrument.synthetic
     const transformed = capabilities.transformed
@@ -796,21 +797,16 @@
           b.volume,
         ]).join(','),
       )
-    const url = URL.createObjectURL(
-      new Blob([[synthetic ? 'UTC,Value' : 'UTC,Open,High,Low,Close,Volume', ...rows].join('\n')], {
-        type: 'text/csv',
-      }),
-    )
-    const a = document.createElement('a')
-    a.href = url
-    a.download =
+    const name =
       instrument.display.replace(/[^a-z0-9]+/gi, '-') +
       '-' +
       interval +
       (transformed ? '-source' : '') +
       '.csv'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return saveFile(name, new Blob(
+      [[synthetic ? 'UTC,Value' : 'UTC,Open,High,Low,Close,Volume', ...rows].join('\n')],
+      { type: 'text/csv' },
+    ))
   }
   export function syncCross(timestamp?: number) {
     if (!chart) return
@@ -942,7 +938,7 @@
   }
   async function copy(value: string) {
     try {
-      await navigator.clipboard.writeText(value)
+      await copyText(value)
       menu = null
     } catch {
       contextError = 'Clipboard unavailable. ' + value

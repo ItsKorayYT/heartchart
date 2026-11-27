@@ -41,6 +41,7 @@
   import { durationMs, intervals, mergeCandles } from '../../lib/market'
   import type { Candle, Interval } from '../../lib/market'
   import { download, read, save } from '../../lib/storage'
+  import { saveFile } from '../../lib/platform'
   import { instrumentSnapshot, maxSavedRuns, storageKeys } from '../../lib/trading/store'
   import { accountCurrencies, simulationEngineVersion } from '../../lib/trading/types'
   import type { AccountCurrency, FundingPoint } from '../../lib/trading/types'
@@ -807,23 +808,13 @@
 
   function exportJson() {
     if (!result) return
-    download(`${fileStem()}.json`, result)
+    void download(`${fileStem()}.json`, result).catch((error) => flash(String(error)))
   }
 
-  /**
-   * CSV export. `download()` in lib/storage serialises JSON only, so the CSV
-   * export uses the same Blob/anchor pattern ChartView already uses.
-   */
   function exportCsv() {
     if (!result) return
-    const url = URL.createObjectURL(
-      new Blob([tradesToCsv(result.trades)], { type: 'text/csv' }),
-    )
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `${fileStem()}-trades.csv`
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(url), 3000)
+    const csv = new Blob([tradesToCsv(result.trades)], { type: 'text/csv' })
+    void saveFile(`${fileStem()}-trades.csv`, csv).catch((error) => flash(String(error)))
   }
 
   // -- lifecycle / side effects --------------------------------------------

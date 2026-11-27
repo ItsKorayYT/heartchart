@@ -78,6 +78,7 @@
   import { defaults, type Study, type Appearance } from './lib/studies'
   import { read, save } from './lib/storage'
   import { exportCharts, type Capture } from './lib/export-chart'
+  import { nativeApp, nativeDesktop, nativeMobile, nativeNotificationPermission, openNativeLink, sendNativeNotification } from './lib/platform'
   import ChartSettings from './ui/ChartSettings.svelte'
   import ComparisonSettings from './ui/charting/ComparisonSettings.svelte'
   import OrderFlowPanel from './ui/charting/OrderFlowPanel.svelte'
@@ -240,6 +241,7 @@
     timeframeMessage = $state('')
   let studyId = $state(''),
     appGroup = $state('Appearance'),
+    nativeUpdateBusy = $state(false),
     toast = $state(''),
     toastTimer: ReturnType<typeof setTimeout>
   let alerts = $state.raw(alertList(read<unknown>('alerts', []), isPriceAlert)),
@@ -247,7 +249,7 @@
     alertSound = $state(read('alertSound', false)),
     alertNotifications = $state(read('alertNotifications', false)),
     notificationPermission = $state<NotificationPermission | 'unsupported'>(
-      typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
+      nativeApp ? 'default' : typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
     ),
     alertLevel = $state<number | undefined>(),
     alertMarket = $state('')
@@ -637,9 +639,11 @@
       alertNotifications = false
       return
     }
-    if (typeof Notification === 'undefined') return
+    if (!nativeApp && typeof Notification === 'undefined') return
     try {
-      notificationPermission = await Notification.requestPermission()
+      notificationPermission = nativeApp
+        ? await nativeNotificationPermission(true)
+        : await Notification.requestPermission()
       alertNotifications = notificationPermission === 'granted'
     } catch {
       alertNotifications = false
@@ -658,7 +662,10 @@
       tone.start()
       tone.stop(audio.currentTime + 0.35)
     }
-    if (alertNotifications && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    if (alertNotifications && nativeApp && notificationPermission === 'granted') {
+      void sendNativeNotification(entry.name, entry.message || marketLabel(entry.market)).catch(() => {})
+    }
+    if (!nativeApp && alertNotifications && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       const options = { body: entry.message || marketLabel(entry.market), tag: entry.id }
       void (async () => {
         try {
@@ -1044,6 +1051,49 @@
     }
     window.addEventListener('online', network)
     window.addEventListener('offline', network)
+    let hiddenSince = 0
+    const visibility = () => {
+      if (document.hidden) {
+        hiddenSince = Date.now()
+        persistAlertMemory()
+        flushTrading()
+      } else {
+        if (hiddenSince && Date.now() - hiddenSince > 5000) s.reconnectAll()
+        hiddenSince = 0
+        network()
+      }
+    }
+    if (nativeMobile) document.addEventListener('visibilitychange', visibility)
+    const systemBack = (event: Event) => {
+      if (modal || pop || replayPicking || immersive || maximized || mobileWatch || full) {
+        event.preventDefault()
+        key(new KeyboardEvent('keydown', { key: 'Escape' }))
+      }
+    }
+    if (nativeMobile) window.addEventListener('heartchart-system-back', systemBack)
+    const externalLink = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null
+      if (!link || event.defaultPrevented || link.protocol !== 'https:' || link.origin === location.origin) return
+      event.preventDefault()
+      void openNativeLink(link.href).catch((error) => tell(String(error)))
+    }
+    if (nativeApp) {
+      document.addEventListener('click', externalLink)
+      void nativeNotificationPermission().then((permission) => {
+        notificationPermission = permission
+      }).catch(() => { notificationPermission = 'unsupported' })
+    }
+    const menuListener = nativeDesktop ? import('@tauri-apps/api/event').then(({ listen }) =>
+      listen<string>('heartchart-menu', ({ payload }) => {
+        if (modal || nativeUpdateBusy) return
+        if (payload === 'fullscreen') {
+          void fullscreen()
+          return
+        }
+        appGroup = payload === 'backup' ? 'Storage & backups' : 'Updates'
+        void open('application')
+      }),
+    ).catch(() => undefined) : undefined
     const fullscreen = () => (full = !!document.fullscreenElement)
     document.addEventListener('fullscreenchange', fullscreen)
     let reg: ServiceWorkerRegistration | undefined
@@ -1058,7 +1108,7 @@
     const activated = () => {
       if (updateEnabled) location.reload()
     }
-    if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+    if (!nativeApp && import.meta.env.PROD && 'serviceWorker' in navigator) {
       navigator.serviceWorker
         .register('/sw.js')
         .then((r) => {
@@ -1079,6 +1129,10 @@
       clearInterval(timer)
       window.removeEventListener('online', network)
       window.removeEventListener('offline', network)
+      document.removeEventListener('visibilitychange', visibility)
+      window.removeEventListener('heartchart-system-back', systemBack)
+      document.removeEventListener('click', externalLink)
+      void menuListener?.then((unlisten) => unlisten?.())
       document.removeEventListener('fullscreenchange', fullscreen)
       reg?.removeEventListener('updatefound', found)
       navigator.serviceWorker?.removeEventListener(
@@ -1088,6 +1142,7 @@
     }
   })
   async function open(m: Modal) {
+    if (nativeUpdateBusy) return
     if (m !== 'indicators') studyId = ''
     previousFocus = document.activeElement as HTMLElement
     pop = null
@@ -1108,6 +1163,7 @@
     if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
   }
   function close() {
+    if (nativeUpdateBusy) return
     modal = null
     pop = null
     previousFocus?.focus()
@@ -1372,7 +1428,7 @@
       )
     }
     if (k === 'export') void view?.picture().catch((e) => tell(String(e)))
-    if (k === 'csv') view?.csv()
+    if (k === 'csv') void view?.csv().catch((error) => tell(String(error)))
     if (k === 'fullscreen') void fullscreen()
     if (k === 'sidebar') {
       if (window.innerWidth <= 700) mobileWatch = !mobileWatch
@@ -1389,6 +1445,17 @@
     }
   }
   async function fullscreen() {
+    if (nativeDesktop) {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window')
+      const window = getCurrentWindow()
+      try {
+        await window.setFullscreen(!full)
+        full = !full
+      } catch (error) {
+        tell(String(error))
+      }
+      return
+    }
     if (document.fullscreenElement) {
       await document.exitFullscreen()
       return
@@ -1420,7 +1487,8 @@
         mobileWatch = false
         immersive = false
         maximized = false
-        if (!document.fullscreenElement) full = false
+        if (nativeDesktop && full) void fullscreen()
+        else if (!document.fullscreenElement) full = false
       }
       return
     }
@@ -2513,6 +2581,9 @@
                   onReconnect={(id) => session?.reconnect(id)}
                   onReconnectAll={() => session?.reconnectAll()}
                   hub={session?.hub}
+                  updateBlocked={!!replay || replayPicking}
+                  updating={nativeUpdateBusy}
+                  updateBusy={(busy) => (nativeUpdateBusy = busy)}
                   worker={updateWorker
                     ? () => {
                         updateEnabled = true

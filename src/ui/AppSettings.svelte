@@ -46,6 +46,9 @@
   import { assetClassLabel } from '../lib/exchanges/identity'
   import { parseBackup } from '../lib/backup'
   import { exportBackup, replaceBackup, type SavedBars } from '../lib/storage'
+  import { nativeApp, nativeDesktop, showNativeAbout } from '../lib/platform'
+  import packageInfo from '../../package.json' with { type: 'json' }
+  import NativeUpdates from './NativeUpdates.svelte'
   let {
     options,
     update,
@@ -66,6 +69,9 @@
     onReconnect,
     onReconnectAll,
     hub,
+    updateBlocked = false,
+    updating = false,
+    updateBusy = () => {},
   }: {
     options: GlobalOptions
     update: (v: GlobalOptions) => void
@@ -86,6 +92,9 @@
     onReconnect: (id: ExchangeId) => void
     onReconnectAll: () => void
     hub?: ExchangeHub
+    updateBlocked?: boolean
+    updating?: boolean
+    updateBusy?: (busy: boolean) => void
   } = $props()
   const groups = [
     ['Appearance', Palette],
@@ -97,7 +106,7 @@
     ['Storage & backups', Database],
     ['About', Info],
   ] as const
-  let group = $state(untrack(() => initial)),
+  let group = $state(untrack(() => initial === 'Updates' ? 'About' : initial)),
     capture = $state<Command | null>(null),
     msg = $state(''),
     confirm = $state(''),
@@ -250,6 +259,7 @@
   <nav class="category-nav">
     {#each groups as [g, Icon]}<button
         class:active={group === g}
+        disabled={updating}
         onclick={() => {
           group = g
           capture = null
@@ -643,8 +653,7 @@
         class="text-action"
         onclick={async () => {
           try {
-            await exportBackup()
-            msg = 'Backup exported.'
+            msg = await exportBackup() ? 'Backup exported.' : ''
           } catch (e) {
             msg = String(e)
           }
@@ -673,11 +682,25 @@
         <img src="/mark.svg" width="42" height="42" alt="" />
         <h2>Heartchart</h2>
         <p>Multi-exchange charting for spot and perpetual markets.</p>
-        <small>Version 2.1 · KLineChart 10</small><a
+        <small>Version {packageInfo.version} · KLineChart 10</small>
+        {#if nativeApp}
+          <button onclick={showNativeAbout}>About Heartchart</button>
+          <details>
+            <summary>Open-source licenses</summary>
+            {#await fetch('/licenses/index.txt').then((response) => response.text()) then notices}
+              <pre>{notices}</pre>
+            {:catch}
+              <p>License index is unavailable.</p>
+            {/await}
+          </details>
+          {#if nativeDesktop}
+            <NativeUpdates blocked={updateBlocked} onBusy={updateBusy} checkOnOpen={initial === 'Updates'} />
+          {/if}
+        {:else}<a href="/downloads/" target="_blank" rel="noreferrer">Download Heartchart</a><a
           href="/licenses/index.txt"
           target="_blank"
           rel="noreferrer">Open-source licenses</a
-        >{#if worker}<button onclick={worker}>Install available update</button
+        >{/if}{#if worker}<button onclick={worker}>Install available update</button
           >{/if}
       </div>{/if}{#if msg}<p role="status" class="form-message">{msg}</p>{/if}{#if providerMessage}<p
         role="status"

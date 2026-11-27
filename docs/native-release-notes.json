@@ -1,0 +1,5 @@
+[
+  "Heartchart’s native edition bundles the charting terminal, workspaces and research tools inside the application.",
+  "Use Storage & backups to move saved Heartchart data between the web app and native installations.",
+  "Desktop builds use the system WebView, native file save dialogs and the operating system’s window controls."
+]

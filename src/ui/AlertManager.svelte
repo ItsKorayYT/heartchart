@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { nativeApp } from '../lib/platform'
   import { Bell, Copy, Pencil, Trash2 } from '@lucide/svelte'
   import MarketPicker from './MarketPicker.svelte'
   import { alertConditions, alertMetric, isPriceAlert, thresholdUnit, type AlertCondition, type AlertEvent, type PriceAlert } from '../lib/alerts'
@@ -95,8 +96,8 @@
   <div class="alert-settings">
     <label><input type="checkbox" checked={sound} onchange={(event) => setSound(event.currentTarget.checked)} /> Sound</label>
     <label><input type="checkbox" checked={notifications} disabled={permission === 'unsupported' || permission === 'denied'}
-      onchange={(event) => requestNotifications(event.currentTarget.checked)} /> Browser notifications</label>
-    {#if permission === 'denied'}<small>Browser permission denied</small>{/if}
+      onchange={(event) => requestNotifications(event.currentTarget.checked)} /> {nativeApp ? 'System' : 'Browser'} notifications</label>
+    {#if permission === 'denied'}<small>Notification permission denied</small>{/if}
   </div>
   <nav aria-label="Alert manager views">
     <button type="button" aria-pressed={tab === 'rules'} onclick={() => (tab = 'rules')}>Alerts ({rules.length})</button>

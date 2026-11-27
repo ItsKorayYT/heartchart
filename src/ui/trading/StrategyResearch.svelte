@@ -467,7 +467,9 @@
       </div>
       <div class="inline">
         <button type="button" onclick={saveResult}>Save research result</button>
-        <button type="button" onclick={() => download('heartchart-research.json', report)}
+        <button type="button" onclick={() => download('heartchart-research.json', report).catch((failure) => {
+          error = String(failure)
+        })}
           >Export JSON</button
         >
       </div>

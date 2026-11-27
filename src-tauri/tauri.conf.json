@@ -1,0 +1,59 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Heartchart",
+  "version": "../package.json",
+  "identifier": "app.heartchart.terminal",
+  "build": {
+    "frontendDist": "../dist-native",
+    "beforeBuildCommand": "npm run build:native",
+    "beforeDevCommand": "npm run dev -- --mode native --host 127.0.0.1 --port 1420 --strictPort",
+    "devUrl": "http://127.0.0.1:1420"
+  },
+  "app": {
+    "windows": [{
+      "label": "main",
+      "create": false,
+      "title": "Heartchart",
+      "width": 1440,
+      "height": 900,
+      "minWidth": 360,
+      "minHeight": 400,
+      "backgroundColor": "#09090b",
+      "useHttpsScheme": true,
+      "dragDropEnabled": false,
+      "zoomHotkeysEnabled": false,
+      "browserExtensionsEnabled": false
+    }],
+    "security": {
+      "csp": {
+        "default-src": "'none'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline'",
+        "font-src": "'self'",
+        "img-src": "'self' data: blob:",
+        "media-src": "'self' data: blob:",
+        "worker-src": "'self' blob:",
+        "connect-src": "'self' ipc: https://ipc.localhost https://api.hyperliquid.xyz wss://api.hyperliquid.xyz https://data-api.binance.vision wss://data-stream.binance.vision https://fapi.binance.com wss://fstream.binance.com https://api.bybit.com wss://stream.bybit.com https://www.okx.com wss://ws.okx.com https://api.exchange.coinbase.com wss://ws-feed.exchange.coinbase.com https://api.kraken.com wss://ws.kraken.com https://futures.kraken.com wss://futures.kraken.com https://api.bitget.com wss://ws.bitget.com https://api.gateio.ws https://fx-api.gateio.ws wss://api.gateio.ws wss://fx-ws.gateio.ws https://api.mexc.com https://contract.mexc.com wss://wbs.mexc.com wss://contract.mexc.com https://api.kucoin.com https://api-futures.kucoin.com wss://ws-api-spot.kucoin.com wss://ws-api-futures.kucoin.com https://www.deribit.com wss://www.deribit.com https://api.crypto.com wss://stream.crypto.com https://api-pub.bitfinex.com wss://api-pub.bitfinex.com https://api.twelvedata.com https://eodhd.com",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-ancestors": "'none'"
+      },
+      "capabilities": ["main", "desktop"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "category": "Finance",
+    "shortDescription": "Multi-exchange market charting terminal",
+    "longDescription": "Chart live markets, build indicators, replay historical data and practice with paper trading.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": { "installMode": "currentUser", "installerIcon": "icons/icon.ico" }
+    },
+    "macOS": { "minimumSystemVersion": "13.3" },
+    "iOS": { "minimumSystemVersion": "16.4" },
+    "android": { "minSdkVersion": 26 }
+  }
+}

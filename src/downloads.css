@@ -1,0 +1,47 @@
+@font-face {
+  font-family: 'Heartchart Inter';
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  font: 16px/1.55 'Heartchart Inter', system-ui, sans-serif;
+  color: #f4f0fb;
+  background: #09090b;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #c6aeff; text-underline-offset: .2em; }
+a:focus-visible, summary:focus-visible { outline: 2px solid #d9c8ff; outline-offset: 4px; }
+.site-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem max(1.25rem, calc((100% - 61rem) / 2));
+  border-bottom: 1px solid #282331;
+}
+.brand { display: flex; align-items: center; gap: .6rem; color: inherit; font-weight: 650; text-decoration: none; }
+main { width: min(61rem, calc(100% - 2.5rem)); margin: auto; }
+.intro { padding: clamp(3rem, 9vw, 6.5rem) 0 3.5rem; }
+.version { color: #c6aeff; font-size: .88rem; font-weight: 640; }
+h1, h2, h3 { line-height: 1.1; }
+h1 { margin: .6rem 0 1rem; font-size: clamp(2.6rem, 8vw, 5rem); letter-spacing: -.065em; }
+h2 { font-size: 1.5rem; letter-spacing: -.03em; }
+h3 { margin: 0 0 .75rem; font-size: 1.1rem; }
+.description { color: #c5bdce; max-width: 37rem; margin-bottom: 1.75rem; }
+.primary { display: inline-block; padding: .7rem 1.15rem; background: #c6aeff; color: #171023; border-radius: .45rem; text-decoration: none; font-weight: 700; }
+.muted, .package p, #packages section > p { color: #bdb4c8; font-size: .88rem; }
+.platforms, .notes { padding: 1.25rem 0 2.25rem; border-top: 1px solid #282331; }
+nav { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-bottom: 1.2rem; }
+#packages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .75rem; }
+#packages section { padding: 1rem; background: #131017; border: 1px solid #33293d; border-radius: .55rem; scroll-margin-top: 1rem; }
+#packages section:target { border-color: #b69bf5; }
+.package + .package { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid #33293d; }
+.package p { margin: .2rem 0; }
+details { color: #c5bdce; font-size: .83rem; }
+summary { cursor: pointer; }
+code { display: block; overflow-wrap: anywhere; padding: .35rem 0; }
+ul { padding-inline-start: 1.2rem; }
+li + li { margin-top: .45rem; }

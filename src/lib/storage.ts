@@ -1,6 +1,7 @@
 import { mergeCandles, type Candle } from './market'
 import { migrateDrawingKey, parseMarketKey } from './exchanges/identity'
 import { exportScreenshots, replaceScreenshots } from './journal/screenshots'
+import { saveFile } from './platform'
 export const prefix = 'heartchart.v1.'
 export function preferences() {
   return Object.fromEntries(
@@ -13,14 +14,9 @@ export function preferences() {
   )
 }
 export function download(name: string, value: unknown) {
-  const url = URL.createObjectURL(
+  return saveFile(name,
     new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }),
   )
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 3000)
 }
 export function read<T>(key: string, fallback: T): T {
   try {
@@ -145,7 +141,7 @@ export async function exportBackup() {
   } catch {
     screenshots = {}
   }
-  download('heartchart-backup.json', {
+  return download('heartchart-backup.json', {
     format: 'heartchart/1',
     preferences: stored,
     history: Object.fromEntries(

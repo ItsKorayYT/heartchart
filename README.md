@@ -149,3 +149,6 @@ timing sample are written under `.qa/`. The layout suite covers 360, 390, 768, 1
   dependency license notices in `dist/licenses/`.
 
 [Hyperliquid REST reference](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint) · [WebSocket subscriptions](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions) · [Binance Spot API](https://developers.binance.com/docs/binance-spot-api-docs) · [Bybit v5 API](https://bybit-exchange.github.io/docs/v5/intro) · [OKX v5 API](https://www.okx.com/docs-v5/en/) · [KLineChart data integration](https://klinecharts.com/en-US/guide/data-integration)
+## Native applications
+
+See the [Heartchart native build and distribution guide](docs/native-apps.md) for Windows, macOS, Linux, Android, and iOS/iPadOS packaging.

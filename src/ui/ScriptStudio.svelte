@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte'
+  import { saveFile } from '../lib/platform'
   import {
     BookOpen,
     Braces,
@@ -228,12 +229,8 @@
     }
   }
   function exportSource() {
-    const url = URL.createObjectURL(new Blob([source], { type: 'text/plain;charset=utf-8' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = (selected?.name ?? 'heartchart-script').replace(/[^\w -]/g, '_') + '.hcs'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(url), 3000)
+    const name = (selected?.name ?? 'heartchart-script').replace(/[^\w -]/g, '_') + '.hcs'
+    void saveFile(name, new Blob([source], { type: 'text/plain;charset=utf-8' })).catch(report)
   }
   function restore(version: ScriptVersion) {
     change(version.source)

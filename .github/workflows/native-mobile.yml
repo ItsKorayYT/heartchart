@@ -1,0 +1,70 @@
+name: Native mobile packages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - run: echo "NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - run: rustup update stable
+      - run: rustup target add aarch64-linux-android x86_64-linux-android
+      - run: npm ci
+      - run: npm run native:android:apk
+      - run: npm run native:android:aab
+      - name: Stage test APK and unsigned AAB
+        run: |
+          apk=(src-tauri/gen/android/app/build/outputs/apk/*/debug/*.apk)
+          aab=(src-tauri/gen/android/app/build/outputs/bundle/*Release/*.aab)
+          npm run release:manifest -- --artifact "android:arm64+x64:apk:Debug signed=${apk[0]}" \
+            --artifact "android:arm64+x64:aab:Unsigned=${aab[0]}"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: heartchart-android
+          path: release-artifacts/downloads/
+          if-no-files-found: error
+
+  ios-simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22.23.5
+          cache: npm
+      - run: xcodebuild -version
+      - run: pod --version
+      - run: rustup update stable
+      - run: rustup target add aarch64-apple-ios-sim
+      - run: npm ci
+      - run: npm run native -- ios init --ci --skip-targets-install
+      - run: npm run native -- ios build --ci --debug --target aarch64-sim
+      - name: Archive simulator app
+        run: |
+          app="$(find src-tauri/gen/apple/build -name '*.app' -type d -print -quit)"
+          test -n "$app"
+          mkdir -p release-artifacts
+          ditto -c -k --sequesterRsrc --keepParent "$app" release-artifacts/Heartchart-ios-simulator.zip
+          cd release-artifacts
+          shasum -a 256 Heartchart-ios-simulator.zip > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: heartchart-ios-simulator
+          path: release-artifacts/
+          if-no-files-found: error

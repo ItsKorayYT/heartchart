@@ -1,3 +1,5 @@
+import { saveFile } from './platform'
+
 export interface Capture {
   url: string
   title: string
@@ -47,9 +49,5 @@ export async function exportCharts(panels: Capture[], name: string) {
     canvas.toBlob(resolve),
   )
   if (!blob) throw Error('PNG export failed.')
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 3000)
+  return saveFile(name, blob)
 }

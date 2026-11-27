@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { saveFile } from '../../lib/platform'
   /**
    * Top-level trading journal dialog content.
    *
@@ -305,12 +306,7 @@
   }
 
   function downloadText(name: string, text: string, type: string) {
-    const url = URL.createObjectURL(new Blob([text], { type }))
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = name
-    anchor.click()
-    setTimeout(() => URL.revokeObjectURL(url), 3000)
+    return saveFile(name, new Blob([text], { type }))
   }
 
   async function exportJson() {
@@ -326,18 +322,20 @@
       const text = screenshots
         ? JSON.stringify(toJournalBackup(entries, screenshots), null, 2)
         : toJournalJson(entries)
-      downloadText(exportName('json'), text, 'application/json')
-      status = `Exported ${entries.length} trade${entries.length === 1 ? '' : 's'} as JSON.${note}`
+      if (await downloadText(exportName('json'), text, 'application/json')) {
+        status = `Exported ${entries.length} trade${entries.length === 1 ? '' : 's'} as JSON.${note}`
+      }
     } catch (caught) {
       error = caught instanceof Error ? caught.message : 'The journal could not be exported.'
     }
   }
 
-  function exportCsv() {
+  async function exportCsv() {
     error = ''
     try {
-      downloadText(exportName('csv'), toJournalCsv(entries), 'text/csv;charset=utf-8')
-      status = `Exported ${entries.length} trade${entries.length === 1 ? '' : 's'} as CSV.`
+      if (await downloadText(exportName('csv'), toJournalCsv(entries), 'text/csv;charset=utf-8')) {
+        status = `Exported ${entries.length} trade${entries.length === 1 ? '' : 's'} as CSV.`
+      }
     } catch (caught) {
       error = caught instanceof Error ? caught.message : 'The journal could not be exported.'
     }

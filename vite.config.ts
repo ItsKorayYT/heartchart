@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [svelte()],
   build: {
+    ...(mode === 'native' ? { target: ['chrome120', 'safari16.4'] } : {}),
     rolldownOptions: {
+      input: mode === 'native' ? ['index.html'] : ['index.html', 'downloads/index.html'],
       output: {
         codeSplitting: {
           groups: [
@@ -14,4 +16,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

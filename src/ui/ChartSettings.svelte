@@ -440,11 +440,16 @@
         </div>{/each}
       <button
         class="text-action"
-        onclick={() =>
-          download('Heartchart-settings.json', {
-            format: 'heartchart/chart-settings',
-            settings: value,
-          })}><Download size={15} />Export settings</button
+        onclick={async () => {
+          try {
+            await download('Heartchart-settings.json', {
+              format: 'heartchart/chart-settings',
+              settings: value,
+            })
+          } catch (error) {
+            message = String(error)
+          }
+        }}><Download size={15} />Export settings</button
       ><button class="text-action" onclick={() => file?.click()}
         ><Upload size={15} />Import settings</button
       ><input
