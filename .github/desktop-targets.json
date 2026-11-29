@@ -1,0 +1,37 @@
+[
+  {
+    "runner": "windows-2025",
+    "platform": "windows",
+    "target": "x86_64-pc-windows-msvc",
+    "arch": "x64",
+    "bundles": "nsis"
+  },
+  {
+    "runner": "macos-15",
+    "platform": "macos",
+    "target": "aarch64-apple-darwin",
+    "arch": "arm64",
+    "bundles": "dmg"
+  },
+  {
+    "runner": "macos-15-intel",
+    "platform": "macos",
+    "target": "x86_64-apple-darwin",
+    "arch": "x64",
+    "bundles": "dmg"
+  },
+  {
+    "runner": "ubuntu-22.04",
+    "platform": "linux",
+    "target": "x86_64-unknown-linux-gnu",
+    "arch": "x64",
+    "bundles": "appimage,deb"
+  },
+  {
+    "runner": "ubuntu-22.04-arm",
+    "platform": "linux",
+    "target": "aarch64-unknown-linux-gnu",
+    "arch": "arm64",
+    "bundles": "appimage,deb"
+  }
+]

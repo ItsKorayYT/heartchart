@@ -1,6 +1,8 @@
 [package]
 name = "heartchart"
 version = "2.1.2"
+authors = ["ItsKorayYT"]
+homepage = "https://itskorayyt.github.io/heartchart/"
 license = "GPL-3.0-only"
 edition = "2021"
 rust-version = "1.93"
