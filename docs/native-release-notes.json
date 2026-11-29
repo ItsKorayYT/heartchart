@@ -3,6 +3,7 @@
   "Chart labels use consistent typography, and the loading screen shows the market, timeframe and exchange.",
   "Panning is smoother in Kagi, Point & Figure, Step Line, Baseline and High-Low charts.",
   "Heartchart’s native edition bundles the charting terminal, workspaces and research tools inside the application.",
+  "Linux downloads include AppImage and Debian packages for x86-64 and ARM64.",
   "Use Storage & backups to move saved Heartchart data between the web app and native installations.",
   "Desktop builds use the system WebView, native file save dialogs and the operating system’s window controls."
 ]
