@@ -1,14 +1,24 @@
-# Heartchart
+<div align="center">
+  <img src="public/icon-192.png" width="72" height="72" alt="">
+  <h1>Heartchart</h1>
+  <p>A multi-exchange charting terminal for spot and perpetual markets.</p>
+  <p><strong><a href="https://itskorayyt.github.io/heartchart/">Download for Windows &amp; Android</a></strong> · <a href="https://github.com/ItsKorayYT/heartchart/releases/latest">Latest release</a> · <a href="LICENSE">GPLv3</a></p>
+</div>
 
-A client-side multi-exchange charting terminal for spot and perpetual markets.
-Svelte 5 drives the workspace, KLineChart 10 renders the chart, and the browser
-talks directly to public market data APIs from 17 registered providers (15 keyless crypto venues, including Hyperliquid, Binance, Bybit, OKX, Coinbase, Kraken, Bitget, Gate, MEXC and others, plus the optional Twelve Data and EODHD aggregators).
-The default workspace opens Hyperliquid BTC/USD at one hour with a 20-period EMA
-and volume.
+![Heartchart desktop workspace with a price chart, indicators, and market sidebar](docs/screenshots/desktop-crypto.png)
 
-Supported venues and capabilities are documented in
-[docs/global-markets.md](docs/global-markets.md) and
-[docs/exchanges.md](docs/exchanges.md).
+## Get the app
+
+| Platform | Which download to choose |
+| --- | --- |
+| **Windows x64** | Choose the setup executable for a guided installation, or the standalone executable to run Heartchart directly. Both are unsigned in v2.1.2. |
+| **Android** | Choose the debug-signed APK to install on a device. The unsigned App Bundle is for distribution tooling. |
+
+## Inside the terminal
+
+- **Compare markets.** Press **/** to find an instrument across enabled venues. Open up to four panes with independent markets and intervals, then link their crosshairs to compare the same moment. [Market coverage](docs/global-markets.md)
+- **Study a chart.** Add indicators, draw price levels, or replay historical candles. The default chart opens on Hyperliquid BTC/USD with hourly candles, a 20-period EMA, and volume. [Analysis tools](docs/expansion.md) · [Indicator reference](docs/indicators.md)
+- **Keep your workspace.** Save a named layout with its watchlists and drawings. Use **Application settings → Storage & backups** to move it between installations. [Workspace guide](docs/refinement.md)
 
 ## Run locally
 
@@ -33,7 +43,12 @@ Open http://127.0.0.1:4173. The development server supports live editing. The
 production build includes the service worker, versioned shell cache, install
 icons, fonts and dependency notices.
 
-## Deploy to Nginx
+[Native build and packaging instructions](docs/native-apps.md)
+
+## Reference
+
+<details>
+<summary><strong>Deploy to Nginx</strong></summary>
 
 1. Build with `npm ci && npm run build`. Copy the **contents** of `dist/` to the site root. For a local Linux server, run `sudo install -d /var/www/heartchart && sudo cp -a dist/. /var/www/heartchart/`. Publish hashed assets before replacing the entry HTML and service worker during subsequent releases.
 2. Configure a standard HTTPS virtual host for the domain and include [deploy/heartchart.nginx.conf](deploy/heartchart.nginx.conf) inside its `server` block. The snippet assumes the app is served at `/`. Retain the standard `mime.types` include in the Nginx `http` block.
@@ -46,7 +61,10 @@ See [Chart workspace refinement](docs/refinement.md) for pane controls, watchlis
 
 The [indicator reference](docs/indicators.md) documents formulas, configuration, trade-side data coverage, and confirmed-bar behavior.
 
-## Work with charts
+</details>
+
+<details>
+<summary><strong>Work with charts</strong></summary>
 
 - Click the instrument or press **/** to search markets across every enabled exchange. Filter by exchange, spot/perpetual market type, or favorites; stars add the market to the active watchlist. Results show the pair, venue and market type. Click any watchlist row to chart that market.
 - Hyperliquid is the default exchange. Enable or disable venues under **Application settings → Exchanges**. Chart panes, synthetic instruments, and active alerts share subscriptions for the markets they use.
@@ -57,7 +75,10 @@ The [indicator reference](docs/indicators.md) documents formulas, configuration,
 - Watchlist prices use the latest exchange mid, mark or last price available for that instrument. The market header shows the mark price when the venue publishes one and falls back to the traded price otherwise. Recent trades and OHLC values use executed trades. Volume and open-interest values are normalized to quote-currency notional; unavailable values are not invented.
 - Spot markets hide funding and open-interest metrics. Perpetual markets show them only when the venue provides them, together with the venue's funding interval.
 
-## Workspace controls
+</details>
+
+<details>
+<summary><strong>Workspace controls</strong></summary>
 
 Use **Ctrl/⌘ K** for the command palette. **Layout** opens the chart grid and synchronization controls. Each pane has independent market, timeframe, indicators, settings, and market-specific drawings. Click a pane to target it with the toolbar. A four-chart grid can mix Hyperliquid, Binance, Bybit and OKX markets in any combination. On phones, the selector below the chart switches the visible pane. Linked crosshairs share time. Linked viewports use the overlapping loaded candle history and the chart engine's supported zoom range.
 
@@ -69,7 +90,10 @@ The sidebar supports named watchlists, drag ordering, column sorting and visibil
 
 Use **Application settings → Storage & backups** for full local JSON backups and confirmed restore or reset.
 
-## Exchanges and data
+</details>
+
+<details>
+<summary><strong>Exchanges and data</strong></summary>
 
 The provider layer requests metadata, tickers, candles, recent trades and order
 books from each venue and normalizes the result into one instrument model. Market
@@ -113,7 +137,10 @@ the desktop and mobile apps. Browser data
 belongs to the device and origin. The app requires a successful online session
 before offline markets and candles become available.
 
-## Browser checks
+</details>
+
+<details>
+<summary><strong>Browser checks</strong></summary>
 
 With Chrome installed, run `npm run test:browser` after the production build.
 Playwright starts a preview or reuses the running preview on port 4173. Set
@@ -131,7 +158,10 @@ disabled venues and legacy data migration. Screenshots and a headless interactio
 timing sample are written under `.qa/`. The layout suite covers 360, 390, 768, 1024,
 1440 and 1920 pixels plus landscape.
 
-## Implementation
+</details>
+
+<details>
+<summary><strong>Implementation</strong></summary>
 
 - `src/lib/exchanges/` contains the provider interface, identity and migration
   helpers, HTTP client, per-venue adapters, order-book reducers and the shared
@@ -152,11 +182,8 @@ timing sample are written under `.qa/`. The layout suite covers 360, 390, 768, 1
   dependency license notices in `dist/licenses/`.
 
 [Hyperliquid REST reference](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint) · [WebSocket subscriptions](https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/websocket/subscriptions) · [Binance Spot API](https://developers.binance.com/docs/binance-spot-api-docs) · [Bybit v5 API](https://bybit-exchange.github.io/docs/v5/intro) · [OKX v5 API](https://www.okx.com/docs-v5/en/) · [KLineChart data integration](https://klinecharts.com/en-US/guide/data-integration)
-## Native applications
 
-See the [Heartchart native build and distribution guide](docs/native-apps.md) for Windows, macOS, Linux, Android, and iOS/iPadOS packaging.
-
-[Download Heartchart for desktop and Android](https://itskorayyt.github.io/heartchart/).
+</details>
 
 ## License
 
