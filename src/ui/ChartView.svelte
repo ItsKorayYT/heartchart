@@ -11,6 +11,7 @@
   import { CircleDot, RotateCcw, Crosshair as CrossIcon } from '@lucide/svelte'
   import { ChartFeed, type HistoryState } from '../lib/chart-data'
   import { chartStyles, refreshFlowStudies, registerTools, syncAnalyticsPanel, syncStudies } from '../lib/chart-tools'
+  import { chartFont } from '../lib/chart-font'
   import { advancedStudies, confirmedCount } from '../lib/advanced-studies'
   import type { AdvancedResult } from '../lib/advanced-study-types'
   import { observeFlow, reportedFlow, type SideVolume, type TradeFlow } from '../lib/order-flow-studies'
@@ -197,7 +198,7 @@
           ? 'area'
           : 'candles',
   )
-  const capabilities = $derived(series?.capabilities ?? emptyCapabilities(effectiveType))
+  const capabilities = $derived(series?.type === effectiveType ? series.capabilities : emptyCapabilities(effectiveType))
   const customRenderer = $derived(customChartTypes.includes(charting.type))
   const observationOrder = $derived(!emptyCapabilities(charting.type).timeAxis)
   const enabledStudies = $derived(
@@ -451,11 +452,15 @@
       },
     )
     feed.setCharting(charting)
-    book = new DrawingBook(c, (state) => {
-      objects = state
-      drawing = state.active
-      onobjects?.(state)
-    })
+    book = new DrawingBook(
+      c,
+      (state) => {
+        objects = state
+        drawing = state.active
+        onobjects?.(state)
+      },
+      () => action?.('objects'),
+    )
     c.subscribeAction('onVisibleRangeChange', () => {
       scheduleTradeOverlay()
       if (syncing) return
@@ -485,7 +490,12 @@
     })
     resize.observe(host)
     chart = c
+    let mounted = true
+    void document.fonts.load('500 11px ' + chartFont).then(() => {
+      if (mounted) c.resize()
+    }).catch(() => {})
     return () => {
+      mounted = false
       if (overlayFrame) cancelAnimationFrame(overlayFrame)
       overlayFrame = 0
       resize.disconnect()
@@ -618,18 +628,20 @@
     }
   })
   $effect(() => {
-    void series
-    void observationOrder
-    chart?.setTimezone(
-      appearance.zone === 'local'
-        ? Intl.DateTimeFormat().resolvedOptions().timeZone
-        : appearance.zone,
-    )
+    const c = chart
+    const zone = appearance.zone === 'local'
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone
+      : appearance.zone
+    const byObservation = observationOrder
     const use12 = appearance.hour12
-    chart?.setFormatter({
+    if (!c) return
+    if (c.getTimezone() !== zone) c.setTimezone(zone)
+    c.setFormatter({
       formatDate: ({ dateTimeFormat, timestamp, template }) => {
-        if (observationOrder) {
-          const bars = chart?.getDataList() ?? []
+        if (byObservation) {
+          const label = feed?.xLabel(timestamp)
+          if (label) return label
+          const bars = c.getDataList()
           if (!bars.length) return '#1'
           let low = 0
           let high = bars.length - 1
@@ -640,8 +652,6 @@
           }
           return '#' + (low + 1)
         }
-        const synthetic = series?.xLabels?.get(timestamp)
-        if (synthetic) return synthetic
         const normal = utils.formatDate(dateTimeFormat, timestamp, template)
         if (!use12 || !template.includes('HH')) return normal
         return normal.replace(
@@ -654,8 +664,6 @@
         )
       },
     })
-    // KLineChart caches axis labels; force a redraw after changing the formatter.
-    chart?.resize()
   })
   $effect(() => {
     chart?.overrideYAxis({
@@ -1095,9 +1103,6 @@
   {#if chart && (customRenderer || observationOrder) && (status.kind === 'ready' || status.kind === 'cached')}
     <CustomSeries {chart} {host} result={series} settings={charting} {appearance} latest={last} />
   {/if}
-  {#if observationOrder}
-    <div class="observation-axis-cover" aria-hidden="true"></div>
-  {/if}
   {#if chart && capabilities.comparison && comparisons?.length && !instrument.synthetic && (status.kind === 'ready' || status.kind === 'cached')}
     <ComparisonOverlay
       {chart}
@@ -1138,7 +1143,7 @@
       anchor={flowAnchor ?? 0}
     />
   {/if}
-  {#if series?.note && effectiveType !== 'candles'}<div class="chart-note" role="status">
+  {#if series?.note && effectiveType !== 'candles'}<div class="chart-note" class:above-axis={appearance.timeAxis} role="status">
       {series.note}
     </div>{/if}
   {#if capabilities.rawPriceOverlay && (overlayLevels.length || overlayMarkers.length)}
@@ -1204,20 +1209,30 @@
     </div>{:else if drawMessage}<div class="draw-hint draw-unavailable" role="status" title={drawMessage}>
       {drawMessage}<button onclick={() => (drawMessage = '')}>Dismiss</button>
     </div>{/if}
-  {#if status.kind === 'loading' || ((status.kind === 'error' || status.kind === 'empty') && !last)}
+  {#if status.kind === 'loading'}
+    <div class="chart-message chart-loading" role="status">
+      <div class="loading-history">
+        <div class="loading-candles" aria-hidden="true">
+          {#each [10, 15, 12, 19, 15] as height, index}
+            <i style:--body={height + 'px'} style:--delay={index * 105 + 'ms'}></i>
+          {/each}
+        </div>
+        <b>Loading candles</b>
+        <span>{instrument.display} · {interval} · {exchangeLabel}</span>
+      </div>
+    </div>
+  {:else if (status.kind === 'error' || status.kind === 'empty') && !last}
     <div class="chart-message">
       <CircleDot size={22} /><b
-        >{status.kind === 'loading'
-          ? 'Loading candles'
-          : status.kind === 'empty'
+        >{status.kind === 'empty'
             ? 'No candles in this interval'
             : 'Candle history unavailable'}</b
       >
-      {#if status.kind !== 'loading'}<span
+      <span
           >{online
             ? 'The exchange did not return history.'
             : 'Check your connection to ' + exchangeLabel + '.'}</span
-        ><button onclick={retry}><RotateCcw size={13} /> Retry</button>{/if}
+        ><button onclick={retry}><RotateCcw size={13} /> Retry</button>
     </div>
   {:else if status.kind === 'cached' || status.kind === 'error' || status.kind === 'empty'}<button
       class="cache-note"
@@ -1226,7 +1241,7 @@
         ? 'Cached history · ' + status.detail
         : 'Historical candles unavailable'} · Retry</button
     >{/if}
-  {#if selected && !drawing}<div
+  {#if selected && !drawing && status.kind !== 'loading'}<div
       class="floating-editor"
       aria-label="Selected drawing controls"
     >
@@ -1246,7 +1261,7 @@
         >{#if selected.lock}<Lock size={14} />{:else}<Unlock
             size={14}
           />{/if}</button
-      ><button title="Delete drawing" onclick={() => remove()}
+      ><button title="Delete drawing (Backspace)" aria-label="Delete drawing" onclick={() => remove()}
         ><Trash2 size={14} /></button
       >
     </div>{/if}
@@ -1314,24 +1329,54 @@
 </div>
 
 <style>
-  .plot { position: relative; }
-  .observation-axis-cover {
-    position: absolute;
-    z-index: 1;
-    inset-inline: 0;
-    bottom: 0;
-    height: 30px;
-    background: var(--chart-bg);
-    pointer-events: none;
+  .chart-loading {
+    z-index: 5;
+    background: radial-gradient(ellipse at center, color-mix(in srgb, var(--purple) 6%, var(--chart-bg)), var(--chart-bg) 68%);
+    color: var(--ui-foreground);
+    padding: 12px;
   }
+  .loading-history {
+    display: grid;
+    justify-items: center;
+    gap: 5px;
+    max-width: 100%;
+    padding: 16px 24px;
+    text-align: center;
+  }
+  .loading-history b { font-size: 14px; font-weight: 600; }
+  .loading-history span { font-size: 11px; font-variant-numeric: tabular-nums; }
+  .loading-candles { display: flex; gap: 5px; align-items: center; height: 34px; margin-bottom: 5px; color: var(--purple); }
+  .loading-candles i {
+    position: relative;
+    width: 5px;
+    height: var(--body);
+    border-radius: 2px;
+    background: currentColor;
+    animation: candle-pulse 1.2s var(--delay) ease-in-out infinite alternate;
+  }
+  .loading-candles i::before {
+    content: '';
+    position: absolute;
+    inset: -3px 2px;
+    background: currentColor;
+  }
+  @keyframes candle-pulse {
+    from { opacity: .32; }
+    to { opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .loading-candles i { animation: none; }
+  }
+  .plot { position: relative; }
   .chart-kind { padding: 1px 5px; border: 1px solid #7b6bb3; border-radius: 3px; color: #c9bdf7; font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; }
   .chart-warning { color: #d9b37e; font-size: 9px; }
   .chart-note { position: absolute; z-index: 4; inset-inline-start: 8px; bottom: 4px; max-width: min(560px, calc(100% - 120px)); padding: 3px 6px; border: 1px solid var(--edge); border-radius: 3px; color: var(--muted); background: color-mix(in srgb, var(--chart-bg) 88%, transparent); font-size: 9px; pointer-events: none; }
+  .chart-note.above-axis { bottom: 33px; }
   .trade-layer { position: absolute; inset: 0; z-index: 3; overflow: hidden; pointer-events: none; }
   .trade-level { position: absolute; inset-inline: 0; height: 0; }
   .trade-line { position: absolute; inset-inline: 0; top: 0; border-top: 1px solid var(--level-color); opacity: 0.7; }
   .trade-line.dashed { border-top-style: dashed; }
-  .trade-tag { position: absolute; inset-inline-end: 4px; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border: 1px solid var(--level-color); border-radius: 3px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--level-color); font: 500 10px var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: auto; }
+  .trade-tag { position: absolute; inset-inline-end: 4px; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border: 1px solid var(--level-color); border-radius: 3px; background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--level-color); font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: auto; }
   .trade-tag.editable { cursor: ns-resize; }
   .trade-tag small { color: var(--muted); font-weight: 400; }
   .trade-tag .grip { font-size: 9px; opacity: 0.65; }

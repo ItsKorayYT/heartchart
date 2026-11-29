@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test'
+import { fixtureHistory } from './advanced-indicator-fixtures'
+
+test.beforeEach(async ({ page }) => fixtureHistory(page))
 
 test('renders visible and chart-selected fixed volume profiles and persists settings', async ({ page }) => {
   await page.goto('/')
@@ -12,6 +15,21 @@ test('renders visible and chart-selected fixed volume profiles and persists sett
   const levels = page.getByLabel('Volume profile levels')
   await expect(levels).toContainText('Visible profile')
   await expect(levels).toContainText(/POC [0-9]/)
+  const canvas = levels.locator('xpath=preceding-sibling::canvas[1]')
+  const bounds = await canvas.evaluate((element: HTMLCanvasElement) => {
+    const { width, height } = element
+    const pixels = element.getContext('2d')!.getImageData(0, 0, width, height).data
+    let left = width, right = -1
+    for (let i = 3; i < pixels.length; i += 4) {
+      if (!pixels[i]) continue
+      const x = ((i - 3) / 4) % width
+      left = Math.min(x, left)
+      right = Math.max(x, right)
+    }
+    return { left: left / width, right: right / width }
+  })
+  expect(bounds.left).toBeGreaterThan(0.74)
+  expect(bounds.right).toBeGreaterThan(0.98)
   await page.getByRole('button', { name: 'More chart actions' }).click()
   await page.getByRole('button', { name: 'Volume profile', exact: true }).click()
   await page.getByRole('button', { name: 'Select fixed range on chart' }).click()

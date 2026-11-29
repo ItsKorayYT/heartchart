@@ -43,6 +43,8 @@
   import {
     exchangeLabel,
     exchangeMeta,
+    marketSymbol,
+    marketTypeLabel,
     parseMarketKey,
   } from '../lib/exchanges/identity'
   import type { ExchangeHub } from '../lib/exchanges/hub'
@@ -527,17 +529,16 @@
             onclick={() => select(key)}
           >
             <span class="watch-asset"
-              ><Coin symbol={instrument?.base ?? base} size={26} /><span
+              ><Coin symbol={instrument?.base ?? marketSymbol(key).split(/[-/]/)[0]} size={26} /><span
                 ><b
                   >{instrument?.display ??
-                    parseMarketKey(key)?.symbol ??
-                    key}</b
+                    marketSymbol(key)}</b
                 ><small
                   >{instrument
                     ? exchangeMeta[instrument.exchange].short +
-                      (instrument.type === 'spot' ? ' SPOT' : ' PERP') +
+                      ' ' + (instrument.type === 'perp' ? 'PERP' : marketTypeLabel(instrument.type).toUpperCase()) +
                       ' · ' +
-                      marketName(instrument.base)
+                      (instrument.name ?? marketName(instrument.base))
                     : 'Unavailable'}</small
                 ></span
               ></span
@@ -697,7 +698,7 @@
           >{chosen?.display ?? base}
           <small
             >{exchangeLabel(chosen?.exchange)} ·
-            {chosen?.type === 'perp' ? 'Perpetual' : 'Spot'}</small
+            {marketTypeLabel(chosen?.type ?? parseMarketKey(market)?.type)}</small
           ></span
         >
       </div>

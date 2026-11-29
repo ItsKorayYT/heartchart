@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Chart } from 'klinecharts'
+  import { profileBar } from '../../lib/volume-profile'
   import type { Appearance } from '../../lib/studies'
   import { durationMs, type Candle, type Interval } from '../../lib/market'
   import {
@@ -76,7 +77,7 @@
   function drawProfile(
     ctx: CanvasRenderingContext2D,
     profile: ProfileBins,
-    x: number,
+    right: number,
     width: number,
     options: { color: string; areaColor: string; pocColor: string; opacity: number; levels: boolean },
   ) {
@@ -86,15 +87,15 @@
     profile.bins.forEach((bin, index) => {
       const top = yFor(bin.high)
       const bottom = yFor(bin.low)
-      if (top === undefined || bottom === undefined) return
-      const w = Math.max(0.5, (bin.volume / peak) * width)
+      if (top === undefined || bottom === undefined || bin.volume <= 0) return
+      const bar = profileBar(right, width, bin.volume / peak, top, bottom)
       ctx.fillStyle =
         index === profile.point
           ? options.pocColor
           : index >= profile.from && index <= profile.to
             ? options.areaColor
             : options.color
-      ctx.fillRect(x, Math.min(top, bottom), w, Math.max(0.8, Math.abs(bottom - top) - 0.4))
+      ctx.fillRect(bar.x, bar.y, bar.width, bar.height)
     })
     ctx.globalAlpha = 1
     if (options.levels) {
@@ -109,8 +110,8 @@
         ctx.globalAlpha = 0.8
         ctx.setLineDash(dashed ? [4, 3] : [])
         ctx.beginPath()
-        ctx.moveTo(x, y)
-        ctx.lineTo(x + width, y)
+        ctx.moveTo(right - width, y)
+        ctx.lineTo(right, y)
         ctx.stroke()
         ctx.setLineDash([])
       }
@@ -224,11 +225,12 @@
       const visible = groups.slice(-keep)
       for (const [index, group] of visible.entries()) {
         const profile = group.profile!
-        const x = xFor(group.start)
-        if (x === undefined) continue
         const isCurrent = index === visible.length - 1
-        const width = Math.min(suite.session.width, area.width - x - 4)
-        drawProfile(ctx, profile, Math.max(0, x), width, {
+        const right = isCurrent ? area.width - 2 : xFor(group.end)
+        const start = xFor(group.start)
+        if (right === undefined || start === undefined) continue
+        const width = Math.min(suite.session.width, area.width * 0.25, isCurrent ? Infinity : right - start)
+        drawProfile(ctx, profile, right, width, {
           color: suite.session.color,
           areaColor: suite.session.areaColor,
           pocColor: suite.session.pocColor,
@@ -253,10 +255,8 @@
     for (const anchored of suite.anchored.filter((item) => item.visible)) {
       const profile = anchoredProfile(data, anchored.anchor, anchored.bins, anchored.area, replayThrough)
       if (!profile) continue
-      const x = xFor(anchored.anchor)
-      if (x === undefined) continue
-      const width = Math.min(anchored.width, area.width - x - 4)
-      drawProfile(ctx, profile, Math.max(0, x), width, {
+      const width = Math.min(anchored.width, area.width * 0.25)
+      drawProfile(ctx, profile, area.width - 2, width, {
         color: anchored.color,
         areaColor: anchored.areaColor,
         pocColor: anchored.pocColor,
@@ -278,7 +278,7 @@
         const profile = tradeProfile(rows, suite.tradeBins, suite.tradeArea, replayThrough)
         if (profile) {
           const width = Math.min(180, area.width * 0.3)
-          drawProfile(ctx, profile, area.width - width, width, {
+          drawProfile(ctx, profile, area.width - 2, width, {
             color: '#6d7f9b',
             areaColor: '#8daacc',
             pocColor: '#f4bb75',

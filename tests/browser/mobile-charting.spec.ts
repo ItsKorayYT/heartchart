@@ -30,8 +30,12 @@ test('mobile chart types, comparison management and settings remain usable', asy
   // Drawing fly-out is reachable through the mobile Draw sheet.
   await page.locator('.mobile-nav').getByRole('button', { name: 'Draw', exact: true }).click()
   const tools = page.getByRole('dialog')
-  await tools.getByRole('button', { name: 'More Ray tools' }).click()
+  const lines = tools.getByRole('button', { name: 'Lines & channels', exact: true })
+  await lines.click()
+  await expect(tools.getByRole('button', { name: 'Horizontal ray', exact: true })).toBeVisible()
   await expect(tools.getByRole('button', { name: "Andrews' pitchfork", exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(lines).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('Escape')
 
   // Chart settings opens and exposes the advanced chart-type controls.

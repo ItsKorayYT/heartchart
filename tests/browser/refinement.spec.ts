@@ -82,7 +82,7 @@ test('chart focus, study visibility, spacing, toolbar preferences and ultrawide 
       2,
     ),
   )
-  await page.getByRole('button', { name: 'More Rectangle tools' }).click()
+  await page.getByRole('button', { name: 'Shapes & annotations', exact: true }).click()
   await page.screenshot({ path: '.qa/refinement-drawings.png' })
   await page.keyboard.press('Escape')
   await page.locator('.toolbar-symbol').click()

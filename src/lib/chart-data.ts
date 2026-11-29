@@ -36,6 +36,13 @@ export const asPeriod = (i: Interval): Period => ({
   span: parseInt(i),
   type: units[i.slice(-1)],
 })
+
+function sameBar(a: Candle, b: Candle) {
+  return a.timestamp === b.timestamp && a.open === b.open && a.high === b.high &&
+    a.low === b.low && a.close === b.close && a.volume === b.volume &&
+    a.trades === b.trades && a.buyVolume === b.buyVolume
+}
+
 export class ChartFeed {
   private request = new AbortController()
   private raw: Candle[] = []
@@ -59,6 +66,7 @@ export class ChartFeed {
   private representation = chartingKey(defaultCharting)
   private transformedMode = false
   private result?: TransformResult
+  private replacement?: TransformResult
   private seriesListener?: (result: TransformResult | undefined) => void
   constructor(
     private chart: Chart,
@@ -77,6 +85,12 @@ export class ChartFeed {
           period.span !== parseInt(this.interval)
         )
           return
+        if (type === 'init' && this.replacement) {
+          const next = this.replacement
+          this.replacement = undefined
+          callback(next.bars.map((bar) => ({ ...bar })), false)
+          return
+        }
         const signal = this.request.signal,
           step = durationMs(this.interval),
           key = this.key(),
@@ -102,17 +116,18 @@ export class ChartFeed {
                 .filter((b) => b.timestamp <= end)
             : page.candles.filter((b) => b.timestamp <= end)
           void remember(key, rows)
+          this.recordRawHistory(rows, type === 'init')
+          const display = await this.displayRows(rows, type, signal)
+          if (signal.aborted) return
           if (type === 'init') {
             this.last = rows.at(-1)
             this.latest(this.last)
-            this.status({ kind: rows.length ? 'ready' : 'empty' })
             this.replayThrough = replay?.through
           }
-          this.recordRawHistory(rows, type === 'init')
-          const display = await this.displayRows(rows, type, signal)
           callback(display.bars, {
             forward: display.forward && page.hasMore && rows.length > 0,
           })
+          if (type === 'init') this.status({ kind: rows.length ? 'ready' : 'empty' })
           this.dataChanged?.()
         } catch (e) {
           const local = await cached(key)
@@ -121,10 +136,21 @@ export class ChartFeed {
           const rows = (replay
             ? replayCandles(available, this.interval, replay.through)
             : available).slice(this.transformedMode ? -1000 : -400)
+          this.recordRawHistory(rows, type === 'init')
+          const display = await this.displayRows(rows, type, signal)
+          if (signal.aborted) return
           if (type === 'init') {
             this.last = rows.at(-1)
             this.latest(this.last)
             this.replayThrough = replay?.through
+          }
+          callback(display.bars, {
+            forward:
+              display.forward &&
+              !!rows.length &&
+              (local?.bars[0].timestamp ?? 0) < rows[0].timestamp,
+          })
+          if (type === 'init') {
             this.status(
               rows.length
                 ? {
@@ -138,14 +164,6 @@ export class ChartFeed {
                   },
             )
           }
-          this.recordRawHistory(rows, type === 'init')
-          const display = await this.displayRows(rows, type, signal)
-          callback(display.bars, {
-            forward:
-              display.forward &&
-              !!rows.length &&
-              (local?.bars[0].timestamp ?? 0) < rows[0].timestamp,
-          })
           this.dataChanged?.()
           if (!replay && type === 'init' && navigator.onLine !== false)
             this.retryTimer = setTimeout(
@@ -264,38 +282,40 @@ export class ChartFeed {
       ? this.raw.slice(-MAX_TRANSFORM_SOURCE)
       : this.raw
   }
-  /**
-   * Recomputes the representation after a live/replay raw bar and pushes only
-   * changed generated observations. Synthetic types are confirmed-only, so a
-   * retraction only happens after an exchange correction, in which case the
-   * chart reloads instead of keeping a stale brick.
-   */
-  private syncTransform() {
-    if (!this.transformedMode) return
-    const next = this.settled(transformCandles(this.transformSource(), this.transformSettings()))
-    const previous = this.result
+  private syncTransform(previousSourceTime?: number) {
+    if (!this.transformedMode || !this.push) return
+    const settings = this.transformSettings()
+    if ((settings.type !== 'heikinAshi' || !settings.heikinAshi.provisional) &&
+      this.last?.timestamp === previousSourceTime) return
+
+    const next = this.settled(transformCandles(this.transformSource(), settings))
+    const before = this.result?.bars ?? []
     this.result = next
     this.seriesListener?.(next)
-    if (!this.push) return
-    const before = new Map((previous?.bars ?? []).map((bar) => [bar.timestamp, bar]))
-    const kept = new Set(next.bars.map((bar) => bar.timestamp))
-    const removed = (previous?.bars ?? []).some((bar) => !kept.has(bar.timestamp))
-    if (removed && previous?.bars.length) {
-      this.chart.resetData()
+    let index = 0
+    while (index < before.length && index < next.bars.length && sameBar(before[index], next.bars[index]))
+      index++
+    if (index < before.length &&
+      (index !== before.length - 1 || before[index].timestamp !== next.bars[index]?.timestamp)) {
+      // The subscription API can append or replace the last observation only.
+      this.replaceTransform(next)
       return
     }
-    for (const bar of next.bars) {
-      const old = before.get(bar.timestamp)
-      if (
-        !old ||
-        old.open !== bar.open ||
-        old.high !== bar.high ||
-        old.low !== bar.low ||
-        old.close !== bar.close ||
-        old.volume !== bar.volume ||
-        old.trades !== bar.trades
-      )
-        this.push({ ...bar })
+    for (const bar of next.bars.slice(index)) this.push({ ...bar })
+  }
+
+  private replaceTransform(next: TransformResult) {
+    const { from, to } = this.chart.getVisibleRange()
+    const previous = this.chart.getDataList()
+    const anchorIndex = Math.floor((from + to) / 2)
+    const anchor = to < previous.length ? previous[anchorIndex] : undefined
+    const before = anchor ? this.chart.convertToPixel({ dataIndex: anchorIndex }) as { x?: number } : undefined
+    this.replacement = next
+    this.chart.resetData()
+    if (anchor && before?.x !== undefined && next.bars.length) {
+      const after = this.chart.convertToPixel({ timestamp: anchor.timestamp }) as { x?: number }
+      if (after.x !== undefined && before.x !== after.x)
+        this.chart.scrollByDistance(before.x - after.x)
     }
   }
   private accept(bar: Candle) {
@@ -315,8 +335,7 @@ export class ChartFeed {
     this.liveReceivedAt = Date.now()
     this.latest(bar)
     this.recordRawUpdate(bar)
-    if (this.transformedMode) this.syncTransform()
-    else this.push?.({ ...bar })
+    if (!this.transformedMode) this.push?.({ ...bar })
     if (Date.now() - this.cacheTime > 15000) {
       void remember(this.key(), [bar])
       this.cacheTime = Date.now()
@@ -446,18 +465,27 @@ export class ChartFeed {
     }
     if (signal.aborted) return
     this.replayThrough = target
+    const previousSourceTime = this.last?.timestamp
     let changed = false
     for (const bar of rows) if (this.accept(bar)) changed = true
     if (rows.length) this.status({ kind: 'ready' })
-    if (changed) this.dataChanged?.()
+    if (changed) {
+      this.syncTransform(previousSourceTime)
+      this.dataChanged?.()
+    }
   }
   private flush() {
     if (!this.push || !this.pending.size) return
-    let changed = false
-    for (const bar of mergeCandles([...this.pending.values()]))
-      if (this.accept(bar)) changed = true
+    const rows = mergeCandles([...this.pending.values()])
+    const previousSourceTime = this.last?.timestamp
     this.pending.clear()
-    if (changed) this.dataChanged?.()
+    let changed = false
+    for (const bar of rows)
+      if (this.accept(bar)) changed = true
+    if (changed) {
+      this.syncTransform(previousSourceTime)
+      this.dataChanged?.()
+    }
   }
   stop() {
     this.raw = []
@@ -469,6 +497,7 @@ export class ChartFeed {
     this.unsubscribe?.()
     this.unsubscribe = undefined
     this.push = undefined
+    this.replacement = undefined
     if (this.last && this.liveReceivedAt)
       void remember(this.key(), [this.last], this.liveReceivedAt)
     this.liveReceivedAt = 0

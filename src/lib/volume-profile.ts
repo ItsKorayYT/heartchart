@@ -14,6 +14,14 @@ export const defaultProfile: ProfileSettings = {
   color: '#77729a', areaColor: '#a995f0', pocColor: '#f4bb75',
 }
 export interface VolumeBin { low: number; high: number; volume: number }
+
+/** All rows end at the same price-side edge, with a small gap between tall rows. */
+export function profileBar(right: number, width: number, fraction: number, top: number, bottom: number) {
+  const barWidth = width * fraction
+  const height = Math.abs(bottom - top)
+  return { x: right - barWidth, y: Math.min(top, bottom), width: barWidth,
+    height: Math.max(1, height - (height >= 4 ? 1 : 0)) }
+}
 type VolumeBar = { low: number; high: number; volume?: number }
 
 export function parseProfile(input: unknown): ProfileSettings {

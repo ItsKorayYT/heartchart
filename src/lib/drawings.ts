@@ -1,17 +1,30 @@
 import {
   getOverlayClass,
   registerOverlay,
+  utils,
   type Chart,
   type OverlayCreate,
   type OverlayFigure,
+  type OverlayCreateFiguresCallback,
+  type OverlayCreateFiguresCallbackParams,
   type OverlayMode,
   type Coordinate,
   type Point,
 } from 'klinecharts'
 import { read, save } from './storage'
 import { toolNames } from './studies'
-import { calculateVolumeProfile } from './volume-profile'
+import { calculateVolumeProfile, defaultProfile, profileBar } from './volume-profile'
+import { chartMarkers } from './chart-markers'
+export interface FibLevel { ratio: number; visible: boolean; color?: string }
+export const defaultFibLevels: FibLevel[] = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].map(ratio => ({ ratio, visible: true }))
 export interface Ink {
+  fibLevels?: FibLevel[]
+  fibReverse?: boolean
+  fibLeft?: boolean
+  fibRight?: boolean
+  markerSize?: number
+  retracementFill?: boolean
+  retracementPrices?: boolean
   color: string
   width: number
   style: 'solid' | 'dashed'
@@ -67,7 +80,7 @@ function graphics(d: Ink) {
       borderSize: d.width,
       borderStyle: d.style,
     },
-    text: { color, backgroundColor: 'transparent' },
+    text: { borderColor: color },
     point: { color },
   }
 }
@@ -84,17 +97,116 @@ const poly = (coordinates: Coordinate[]): OverlayFigure => ({
   type: 'polygon',
   attrs: { coordinates },
 })
+const priceLevelFigure: OverlayCreateFiguresCallback<unknown> = ({ chart, overlay, coordinates, bounding, yAxis }) => {
+  const value = overlay.points[0]?.value
+  if (value === undefined || !Number.isFinite(value) || !coordinates.length) return []
+  const formatted = utils.formatPrecision(value, chart.getSymbol()?.pricePrecision ?? 2)
+  const text = chart.getDecimalFold().format(chart.getThousandsSeparator().format(formatted))
+  const fromZero = yAxis?.isFromZero()
+  return {
+    type: 'text',
+    attrs: { x: fromZero ? 0 : bounding.width, y: coordinates[0].y, text,
+      align: fromZero ? 'left' : 'right', baseline: 'middle' },
+    ignoreEvent: true,
+  }
+}
+
+function retracementFigures(
+  { chart, overlay, coordinates: [first, second], bounding, yAxis }: OverlayCreateFiguresCallbackParams<unknown>,
+  ink: Ink,
+): OverlayFigure[] {
+  if (!second || !yAxis) return []
+  const start = overlay.points[0]?.value, end = overlay.points[1]?.value
+  if (start === undefined || end === undefined) return []
+  const left = ink.fibLeft ? 0 : Math.max(0, Math.min(first.x, second.x))
+  const right = ink.fibRight ? bounding.width : Math.min(bounding.width, Math.max(first.x, second.x))
+  if (right <= left) return []
+
+  const styles = chart.getStyles()
+  const { size, family } = styles.overlay.text
+  const precision = yAxis.isInCandle()
+    ? chart.getSymbol()?.pricePrecision ?? 2
+    : Math.max(0, ...chart.getIndicators({ paneId: overlay.paneId }).map((indicator) => indicator.precision))
+  const width = right - left
+  const levels = (ink.fibLevels ?? defaultFibLevels).filter(level => level.visible && Number.isFinite(level.ratio))
+    .sort((a, b) => a.ratio - b.ratio).map(({ ratio, color = ink.color }) => {
+    const value = ink.fibReverse ? start + (end - start) * ratio : end + (start - end) * ratio
+    const price = chart.getDecimalFold().format(chart.getThousandsSeparator().format(utils.formatPrecision(value, precision)))
+    return { ratio, color, percent: Number((ratio * 100).toFixed(4)) + '%', price, y: yAxis.convertToPixel(value) }
+  })
+  const figures: OverlayFigure[] = []
+  if (ink.retracementFill !== false) {
+    // Keep the outer bands quiet and give the middle of the range more definition.
+    for (let i = 0; i + 1 < levels.length; i++) {
+      const strength = levels[i].ratio === 0.5 ? 0.19 : levels[i].ratio === 0.382 ? 0.12 : 0.055
+      const a = levels[i].y, b = levels[i + 1].y
+      const top = Math.max(0, Math.min(a, b))
+      const bottom = Math.min(bounding.height, Math.max(a, b))
+      if (bottom > top) figures.push({
+        type: 'rect', attrs: { x: left, y: top, width, height: bottom - top },
+        styles: { style: 'fill', color: rgba(levels[i].color, ink.opacity * strength) }, ignoreEvent: true,
+      })
+    }
+  }
+
+  const visible = levels.filter(({ y }) => y >= 0 && y <= bounding.height)
+  for (const { ratio, y, color } of visible) {
+    const accent = ratio === 0.618
+    const boundary = ratio === 0 || ratio === 1
+    figures.push({
+      ...line({ x: left, y }, { x: right, y }),
+      styles: { color: rgba(color, ink.opacity * (accent ? 1 : boundary ? 0.7 : 0.4)),
+        size: Math.max(1, ink.width * (accent ? 0.8 : 0.5)) },
+    })
+  }
+
+  // Keep a common pair of columns for every row, including when prices have different digit counts.
+  const padding = 6
+  const ratioWidth = Math.max(0, ...visible.map(({ percent }) => utils.calcTextWidth(percent, size, 600, family)))
+  const priceWidth = Math.max(0, ...visible.map(({ price }) => utils.calcTextWidth(price, size, 500, family)))
+  const pairWidth = ratioWidth + priceWidth + 10 + padding * 2
+  const showPrice = ink.retracementPrices !== false && pairWidth + 32 <= width
+  const labelWidth = showPrice ? pairWidth : ratioWidth + padding * 2
+  if (!visible.length || labelWidth + 8 > width) return figures
+  const labelLeft = right - labelWidth - 4
+  const occupied: number[] = []
+  for (const ratio of new Set([0.618, 0, 1, 0.382, ...visible.map(level => level.ratio)])) {
+    const level = visible.find((item) => item.ratio === ratio)
+    if (!level || occupied.some((y) => Math.abs(level.y - y) < size + 4)) continue
+    occupied.push(level.y)
+    const height = size + 4
+    figures.push({
+      type: 'rect', attrs: { x: labelLeft, y: level.y - height / 2, width: labelWidth, height },
+      styles: { style: 'fill', color: styles.overlay.text.backgroundColor, borderRadius: 3 }, ignoreEvent: true,
+    })
+    const textStyle = { backgroundColor: 'transparent', paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 }
+    figures.push({
+      type: 'text', attrs: { x: labelLeft + padding, y: level.y, text: level.percent, baseline: 'middle' },
+      styles: { ...textStyle, weight: 600 }, ignoreEvent: true,
+    })
+    if (showPrice) figures.push({
+      type: 'text', attrs: { x: labelLeft + labelWidth - padding, y: level.y, text: level.price, align: 'right', baseline: 'middle' },
+      styles: { ...textStyle, color: styles.yAxis.tickText.color }, ignoreEvent: true,
+    })
+  }
+  return figures
+}
+
 export function registerDrawings() {
   const steps: Record<string, number> = {
     note: 2,
     callout: 2,
+    crossLine: 2,
     anchoredVwap: 2,
     anchoredVolumeProfile: 2,
+    fixedRangeVolumeProfile: 3,
     brush: 1,
     elliottWave: 7,
     priceTimeProjection: 4,
     fibonacciTimeZones: 3,
     fibonacciFan: 3,
+    fibonacciChannel: 4,
+    rotatedRectangle: 4,
     gannFan: 3,
     andrewsPitchfork: 4,
     regressionChannel: 3,
@@ -103,7 +215,9 @@ export function registerDrawings() {
     measure: 3,
   }
   for (const name of Object.keys(toolNames)) {
-    const Base = getOverlayClass(name),
+    const priceLevel = ['horizontalStraightLine', 'horizontalRayLine', 'horizontalSegment', 'crossLine'].includes(name)
+    const marker = chartMarkers[name]
+    const Base = getOverlayClass(name === 'horizontalRayLine' ? 'horizontalStraightLine' : name),
       base = Base ? new Base() : null
     const three = [
       'triangle',
@@ -113,11 +227,12 @@ export function registerDrawings() {
     ].includes(name)
     registerOverlay({
       name: 'hc_' + name,
-      totalStep: base?.totalStep ?? steps[name] ?? (three ? 4 : 3),
+      totalStep: marker ? 2 : base?.totalStep ?? steps[name] ?? (three ? 4 : 3),
       drawingMode: name === 'brush' ? 'continuous' : 'step',
       needDefaultPointFigure: true,
-      needDefaultXAxisFigure: base?.needDefaultXAxisFigure,
-      needDefaultYAxisFigure: base?.needDefaultYAxisFigure,
+      needDefaultXAxisFigure: name === 'crossLine' || base?.needDefaultXAxisFigure,
+      needDefaultYAxisFigure: !priceLevel && base?.needDefaultYAxisFigure,
+      createYAxisFigures: priceLevel ? priceLevelFigure : undefined,
       performEventMoveForDrawing: base?.performEventMoveForDrawing,
       performEventPressedMove: base?.performEventPressedMove,
       createPointFigures(args) {
@@ -127,7 +242,24 @@ export function registerDrawings() {
         if (!a) return []
         const d = (overlay.extendData as Ink | undefined) ?? ink,
           figs: OverlayFigure[] = []
-        if (base?.createPointFigures) {
+        if (marker) {
+          const size = d.markerSize ?? 24
+          const scale = [16, 24, 36].includes(size) ? size / 24 : 1
+          const points = marker.points.map(([x, y]) => ({
+            x: a.x + (x - marker.anchor[0]) * scale,
+            y: a.y + (y - marker.anchor[1]) * scale,
+          }))
+          figs.push({ ...poly(points), styles: { ...graphics(d).polygon, color: rgba(d.color, d.opacity * 0.65) } })
+        } else if (name === 'horizontalRayLine') {
+          figs.push(line(a, { x: args.bounding.width, y: a.y }))
+        } else if (name === 'crossLine') {
+          figs.push(
+            line({ x: 0, y: a.y }, { x: args.bounding.width, y: a.y }),
+            line({ x: a.x, y: 0 }, { x: a.x, y: args.bounding.height }),
+          )
+        } else if (name === 'fibonacciLine') {
+          figs.push(...retracementFigures(args, d))
+        } else if (base?.createPointFigures) {
           const native = base.createPointFigures(args)
           figs.push(...(Array.isArray(native) ? native : [native]))
         } else if (name === 'note')
@@ -184,6 +316,40 @@ export function registerDrawings() {
               figs.push(line({ x, y: 0 }, { x, y: args.bounding.height }))
               figs.push(txt({ x, y: 10 }, String(ratio)))
             }
+          }
+        } else if (name === 'timeCycles') {
+          const span = b && Math.abs(b.x - a.x)
+          if (span) {
+            const start = Math.min(a.x, b.x)
+            const step = span * Math.ceil(5 / span)
+            const first = Math.max(0, Math.ceil(-start / step))
+            for (let x = start + first * step; x <= args.bounding.width; x += step)
+              figs.push(line({ x, y: 0 }, { x, y: args.bounding.height }))
+          }
+        } else if (name === 'fibonacciChannel' || name === 'rotatedRectangle') {
+          if (b) {
+            const dx = b.x - a.x
+            const dy = b.y - a.y
+            const length = Math.hypot(dx, dy)
+            if (c && length) {
+              const normal = { x: -dy / length, y: dx / length }
+              const distance = (c.x - a.x) * normal.x + (c.y - a.y) * normal.y
+              const offset = (point: Coordinate, ratio: number) => ({
+                x: point.x + normal.x * distance * ratio,
+                y: point.y + normal.y * distance * ratio,
+              })
+              if (name === 'rotatedRectangle') figs.push(poly([a, b, offset(b, 1), offset(a, 1)]))
+              else {
+                const { width, height } = args.bounding
+                for (const ratio of [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618]) {
+                  const p = offset(a, ratio)
+                  const endpoints = Math.abs(dx) >= Math.abs(dy)
+                    ? [{ x: 0, y: p.y - p.x * dy / dx }, { x: width, y: p.y + (width - p.x) * dy / dx }]
+                    : [{ x: p.x - p.y * dx / dy, y: 0 }, { x: p.x + (height - p.y) * dx / dy, y: height }]
+                  figs.push(line(endpoints[0], endpoints[1]), txt(p, String(ratio)))
+                }
+              }
+            } else figs.push(line(a, b))
           }
         } else if (name === 'fibonacciFan') {
           if (b) {
@@ -333,34 +499,38 @@ export function registerDrawings() {
             for (let i = 1; i < points.length; i++) figs.push(line(points[i - 1], points[i]))
             if (points.length) figs.push(txt(points.at(-1)!, d.label || 'Anchored VWAP'))
           }
-        } else if (name === 'anchoredVolumeProfile') {
+        } else if (name === 'anchoredVolumeProfile' || name === 'fixedRangeVolumeProfile') {
+          const fixed = name === 'fixedRangeVolumeProfile'
+          if (fixed && !b) return []
           const anchor = overlay.points[0]?.timestamp ?? 0
-          const rows = args.chart.getDataList().filter((row) => row.timestamp >= anchor)
+          const other = fixed ? overlay.points[1]?.timestamp ?? anchor : Infinity
+          const from = Math.min(anchor, other)
+          const to = Math.max(anchor, other)
+          const rows = args.chart.getDataList().filter((row) => row.timestamp >= from && row.timestamp <= to)
           if (rows.length) {
             const profile = calculateVolumeProfile(rows, 32, 70)
             if (profile) {
-              const width = 90
+              const right = args.bounding.width - 2
+              const width = Math.min(160, right * 0.22)
               const peak = profile.bins[profile.point].volume || 1
               for (const [index, bin] of profile.bins.entries()) {
                 const y0 = args.yAxis?.convertToPixel(bin.high)
                 const y1 = args.yAxis?.convertToPixel(bin.low)
-                if (y0 === undefined || y1 === undefined) continue
-                const w = (bin.volume / peak) * width
+                if (y0 === undefined || y1 === undefined || bin.volume <= 0) continue
+                const point = index === profile.point
+                const inArea = index >= profile.from && index <= profile.to
                 figs.push({
-                  ...poly([
-                    { x: a.x, y: y0 },
-                    { x: a.x + w, y: y0 },
-                    { x: a.x + w, y: y1 },
-                    { x: a.x, y: y1 },
-                  ]),
+                  type: 'rect',
+                  attrs: profileBar(right, width, bin.volume / peak, y0, y1),
                   styles: {
-                    ...graphics(d).polygon,
-                    color: rgba(index === profile.point ? d.color : d.color, 30),
-                    borderColor: rgba(d.color, 50),
+                    style: 'fill',
+                    color: rgba(point ? defaultProfile.pocColor : d.color, d.opacity * (point ? 0.95 : inArea ? 0.62 : 0.28)),
                   },
                 })
               }
-              figs.push(txt({ x: a.x, y: args.yAxis?.convertToPixel(profile.poc) ?? a.y }, d.label || 'Anchored profile'))
+              const title = fixed ? 'Fixed range profile' : 'Anchored profile'
+              figs.push({ type: 'text', attrs: { x: right - width - 6, y: args.yAxis?.convertToPixel(profile.poc) ?? a.y,
+                text: d.label || title, align: 'right', baseline: 'middle' }, ignoreEvent: true })
             }
           }
         } else if (b) {
@@ -471,6 +641,25 @@ export function registerDrawings() {
           }
         }
         if (d.label && name !== 'note') figs.push(txt(a, d.label))
+        const axisText = args.chart.getStyles().overlay.text
+        const annotationStyle = {
+          style: 'fill',
+          color: axisText.color,
+          backgroundColor: axisText.backgroundColor,
+          family: axisText.family,
+          size: axisText.size,
+          weight: 500,
+          paddingLeft: 5,
+          paddingRight: 5,
+          paddingTop: 2,
+          paddingBottom: 2,
+          borderRadius: 3,
+        }
+        for (const figure of figs) {
+          if (figure.type === 'text') {
+            figure.styles = Object.assign({}, annotationStyle, figure.styles)
+          }
+        }
         return figs
       },
     })
@@ -498,6 +687,7 @@ export class DrawingBook {
   constructor(
     private chart: Chart,
     private change: (s: DrawingState) => void,
+    private openProperties?: () => void,
   ) {}
   selectMarket(key: string) {
     if (key === this.key) return
@@ -530,6 +720,7 @@ export class DrawingBook {
   private create(name: string, d?: Drawing, points?: Partial<Point>[]) {
     const model = d ?? {
       ...ink,
+      color: chartMarkers[name]?.color ?? ink.color,
       label: name === 'note' ? 'Text annotation' : '',
     }
     const options: OverlayCreate = {
@@ -584,6 +775,11 @@ export class DrawingBook {
       onRightClick: ({ overlay }) => {
         this.selected = overlay.id
         this.notify()
+      },
+      onDoubleClick: ({ overlay }) => {
+        if (this.pending || !this.data.some((drawing) => drawing.id === overlay.id)) return
+        this.select(overlay.id)
+        this.openProperties?.()
       },
     }
     return this.chart.createOverlay(options) as string

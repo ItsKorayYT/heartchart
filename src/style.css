@@ -525,7 +525,8 @@ kbd {
   gap: 12px;
   margin-top: 6px;
   flex-wrap: wrap;
-  font: 10px var(--mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
   color: #86828e;
 }
 .ohlc span {
@@ -539,7 +540,8 @@ kbd {
   gap: 12px;
   flex-wrap: wrap;
   margin-top: 8px;
-  font: 10px var(--mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
   color: #a6a1ad;
 }
 .study-legend span {
@@ -1797,7 +1799,7 @@ kbd {
   background: #0d0d11e8;
 }
 .chart-title small {
-  font: 10px var(--mono);
+  font-size: 10px;
   color: #c3ab83;
 }
 .pair-symbol {
@@ -1842,7 +1844,7 @@ kbd {
   box-shadow: 0 0 0 3px #ffffff0d;
 }
 .chart-title .market-type {
-  font: 8px var(--mono);
+  font: 500 8px Inter, Arial, sans-serif;
   font-style: normal;
   letter-spacing: 0.04em;
   color: #a79fb4;
@@ -2035,22 +2037,46 @@ kbd {
   flex: 0 0 auto;
 }
 .advanced-mode-pop {
-  min-width: 232px;
+  width: 224px;
   max-height: min(70vh, 520px);
   overflow: auto;
 }
 .advanced-mode-pop button {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  justify-content: flex-start;
+  min-height: 32px;
+  gap: 10px;
   white-space: nowrap;
 }
-.advanced-mode-pop small {
+.advanced-mode-pop h3 {
   color: var(--muted);
-  font-size: 9px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  padding: 7px 8px 4px;
+}
+.advanced-mode-pop section + section {
+  margin-top: 4px;
+  border-top: 1px solid var(--edge);
+}
+.advanced-mode-pop button > svg {
+  color: var(--purple);
+}
+.advanced-mode-pop .mode-check {
+  margin-inline-start: auto;
+}
+@media (max-width: 700px) {
+  .pop-host > .advanced-mode-pop {
+    position: fixed;
+    inset: auto 10px 65px;
+    width: auto;
+    max-height: min(70dvh, 520px);
+    padding: 8px;
+  }
+  .advanced-mode-pop section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .advanced-mode-pop h3 { grid-column: 1 / -1; }
+  .advanced-mode-pop button { min-height: 40px; }
 }
 .compare-ctrl .lucide {
   color: var(--purple);

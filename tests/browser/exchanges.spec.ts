@@ -136,8 +136,10 @@ test('mixed-exchange four-chart workspace, drawings and persistence', async ({
   await expect(page.locator('.chart-cell')).toHaveCount(4)
 
   await page.getByRole('button', { name: 'Activate chart 2' }).click()
+  await page.getByRole('button', { name: 'Lines & channels', exact: true }).click()
   await selectMarket(page, 'Binance', 'Spot', 'BTC/USDT')
   await page.getByRole('button', { name: 'Activate chart 3' }).click()
+  await page.getByRole('button', { name: 'Lines & channels', exact: true }).click()
   await selectMarket(page, 'Bybit', 'Perps', 'ETH/USDT')
   await page.getByRole('button', { name: 'Activate chart 4' }).click()
   await selectMarket(page, 'OKX', 'Perps', 'SOL/USDT')

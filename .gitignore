@@ -21,3 +21,7 @@ src-tauri/icons/StoreLogo.png
 src-tauri/icons/Square*Logo.png
 *.jks
 *.keystore
+
+/hcx/
+/hcx-inside/
+/NUL

@@ -1,0 +1,44 @@
+name: Publish Heartchart downloads
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/configure-pages@v5
+        id: pages
+      - run: npm ci
+      - name: Build downloads homepage
+        env:
+          VITE_RELEASES_URL: https://github.com/${{ github.repository }}/releases
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          npx vite build --mode pages --base "$BASE_PATH/"
+          mkdir site
+          cp -r dist/assets dist/mark.svg dist/downloads/index.html site/
+          gh release download "v$version" --pattern manifest.json --pattern SHA256SUMS.txt --dir site
+          jq -e --arg version "$version" '.version == $version and (.artifacts | length > 0)' site/manifest.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: publish

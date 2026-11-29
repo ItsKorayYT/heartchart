@@ -1,6 +1,7 @@
 [package]
 name = "heartchart"
-version = "2.1.1"
+version = "2.1.2"
+license = "GPL-3.0-only"
 edition = "2021"
 rust-version = "1.93"
 description = "Heartchart market charting terminal"

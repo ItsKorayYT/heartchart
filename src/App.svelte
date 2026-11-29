@@ -12,6 +12,7 @@
     Undo2,
     Redo2,
     Ellipsis,
+    ChartBar, Table2, PanelsTopLeft, MousePointer2,
     GitCompareArrows,
     FolderOpen,
     Link2,
@@ -50,11 +51,14 @@
   import Coin from './ui/Coin.svelte'
   import Sidebar from './ui/Sidebar.svelte'
   import ChartView from './ui/ChartView.svelte'
+  import StudyMenu from './ui/StudyMenu.svelte'
+  import ChartTypeGlyph from './ui/charting/ChartTypeGlyph.svelte'
   import ReplayControls from './ui/ReplayControls.svelte'
   import MarketStatusBadge from './ui/MarketStatusBadge.svelte'
   import { applyStoredCredentials } from './lib/provider-settings'
   import { candleEnd, type ReplayCursor } from './lib/replay'
-  import DrawingTools from './ui/DrawingTools.svelte'
+  import DrawingTools, { drawingLibrary, drawingToolCount } from './ui/DrawingTools.svelte'
+  import DrawingLibrary from './ui/DrawingLibrary.svelte'
   import { MarketSession } from './lib/workspace.svelte'
   import {
     intervals,
@@ -136,6 +140,7 @@
     exchangeMeta,
     exchangeLabel,
     marketLabel,
+    marketSymbol,
     marketTypeLabel,
     parseMarketKey,
     isSyntheticKey,
@@ -161,6 +166,7 @@
     | 'indicators'
     | 'settings'
     | 'tools'
+    | 'drawingLibrary'
     | 'keys'
     | 'clear'
     | 'alerts'
@@ -200,6 +206,10 @@
   let maximized = $state(false),
     immersive = $state(false)
   let recent = $state(read<MarketKey[]>('recentMarkets', []))
+  const storedTools = read<Record<string, string>>('lastDrawingTools', {})
+  let lastTools = $state<Record<string, string>>(Object.fromEntries(
+    drawingLibrary.map(({ key, tools }) => [key, tools.includes(storedTools[key]) ? storedTools[key] : tools[0]]),
+  ))
   let loadRevision = $state(0)
   let session = $state.raw<MarketSession>(),
     marketLookup = $derived.by(() => {
@@ -977,8 +987,6 @@
   })
   let marketDialog =
     $state.raw<Promise<typeof import('./ui/MarketSearch.svelte')>>()
-  let studyDialog =
-    $state.raw<Promise<typeof import('./ui/StudyMenu.svelte')>>()
   $effect(() => {
     save('desk', desk)
     save('named', named)
@@ -1054,6 +1062,11 @@
     s.hub.configureSynthetics(synthetics)
     applyStoredCredentials(s.hub)
     session = s
+    const openLinkedTools = () => {
+      if (location.hash === '#drawing-tools') void open('drawingLibrary')
+    }
+    openLinkedTools()
+    window.addEventListener('hashchange', openLinkedTools)
     const timer = setInterval(() => (now = Date.now()), 1000)
     window.addEventListener('pagehide', persistAlertMemory)
     const flushTrading = () => tradingDesk.flush()
@@ -1137,6 +1150,7 @@
     }
     return () => {
       clearTimeout(toastTimer)
+      window.removeEventListener('hashchange', openLinkedTools)
       window.removeEventListener('pagehide', persistAlertMemory)
       window.removeEventListener('pagehide', flushTrading)
       window.removeEventListener('pointerdown', unlockAudio)
@@ -1165,7 +1179,6 @@
     if (m === 'application' || m === 'keys')
       appDialog ??= import('./ui/AppSettings.svelte')
     if (m === 'markets') marketDialog ??= import('./ui/MarketSearch.svelte')
-    if (m === 'indicators') studyDialog ??= import('./ui/StudyMenu.svelte')
     if (m === 'alerts') alertDialog ??= import('./ui/AlertManager.svelte')
     if (m === 'screener') screenerDialog ??= import('./ui/Screener.svelte')
     if (m === 'synthetics') syntheticDialog ??= import('./ui/SyntheticEditor.svelte')
@@ -1180,6 +1193,8 @@
   }
   function close() {
     if (nativeUpdateBusy) return
+    if (modal === 'drawingLibrary' && location.hash === '#drawing-tools')
+      history.replaceState(history.state, '', location.pathname + location.search)
     modal = null
     pop = null
     previousFocus?.focus()
@@ -1296,6 +1311,11 @@
     }
   }
   function draw(s: string) {
+    const group = drawingLibrary.find(({ tools }) => tools.includes(s))
+    if (group && lastTools[group.key] !== s) {
+      lastTools[group.key] = s
+      save('lastDrawingTools', lastTools)
+    }
     view?.visible(true)
     view?.draw(s)
     close()
@@ -1534,17 +1554,19 @@
       }
       return
     }
-    if (
-      (e.target as Element).closest(
-        'input:not([type=checkbox],[type=radio]),select,textarea,[contenteditable=true]',
-      )
-    )
+    const target = e.target
+    if (target instanceof HTMLElement &&
+      (target.isContentEditable || target.closest('input:not([type=checkbox],[type=radio]),select,textarea')))
       return
-    if (e.repeat) return
-    const shortcut = Object.entries(keys).find(([, v]) => v === keyChord(e))
+    if (e.defaultPrevented || e.isComposing || e.repeat) return
+    const chord = keyChord(e)
+    const shortcut = Object.entries(keys).find(([, v]) => v === chord)
     if (shortcut) {
       e.preventDefault()
       run(shortcut[0])
+    } else if (chord === 'Backspace' && ds.selected && !ds.active) {
+      e.preventDefault()
+      view?.remove()
     } else if (e.key === '?') {
       appGroup = 'Keyboard shortcuts'
       void open('application')
@@ -1649,7 +1671,7 @@
     aria-label="Market overview"
   >
     <button class="instrument" onclick={() => open('markets')}
-      ><Coin symbol={instrument?.base ?? 'BTC'} size={39} /><span
+      ><Coin symbol={instrument?.base ?? marketSymbol(market).split(/[-/]/)[0]} size={39} /><span
         ><span class="pair"
           ><b class="pair-symbol"
             >{instrument?.display ?? marketLabel(market)}</b
@@ -1831,21 +1853,20 @@
           <button
             class="ctrl"
             aria-label="Chart type"
+            aria-expanded={pop === 'mode'}
             disabled={!!instrument?.synthetic}
             title={instrument?.synthetic ? 'Synthetic instruments use matched close prices' : undefined}
             onclick={() => (pop = pop === 'mode' ? null : 'mode')}
-            >{#if instrument?.synthetic}<ChartLine size={16} />{:else if activeChartType === 'candles'}<ChartCandlestick
-                size={16}
-              />{:else if activeChartType === 'line'}<ChartLine
-                size={16}
-              />{:else if activeChartType === 'area'}<ChartArea size={16} />{:else}<ChartNoAxesCombined
-                size={16}
-              />{/if}<span class="type-text"
+            ><ChartTypeGlyph type={instrument?.synthetic ? 'line' : activeChartType} size={16} /><span class="type-text"
               >{instrument?.synthetic ? 'Line' : chartTypeLabels[activeChartType]}</span
             ><ChevronDown size={12} /></button
           >
           {#if pop === 'mode'}<div class="pop mode-pop advanced-mode-pop">
-              {#each chartTypeOptions as option}<button
+              {#each ['Time-based', 'Transformed'] as group}
+              <section aria-label={group}>
+                <h3>{group}</h3>
+                {#each chartTypeOptions.filter((option) => option.group === group) as option}<button
+                  aria-pressed={option.value === activeChartType}
                   class:selected={option.value === activeChartType}
                   onclick={() => {
                     if (!chartTypeAllowed(option.value)) return
@@ -1853,11 +1874,17 @@
                     if (option.value === 'candles' || option.value === 'line' || option.value === 'area')
                       pane.appearance = { ...appearance, mode: option.value }
                     pop = null
-                  }}><span>{option.label}</span><small>{option.group}</small></button
+                  }}><ChartTypeGlyph type={option.value} /><span>{option.label}</span>
+                  {#if option.value === activeChartType}<Check class="mode-check" size={13} />{/if}</button
                 >{/each}
+              </section>
+              {/each}
             </div>{/if}
         </div>
         <div class="vr"></div>
+        <button class="ctrl browse-drawings" aria-label="Browse drawing tools" onclick={() => open('drawingLibrary')}>
+          <PencilRuler size={16} /><span>Drawings</span><small>{drawingToolCount}</small>
+        </button>
         <button
           class="ctrl compare-ctrl"
           title="Compare instruments from any enabled exchange"
@@ -1927,22 +1954,49 @@
             <button
               class="icon-btn"
               aria-label="More chart actions"
+              aria-expanded={pop === 'more'}
               title="More chart actions"
               onclick={() => (pop = pop === 'more' ? null : 'more')}
               ><Ellipsis size={16} /></button
             >{#if pop === 'more'}<div class="pop more-pop">
                 {#each options.pins as k}<button
                     class="mobile-pin"
-                    onclick={() => run(k)}>★ {commandLabels[k]}</button
+                    onclick={() => run(k)}><Star size={14} />{commandLabels[k]}</button
                   >{/each}
-                {#if !replay}<button onclick={() => run('synthetics')}>Synthetic instruments</button>{/if}
-                {#if !instrument?.synthetic}<button onclick={() => run('profile')}>Volume profile</button>{/if}
-                <button onclick={() => open('compare')}>Compare instruments</button>
-                <button onclick={() => open('flow')}>Order flow &amp; footprint</button>
-                {#if !replay}<button onclick={() => run('analytics')}>Market analytics</button>{/if}
-                {#each [['markets', 'Search markets'], ['palette', 'Command palette'], ['layouts', 'Chart layouts'], ['objects', 'Drawing objects'], ['immersive', immersive ? 'Exit immersive mode' : 'Immersive chart mode'], ['context', 'Chart context menu'], ['save', 'Save workspace'], ['workspaces', 'Load workspace'], ['export', 'Export chart PNG'], ['screenshot', 'Export layout PNG'], ['fullscreen', 'Full screen'], ['csv', 'Export candle CSV'], ['application', 'Application settings']] as [k, label]}<button
-                    onclick={() => run(k)}>{label}</button
-                  >{/each}
+                <section aria-label="Markets">
+                  <h3>Markets</h3>
+                  <button onclick={() => run('markets')}><Search />Search markets</button>
+                  <button onclick={() => open('compare')}><GitCompareArrows />Compare instruments</button>
+                  {#if !replay}
+                    <button onclick={() => run('screener')}><ListFilter />Market screener</button>
+                    <button onclick={() => run('analytics')}><ChartLine />Market analytics</button>
+                    <button onclick={() => run('synthetics')}><Combine />Synthetic instruments</button>
+                  {/if}
+                  <button onclick={() => open('flow')}><Activity />Order flow &amp; footprint</button>
+                  {#if !instrument?.synthetic}<button onclick={() => run('profile')}><ChartBar />Volume profile</button>{/if}
+                </section>
+                {#each [
+                  ['Chart view', [
+                    ['fit', 'Reset chart view', RotateCcw], ['objects', 'Drawing objects', Layers2],
+                    ['context', 'Chart context menu', MousePointer2], ['layouts', 'Chart layouts', LayoutGrid],
+                    ['immersive', immersive ? 'Exit immersive mode' : 'Immersive chart mode', Expand],
+                    ['fullscreen', 'Full screen', Maximize],
+                  ]],
+                  ['Workspace', [
+                    ['palette', 'Command palette', CommandIcon], ['save', 'Save workspace', Save],
+                    ['workspaces', 'Load workspace', FolderOpen], ['application', 'Application settings', Settings2],
+                  ]],
+                  ['Export', [
+                    ['export', 'Export chart PNG', Camera], ['screenshot', 'Export layout PNG', PanelsTopLeft],
+                    ['csv', 'Export candle CSV', Table2],
+                  ]],
+                ] as const as [group, items]}
+                  <section aria-label={group}><h3>{group}</h3>
+                    {#each items as [k, label, Icon]}
+                      <button onclick={() => run(k)}><Icon />{label}</button>
+                    {/each}
+                  </section>
+                {/each}
               </div>{/if}
           </div>
           <button
@@ -1983,6 +2037,7 @@
         <aside class="rail">
           <DrawingTools
             active={activeTool}
+            {lastTools}
             {hidden}
             {canUndo}
             {canRedo}
@@ -2424,6 +2479,7 @@
       ></button>
       <div
         class="dialog"
+        class:drawing-library-dialog={modal === 'drawingLibrary'}
         class:market-dialog={modal === 'markets'}
         class:wide-dialog={modal === 'settings' || modal === 'application' || modal === 'alerts' || modal === 'synthetics' || modal === 'analytics' || modal === 'compare' || modal === 'flow'}
         class:screener-dialog={modal === 'screener'}
@@ -2434,7 +2490,7 @@
         tabindex="-1"
         role="dialog"
         aria-modal="true"
-        aria-label={modal}
+        aria-label={modal === 'drawingLibrary' ? 'All drawing tools' : modal}
       >
         {#if modal === 'markets'}{#await marketDialog then mod}{#if mod}<mod.default
                 markets={session?.markets ?? []}
@@ -2456,7 +2512,7 @@
                 toggle={toggleWatch}
                 {close}
               />{/if}{/await}
-        {:else if modal === 'indicators'}{#await studyDialog then mod}{#if mod}<mod.default
+        {:else if modal === 'indicators'}<StudyMenu
                 {studies}
                 scripts={pane.scripts} openScripts={() => openScript()} updateScripts={(rows) => (pane.scripts = rows)}
                 synthetic={!!instrument?.synthetic}
@@ -2466,7 +2522,7 @@
                 initialId={studyId}
                 update={(s) => (pane.studies = s)}
                 {close}
-              />{/if}{/await}
+              />
         {:else}<div class="dialog-head">
             <h2>
               {{
@@ -2474,6 +2530,7 @@
                 keys: 'Keyboard shortcuts',
                 clear: 'Clear drawings?',
                 tools: 'Drawing tools',
+                drawingLibrary: 'All drawing tools',
                 layouts: 'Chart layout',
                 objects: 'Drawing objects',
                 palette: 'Command palette',
@@ -2495,7 +2552,8 @@
               ><X size={18} /></button
             >
           </div>
-          {#if modal === 'analytics'}{#await analyticsDialog then module}{#if module}<module.default
+          {#if modal === 'drawingLibrary'}<DrawingLibrary select={draw} />
+          {:else if modal === 'analytics'}{#await analyticsDialog then module}{#if module}<module.default
             {instrument} {stats} hub={session?.hub} settings={pane.analytics ?? {}}
             update={(settings) => (pane.analytics = settings)}
           />{/if}{/await}
@@ -2682,8 +2740,12 @@
               >
             </div>
           {:else}<div class="mobile-tools">
+              <button class="browse-all-drawings" onclick={() => open('drawingLibrary')}>
+                <PencilRuler size={16} />Browse all {drawingToolCount} drawing tools
+              </button>
               <DrawingTools
                 active={activeTool}
+                {lastTools}
                 {hidden}
                 {canUndo}
                 {canRedo}
@@ -2700,6 +2762,11 @@
 </main>
 
 <style>
+  .drawing-library-dialog { width: min(720px, 96vw); }
+  .browse-drawings small { color: var(--purple); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .browse-all-drawings { display: flex; align-items: center; gap: 8px; width: 100%; padding: 12px;
+    margin-bottom: 8px; color: var(--purple); background: var(--purple-bg); border-radius: 6px; }
+  @media (max-width: 700px) { .browse-drawings { display: none; } }
   .timeframe-editor { display: grid; grid-template-columns: minmax(45px, 1fr) minmax(65px, 1.2fr) auto; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--edge); }
   .timeframe-editor label, .timeframe-editor small { grid-column: 1 / -1; }
   .timeframe-editor input, .timeframe-editor select { min-width: 0; background: var(--panel); color: inherit; border: 1px solid var(--edge); border-radius: 4px; padding-inline: 4px; }

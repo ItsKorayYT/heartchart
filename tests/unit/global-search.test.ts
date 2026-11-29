@@ -184,6 +184,20 @@ describe('global market search', () => {
     expect(rows.every((row) => row.base === 'AAPL')).toBe(true)
   })
 
+  it('sorts the entire symbol list before paging and puts missing quotes last', () => {
+    const [btc, apple, other] = catalogue
+    const stats = {
+      [btc.key]: { markPrice: 90, prevDayPrice: 100, quoteVolume24h: 150, updatedAt: 0 },
+      [apple.key]: { changePct: 3, quoteVolume24h: 75, updatedAt: 0 },
+    }
+    const rows = [other, apple, btc]
+    const sorted = (order: 'volume' | 'losers' | 'gainers') =>
+      filterInstruments(rows, emptyFilters(), { order, stats, limit: 2 })
+    expect(sorted('volume')).toEqual([btc, apple])
+    expect(sorted('gainers')).toEqual([apple, btc])
+    expect(sorted('losers')).toEqual([btc, apple])
+  })
+
   it('searches linked perps by name without claiming the underlying listing', () => {
     const rows = filterInstruments(
       catalogue,

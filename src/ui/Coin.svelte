@@ -13,6 +13,15 @@
     BNB: '#d2a832',
     ADA: '#285ea6',
     LTC: '#62789b',
+    DOT: '#be246c',
+    USDC: '#2269ae',
+    USDT: '#147c69',
+  }
+  const palette = ['#3e5779', '#705471', '#386960', '#755146', '#4d6083', '#695884']
+  function fallbackColor(ticker: string) {
+    let hash = 0
+    for (const char of ticker) hash = (31 * hash + char.charCodeAt(0)) >>> 0
+    return palette[hash % palette.length]
   }
 </script>
 
@@ -20,7 +29,7 @@
   class="coin"
   style:width={size + 'px'}
   style:height={size + 'px'}
-  style:background={colors[symbol] ?? '#474154'}
+  style:background={colors[symbol] ?? fallbackColor(symbol)}
   aria-hidden="true"
 >
   {#if symbol === 'BTC'}
@@ -83,8 +92,23 @@
         stroke-width="2"
       /></svg
     >
-  {:else}<b style:font-size={size * 0.55 + 'px'}
-      >{symbol === 'DOGE' ? 'Ð' : symbol.slice(0, 1)}</b
+  {:else if symbol === 'BNB'}<svg viewBox="0 0 32 32" fill="white">
+    <path d="m16 4 6 6-2.7 2.7-3.3-3.3-3.3 3.3L10 10z M4 16l3.2-3.2 3.2 3.2-3.2 3.2z M21.6 16l3.2-3.2L28 16l-3.2 3.2z M16 12.4l3.6 3.6-3.6 3.6-3.6-3.6z M10 22l2.7-2.7 3.3 3.3 3.3-3.3L22 22l-6 6z" />
+  </svg>
+  {:else if symbol === 'USDT'}<svg viewBox="0 0 32 32" fill="white">
+    <path d="M7 7h18v4h-7v3h-4v-3H7z M14 17h4v8h-4z" />
+    <ellipse cx="16" cy="15" rx="11" ry="2" fill="none" stroke="white" stroke-width="1.5" />
+  </svg>
+  {:else if symbol === 'USDC'}<svg viewBox="0 0 32 32" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round">
+    <path d="M10 6a11.5 11.5 0 0 0 0 20 M22 6a11.5 11.5 0 0 1 0 20 M16 7v3m0 12v3 M20 12c-2-4-9-3-9 1 0 4 10 2 10 6 0 4-8 5-10 1" />
+  </svg>
+  {:else if symbol === 'DOT'}<svg viewBox="0 0 32 32" fill="white">
+    {#each [0, 60, 120, 180, 240, 300] as angle}
+      <ellipse cx="16" cy="6.5" rx="4" ry="2.5" transform={'rotate(' + angle + ' 16 16)'} />
+    {/each}
+  </svg>
+  {:else}<b style:font-size={size * (['DOGE', 'LTC'].includes(symbol) ? 0.55 : 0.41) + 'px'}
+      >{symbol === 'DOGE' ? 'Ð' : symbol === 'LTC' ? 'Ł' : symbol.slice(0, 2)}</b
     >{/if}
 </span>
 

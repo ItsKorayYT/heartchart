@@ -8,6 +8,14 @@ The default edition uses the identifier `app.heartchart.terminal`. Treat the ide
 
 Use Node 22, npm from that Node installation, and current stable Rust (1.93 or newer). Install Java 21 for Android. Run these commands from the repository root.
 
+On 64-bit Windows, build the Windows installer, standalone executable, Android debug APK, and Android release AAB in one run:
+
+```powershell
+.\scripts\build-apps.ps1
+```
+
+Pass `-Target Windows` or `-Target Android` to build just that platform. Set `JAVA_HOME` to the Java 21 installation for Android. The script prints a new folder under `release-artifacts/` containing the requested packages and `SHA256SUMS.txt`. Use the APK for testing on a device and the AAB for Play distribution after upload signing.
+
 On the original Windows build host, select the installed portable Node 22.23.5 for the current PowerShell session.
 
 ```powershell

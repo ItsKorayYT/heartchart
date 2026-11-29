@@ -5,7 +5,7 @@ export default defineConfig(({ mode }) => ({
   build: {
     ...(mode === 'native' ? { target: ['chrome120', 'safari16.4'] } : {}),
     rolldownOptions: {
-      input: mode === 'native' ? ['index.html'] : ['index.html', 'downloads/index.html'],
+      input: mode === 'pages' ? ['downloads/index.html'] : mode === 'native' ? ['index.html'] : ['index.html', 'downloads/index.html'],
       output: {
         codeSplitting: {
           groups: [

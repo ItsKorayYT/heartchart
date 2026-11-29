@@ -9,7 +9,9 @@
     Layers2,
   } from '@lucide/svelte'
   import type { DrawingState, Ink } from '../lib/drawings'
+  import { defaultFibLevels, type FibLevel } from '../lib/drawings'
   import { toolNames } from '../lib/studies'
+  import { chartMarkers } from '../lib/chart-markers'
   let {
     state,
     select,
@@ -24,6 +26,16 @@
     remove: (id: string) => void
   } = $props()
   const item = $derived(state.items.find((d) => d.id === state.selected))
+  const levels = $derived(item?.fibLevels ?? defaultFibLevels)
+  function editLevel(index: number, change: Partial<FibLevel>) {
+    if (item) patch(item.id, { fibLevels: levels.map((level, i) => i === index ? { ...level, ...change } : level) })
+  }
+  function addLevel() {
+    if (!item) return
+    let ratio = 1.618
+    while (levels.some(level => level.ratio === ratio)) ratio = Number((ratio + 1).toFixed(3))
+    patch(item.id, { fibLevels: [...levels, { ratio, visible: true }] })
+  }
 </script>
 
 <div class="object-list">
@@ -54,6 +66,43 @@
 </div>
 {#if item}<div class="object-props">
     <h3>{toolNames[item.name]}</h3>
+    {#if item.name === 'fibonacciLine'}
+      <fieldset class="fib-editor">
+        <legend>Retracement levels</legend>
+        {#each levels as level, i}
+          <div class="fib-row">
+            <input type="checkbox" aria-label={'Show level ' + (i + 1)} checked={level.visible}
+              onchange={(e) => editLevel(i, { visible: e.currentTarget.checked })} />
+            <input type="number" step="any" aria-label={'Ratio for level ' + (i + 1)} value={level.ratio}
+              onchange={(e) => {
+                const input = e.currentTarget
+                const ratio = input.valueAsNumber
+                if (Number.isFinite(ratio) && !levels.some((other, j) => j !== i && other.ratio === ratio)) editLevel(i, { ratio })
+                else input.value = String(level.ratio)
+              }} />
+            <input type="color" aria-label={'Color for level ' + (i + 1)} value={level.color ?? item.color}
+              onchange={(e) => editLevel(i, { color: e.currentTarget.value })} />
+            <button aria-label={'Remove level ' + (i + 1)} onclick={() => patch(item.id, { fibLevels: levels.filter((_, j) => j !== i) })}><Trash2 size={13} /></button>
+          </div>
+        {/each}
+        <button class="text-action" onclick={addLevel}>Add level</button>
+        <button class="text-action" onclick={() => patch(item.id, { fibLevels: defaultFibLevels })}>Reset levels</button>
+      </fieldset>
+      <label class="setting-row">Reverse levels<input type="checkbox" checked={!!item.fibReverse} onchange={(e) => patch(item.id, { fibReverse: e.currentTarget.checked })} /></label>
+      <label class="setting-row">Extend left<input type="checkbox" checked={!!item.fibLeft} onchange={(e) => patch(item.id, { fibLeft: e.currentTarget.checked })} /></label>
+      <label class="setting-row">Extend right<input type="checkbox" checked={!!item.fibRight} onchange={(e) => patch(item.id, { fibRight: e.currentTarget.checked })} /></label>
+      <label class="setting-row">Shade retracement bands<input type="checkbox"
+        checked={item.retracementFill !== false} onchange={(e) => patch(item.id, { retracementFill: e.currentTarget.checked })} /></label>
+      <label class="setting-row">Show level prices<input type="checkbox"
+        checked={item.retracementPrices !== false} onchange={(e) => patch(item.id, { retracementPrices: e.currentTarget.checked })} /></label>
+    {/if}
+    {#if chartMarkers[item.name]}
+      <label class="setting-row">Symbol size<select
+        value={item.markerSize ?? 24}
+        onchange={(e) => patch(item.id, { markerSize: Number(e.currentTarget.value) })}>
+        <option value={16}>Small</option><option value={24}>Medium</option><option value={36}>Large</option>
+      </select></label>
+    {/if}
     <label class="setting-row"
       >Label<input
         aria-label="Object label"
@@ -92,3 +141,9 @@
       ><Copy size={14} />Duplicate drawing</button
     >
   </div>{/if}
+
+<style>
+  .fib-editor { margin: 0; padding: 8px; border: 1px solid var(--edge); border-radius: 5px; }
+  .fib-row { display: grid; grid-template-columns: 20px minmax(55px, 1fr) 34px 26px; align-items: center; gap: 6px; margin-bottom: 4px; }
+  .fib-row input[type='number'], .fib-row input[type='color'] { width: 100%; min-width: 0; }
+</style>

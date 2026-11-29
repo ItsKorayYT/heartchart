@@ -1,4 +1,5 @@
 import { technicalStudies, technicalStudy } from './technical-studies'
+import { chartMarkers } from './chart-markers'
 import { advancedCatalogue, advancedStudies } from './advanced-studies'
 import type { AdvancedOptions, StudySource } from './advanced-study-types'
 
@@ -80,6 +81,7 @@ export const defaults: Study[] = [
   { id: 'initial-vol', name: 'VOL', params: [], color: '#68b6a6' },
 ]
 export const toolNames: Record<string, string> = {
+  ...Object.fromEntries(Object.entries(chartMarkers).map(([key, marker]) => [key, marker.name])),
   straightLine: 'Extended line',
   fibonacciExtension: 'Fibonacci extension',
   ellipse: 'Ellipse',
@@ -93,20 +95,30 @@ export const toolNames: Record<string, string> = {
   shortPosition: 'Short position',
   segment: 'Trend line',
   horizontalStraightLine: 'Horizontal line',
+  horizontalRayLine: 'Horizontal ray',
+  horizontalSegment: 'Horizontal segment',
   verticalStraightLine: 'Vertical line',
+  verticalRayLine: 'Vertical ray',
+  verticalSegment: 'Vertical segment',
+  crossLine: 'Cross line',
   rayLine: 'Ray',
+  parallelStraightLine: 'Parallel lines',
   priceChannelLine: 'Parallel channel',
   fibonacciLine: 'Fibonacci retracement',
   rectangle: 'Rectangle',
+  rotatedRectangle: 'Rotated rectangle',
   priceRange: 'Price range',
   fibonacciTimeZones: 'Fibonacci time zones',
   fibonacciFan: 'Fibonacci fan',
+  fibonacciChannel: 'Fibonacci channel',
+  timeCycles: 'Time cycles',
   gannFan: 'Gann fan',
   andrewsPitchfork: "Andrews' pitchfork",
   regressionChannel: 'Regression channel',
   trendFibExtension: 'Trend-based Fibonacci extension',
   anchoredVwap: 'Anchored VWAP',
   anchoredVolumeProfile: 'Anchored volume profile',
+  fixedRangeVolumeProfile: 'Fixed range volume profile',
   elliottWave: 'Elliott Wave labels',
   priceTimeProjection: 'Price and time projection',
   supportResistance: 'Support / resistance zone',

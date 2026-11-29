@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Chart } from 'klinecharts'
-  import { calculateVolumeProfile, type ProfileSettings } from '../lib/volume-profile'
+  import { calculateVolumeProfile, profileBar, type ProfileSettings } from '../lib/volume-profile'
   import { price, type Candle } from '../lib/market'
   let { chart, host, settings, latest, appearance, places }: {
     chart: Chart
@@ -14,14 +14,14 @@
   let frame = $state<{ x: number; y: number; width: number; height: number }>()
   let profile = $state.raw<ReturnType<typeof calculateVolumeProfile>>()
   let key = ''
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let timer: number | undefined
 
   function schedule() {
     if (timer !== undefined) return
-    timer = setTimeout(() => {
+    timer = requestAnimationFrame(() => {
       timer = undefined
       draw()
-    }, 180)
+    })
   }
   function draw() {
     const element = canvas
@@ -58,10 +58,10 @@
     profile.bins.forEach((bin, index) => {
       const a = mapped[index * 2]?.y, b = mapped[index * 2 + 1]?.y
       if (a === undefined || b === undefined || bin.volume <= 0) return
-      const width = bin.volume / peak * maxWidth
+      const bar = profileBar(area.width - 2, maxWidth, bin.volume / peak, a, b)
       ctx.fillStyle = index === profile!.point ? settings.pocColor :
         index >= profile!.from && index <= profile!.to ? settings.areaColor : settings.color
-      ctx.fillRect(area.width - width, Math.min(a, b), width, Math.max(1, Math.abs(a - b) - 0.5))
+      ctx.fillRect(bar.x, bar.y, bar.width, bar.height)
     })
     const marks = chart.convertToPixel([profile.poc, profile.vah, profile.val].map((value) => ({ value })), { paneId: 'candle_pane' })
     if (Array.isArray(marks)) marks.forEach(({ y }, i) => {
@@ -70,8 +70,8 @@
       ctx.strokeStyle = i === 0 ? settings.pocColor : settings.areaColor
       ctx.setLineDash(i === 0 ? [] : [4, 3])
       ctx.beginPath()
-      ctx.moveTo(0, y)
-      ctx.lineTo(area.width, y)
+      ctx.moveTo(area.width - maxWidth - 2, y)
+      ctx.lineTo(area.width - 2, y)
       ctx.stroke()
     })
   }
@@ -81,7 +81,7 @@
     const actions = ['onVisibleRangeChange', 'onZoom', 'onScroll', 'onPaneDrag'] as const
     for (const action of actions) chart.subscribeAction(action, schedule)
     return () => {
-      clearTimeout(timer)
+      cancelAnimationFrame(timer ?? 0)
       timer = undefined
       resize.disconnect()
       for (const action of actions) chart.unsubscribeAction(action, schedule)
@@ -99,7 +99,7 @@
   style:left={(frame?.x ?? 0) + 'px'} style:top={(frame?.y ?? 0) + 'px'}
   style:width={(frame?.width ?? 0) + 'px'} style:height={(frame?.height ?? 0) + 'px'}></canvas>
 <div class="profile-label" role="region" aria-label="Volume profile levels">
-  <b>{settings.mode === 'fixed' ? 'Fixed' : 'Visible'} profile</b><span>Estimated OHLCV distribution</span>
+  <b title="Estimated OHLCV distribution">{settings.mode === 'fixed' ? 'Fixed' : 'Visible'} profile <small>Est.</small></b>
   {#if profile}
     <span>POC <strong>{price(profile.poc, places)}</strong></span>
     <span>VAH <strong>{price(profile.vah, places)}</strong></span>
@@ -110,5 +110,8 @@
 <style>
   canvas { position: absolute; z-index: 2; pointer-events: none; }
   .profile-label { position: absolute; z-index: 3; inset-inline-start: 8px; bottom: 31px; display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; max-width: calc(100% - 22px); padding: 4px 6px; font-size: 10px; color: var(--chart-text); background: var(--chart-bg); border: 1px solid var(--edge); border-radius: 4px; pointer-events: none; }
-  .profile-label strong { font-family: var(--mono); }
+  .profile-label b { display: inline-flex; align-items: center; gap: 4px; padding-inline-end: 7px; border-inline-end: 1px solid var(--edge); }
+  .profile-label small { color: var(--muted); font-weight: 500; }
+  .profile-label span { color: var(--muted); white-space: nowrap; }
+  .profile-label strong { color: var(--chart-text); font-variant-numeric: tabular-nums; font-weight: 600; }
 </style>

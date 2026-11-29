@@ -141,6 +141,10 @@ test('touch drawing, sheets, and rapid selection on a phone', async ({
       .tap()
     await page
       .getByRole('dialog')
+      .getByRole('button', { name: 'Lines & channels', exact: true })
+      .tap()
+    await page
+      .getByRole('dialog')
       .getByRole('button', { name: 'Horizontal line', exact: true })
       .tap()
     const plot = (await page.locator('.chart-canvas').boundingBox())!
@@ -177,7 +181,7 @@ test('touch drawing, sheets, and rapid selection on a phone', async ({
       .tap()
     await page
       .getByRole('dialog')
-      .getByRole('button', { name: 'More Rectangle tools' })
+      .getByRole('button', { name: 'Shapes & annotations', exact: true })
       .tap()
     await page
       .getByRole('dialog')

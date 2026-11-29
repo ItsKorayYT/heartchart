@@ -10,6 +10,14 @@ import {
 } from './exchanges/types'
 import { exchangeMeta } from './exchanges/identity'
 import { calendarFor } from './sessions'
+import { change } from './market'
+
+export type MarketOrder = 'relevance' | 'symbol' | 'volume' | 'gainers' | 'losers'
+
+export function marketChange(row?: MarketStats) {
+  const last = row?.markPrice ?? row?.midPrice ?? row?.price
+  return row?.changePct ?? change(last ?? NaN, row?.prevDayPrice ?? NaN)
+}
 
 export interface SearchFilters {
   query: string
@@ -73,6 +81,7 @@ export function filterInstruments(
     favorites?: MarketKey[]
     enabled?: Partial<Record<ExchangeId, boolean>>
     limit?: number
+    order?: MarketOrder
   } = {},
 ): Instrument[] {
   const needle = filters.query.trim().toLowerCase()
@@ -111,12 +120,19 @@ export function filterInstruments(
       return 1
     return 2
   }
+  const order = options.order ?? 'relevance'
+  const byChange = order === 'gainers' || order === 'losers'
   rows.sort((a, b) => {
-    const diff = rank(a) - rank(b)
-    if (diff) return diff
-    const av = stats[a.key]?.quoteVolume24h ?? 0
-    const bv = stats[b.key]?.quoteVolume24h ?? 0
-    if (av !== bv) return bv - av
+    if (order === 'relevance') {
+      const diff = rank(a) - rank(b)
+      if (diff) return diff
+    }
+    if (order !== 'symbol') {
+      const av = byChange ? marketChange(stats[a.key]) : stats[a.key]?.quoteVolume24h ?? NaN
+      const bv = byChange ? marketChange(stats[b.key]) : stats[b.key]?.quoteVolume24h ?? NaN
+      if (Number.isFinite(av) !== Number.isFinite(bv)) return Number.isFinite(av) ? -1 : 1
+      if (Number.isFinite(av) && av !== bv) return order === 'losers' ? av - bv : bv - av
+    }
     return a.display.localeCompare(b.display)
   })
   return options.limit ? rows.slice(0, options.limit) : rows
@@ -155,7 +171,7 @@ export function sessionHint(instrument: Instrument) {
 export function mergeSearchResults(
   local: Instrument[],
   remote: Instrument[],
-  options: { limit: number },
+  options: { limit?: number } = {},
 ) {
   const seen = new Set(local.map((row) => row.key))
   const merged = [...local]
@@ -163,7 +179,7 @@ export function mergeSearchResults(
     if (seen.has(instrument.key)) continue
     seen.add(instrument.key)
     merged.push(instrument)
-    if (merged.length >= options.limit) break
+    if (options.limit !== undefined && merged.length >= options.limit) break
   }
   return merged.slice(0, options.limit)
 }

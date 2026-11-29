@@ -1,36 +1,53 @@
-<script lang="ts">
+<script module lang="ts">
   import {
     ChevronRight,
     Magnet,
     Layers2,
     Crosshair,
-    Spline,
-    MoveVertical,
-    MoveUpRight,
-    AlignJustify,
-    VectorSquare,
-    Ruler,
     Eye,
     EyeOff,
     Trash2,
     Undo2,
     Redo2,
-    GitCommitHorizontal,
-    ChartNoAxesGantt,
   } from '@lucide/svelte'
   import { toolNames } from '../lib/studies'
+  import { chartMarkers } from '../lib/chart-markers'
+  import DrawingGlyph from './DrawingGlyph.svelte'
+  export const drawingGroups = [
+    ['lines', 'Lines & channels', [
+      'segment', 'rayLine', 'straightLine',
+      'horizontalStraightLine', 'horizontalRayLine', 'horizontalSegment',
+      'verticalStraightLine', 'verticalRayLine', 'verticalSegment', 'crossLine',
+      'parallelStraightLine', 'priceChannelLine', 'regressionChannel', 'andrewsPitchfork',
+    ]],
+    ['projections', 'Fibonacci & projections', [
+      'fibonacciLine', 'fibonacciExtension', 'trendFibExtension', 'fibonacciChannel',
+      'fibonacciFan', 'fibonacciTimeZones', 'gannFan', 'timeCycles',
+      'priceTimeProjection', 'elliottWave',
+    ]],
+    ['shapes', 'Shapes & annotations', [
+      'rectangle', 'rotatedRectangle', 'circle', 'ellipse', 'triangle',
+      'arrow', 'brush', 'note', 'callout', 'supportResistance',
+    ]],
+    ['measurements', 'Measurements & positions', [
+      'priceRange', 'dateRange', 'combinedRange', 'measure', 'longPosition', 'shortPosition',
+    ]],
+    ['studies', 'VWAP & volume profiles', [
+      'anchoredVwap', 'anchoredVolumeProfile', 'fixedRangeVolumeProfile',
+    ]],
+  ] as const
+  export const drawingLibrary = drawingGroups.map(([key, label, tools]) => ({
+    key, label, tools: key === 'shapes' ? [...tools, ...Object.keys(chartMarkers)] : [...tools],
+  }))
+  export const drawingToolCount = drawingLibrary.reduce((count, group) => count + group.tools.length, 0)
+</script>
+<script lang="ts">
   let {
-    active,
-    hidden,
-    canUndo,
-    canRedo,
-    select,
-    action,
-    cross,
-    magnet = 'normal',
-    setMagnet = () => {},
+    active, hidden, canUndo, canRedo, select, action, cross, lastTools,
+    magnet = 'normal', setMagnet = () => {},
   }: {
     active: string
+    lastTools: Record<string, string>
     hidden: boolean
     canUndo: boolean
     canRedo: boolean
@@ -40,45 +57,29 @@
     setMagnet?: (v: 'normal' | 'weak_magnet' | 'strong_magnet') => void
     cross: boolean
   } = $props()
-  const items = [
-    ['segment', Spline],
-    ['horizontalStraightLine', GitCommitHorizontal],
-    ['verticalStraightLine', MoveVertical],
-    ['rayLine', MoveUpRight],
-    ['priceChannelLine', AlignJustify],
-    ['fibonacciLine', ChartNoAxesGantt],
-    ['rectangle', VectorSquare],
-    ['priceRange', Ruler],
-  ] as const
+  const id = $props.id()
   let fly = $state('')
-  const families: Record<string, string[]> = {
-    segment: ['straightLine', 'arrow', 'brush', 'callout'],
-    rayLine: [
-      'longPosition',
-      'shortPosition',
-      'andrewsPitchfork',
-      'gannFan',
-      'regressionChannel',
-      'priceTimeProjection',
-      'anchoredVwap',
-      'anchoredVolumeProfile',
-    ],
-    fibonacciLine: ['fibonacciExtension', 'fibonacciTimeZones', 'fibonacciFan', 'trendFibExtension'],
-    rectangle: ['circle', 'ellipse', 'triangle', 'note', 'supportResistance', 'elliottWave'],
-    priceRange: ['dateRange', 'combinedRange', 'measure'],
+  let toolbar: HTMLDivElement | undefined = $state()
+  function closeFly(restoreFocus = false) {
+    if (restoreFocus) document.getElementById(id + '-' + fly + '-trigger')?.focus()
+    fly = ''
   }
 </script>
 
 <svelte:window
   onpointerdown={(e) => {
-    if (!(e.target as Element).closest('.draw-group')) fly = ''
+    if (fly && e.target instanceof Node && !toolbar?.querySelector('.draw-group.open')?.contains(e.target))
+      closeFly()
   }}
-  onkeydown={(e) => {
-    if (e.key === 'Escape') fly = ''
+  onkeydowncapture={(event) => {
+    if (fly && event.key === 'Escape' && event.target instanceof Node && toolbar?.contains(event.target)) {
+      event.stopPropagation()
+      closeFly(true)
+    }
   }}
 />
 
-<div class="tools">
+<div class="tools" role="group" aria-label="Drawing toolbar" bind:this={toolbar}>
   <button
     class="tool"
     class:chosen={cross && !active}
@@ -86,42 +87,65 @@
     data-tip="Crosshair"
     onclick={() => action('cross')}><Crosshair /></button
   ><i></i>
-  {#each items as [name, Icon]}<div class="draw-group">
+  {#each drawingGroups as [key, label, tools] (key)}
+    {@const current = lastTools[key]}
+    <div class="draw-group" class:open={fly === key}>
+      <div class="draw-split">
+        <button class="tool category-tool" class:chosen={active === current}
+          aria-label={'Use ' + toolNames[current]} data-tip={toolNames[current]}
+          onclick={() => { closeFly(); select(current) }}>
+          <DrawingGlyph tool={current} /><span class="category-label">{toolNames[current]}</span>
+        </button>
       <button
-        class="tool"
-        class:chosen={active === name}
-        aria-label={toolNames[name]}
-        data-tip={toolNames[name]}
-        onclick={() => select(name)}><Icon /></button
-      >{#if families[name]}<button
-          class="fly-trigger"
-          aria-label={'More ' + toolNames[name] + ' tools'}
-          aria-expanded={fly === name}
-          title={'More ' + toolNames[name] + ' tools'}
-          onclick={() => (fly = fly === name ? '' : name)}
-          ><ChevronRight size={9} /></button
-        >{#if fly === name}<div class="draw-fly pop">
-            {#each [name, ...families[name]] as key}<button
-                onclick={() => {
-                  fly = ''
-                  select(key)
-                }}>{toolNames[key]}</button
-              >{/each}
-          </div>{/if}{/if}
-    </div>{/each}
-  <div class="draw-group">
+        id={id + '-' + key + '-trigger'}
+        class="category-arrow"
+        aria-label={label}
+        aria-expanded={fly === key}
+        aria-controls={fly === key ? id + '-' + key : undefined}
+        title={label}
+        onclick={() => (fly = fly === key ? '' : key)}
+      ><ChevronRight size={12} /></button>
+      </div>
+      {#if fly === key}
+        <div id={id + '-' + key} class="draw-fly pop" role="group" aria-label={label}>
+          <h3>{label}</h3>
+          {#if key === 'shapes'}
+            <div class="symbol-tray" role="group" aria-label="Chart symbols">
+              {#each Object.entries(chartMarkers) as [tool, marker] (tool)}
+                <button class:chosen={active === tool} title={marker.name} aria-label={marker.name}
+                  onclick={() => { closeFly(true); select(tool) }}>
+                  <DrawingGlyph {tool} /><span>{marker.name}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+          {#each tools as tool (tool)}
+            <button class:chosen={active === tool} onclick={() => {
+              closeFly(true)
+              select(tool)
+            }}><DrawingGlyph {tool} />{toolNames[tool]}</button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+  {/each}
+  <i></i>
+  <div class="draw-group" class:open={fly === 'snap'}>
     <button
+      id={id + '-snap-trigger'}
       class="tool"
       data-tip="Snapping mode"
       aria-label="Snapping mode"
+      aria-expanded={fly === 'snap'}
+      aria-controls={fly === 'snap' ? id + '-snap' : undefined}
       class:chosen={magnet !== 'normal'}
       onclick={() => (fly = fly === 'snap' ? '' : 'snap')}><Magnet /></button
-    >{#if fly === 'snap'}<div class="draw-fly pop">
+    >{#if fly === 'snap'}<div id={id + '-snap'} class="draw-fly pop" role="group" aria-label="Snapping mode">
         {#each ['normal', 'weak_magnet', 'strong_magnet'] as const as m}<button
             class:chosen={m === magnet}
             onclick={() => {
               setMagnet(m)
-              fly = ''
+              closeFly(true)
             }}
             >{m === 'normal'
               ? 'Free placement'

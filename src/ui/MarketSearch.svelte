@@ -8,11 +8,12 @@
     ChevronDown,
     ChevronUp,
     Settings2,
+    History, List, ArrowDownWideNarrow, Layers, Coins, Repeat2, CalendarDays,
+    Building2, LayoutGrid, ArrowLeftRight, Gem, ChartLine,
   } from '@lucide/svelte'
   import { onMount, untrack } from 'svelte'
   import Coin from './Coin.svelte'
   import {
-    change,
     percent,
     price,
     marketName,
@@ -38,6 +39,8 @@
     filterInstruments,
     latencyOf,
     mergeSearchResults,
+    marketChange,
+    type MarketOrder,
     searchFacets,
     sessionHint,
     type SearchFilters,
@@ -79,6 +82,8 @@
   } = $props()
 
   type Category = 'all' | AssetClass | 'perp'
+  const categoryIcons = { all: Layers, crypto: Coins, perp: Repeat2, futures: CalendarDays,
+    equity: Building2, etf: LayoutGrid, forex: ArrowLeftRight, commodity: Gem, index: ChartLine }
   const allCategories: [Category, string][] = [
     ['all', 'All'],
     ['crypto', 'Crypto'],
@@ -99,6 +104,7 @@
   ] as const
 
   let cursor = $state(0)
+  let order = $state<MarketOrder>('relevance')
   let query = $state(''),
     onlyRecent = $state(false),
     onlyStars = $state(false),
@@ -184,31 +190,20 @@
     favoritesOnly: onlyStars,
   })
 
-  const filtered = $derived.by(() => {
-    const volumes = untrack(() => stats)
-    const local = filterInstruments(enabledMarkets, filters, {
-      stats: volumes,
+  const searchMarkets = $derived(remote.length ? mergeSearchResults(enabledMarkets, remote) : enabledMarkets)
+  const matches = $derived.by(() => {
+    const scope = onlyRecent ? searchMarkets.filter((m) => recent.includes(m.key)) : searchMarkets
+    const rows = filterInstruments(scope, filters, {
+      stats: untrack(() => stats),
       favorites: watch,
       enabled,
+      order,
     })
-    const visible = recent.filter((key) =>
-      enabledMarkets.some((row) => row.key === key),
-    )
-    const base = onlyRecent
-      ? local
-          .filter((row) => visible.includes(row.key))
-          .sort((a, b) => visible.indexOf(a.key) - visible.indexOf(b.key))
-      : local
-    // Provider-side hits must obey the same filters as the local catalogue:
-    // switching venue, type or favorites after a remote search must not leave
-    // out-of-scope rows in the list.
-    const remoteRows = filterInstruments(untrack(() => remote), filters, {
-      stats: volumes,
-      favorites: watch,
-      enabled,
-    })
-    return mergeSearchResults(base, remoteRows, { limit })
+    if (onlyRecent && order === 'relevance')
+      rows.sort((a, b) => recent.indexOf(a.key) - recent.indexOf(b.key))
+    return rows
   })
+  const filtered = $derived(matches.slice(0, limit))
 
   const available = $derived(enabledMarkets.length)
   const loading = $derived(
@@ -396,9 +391,11 @@
     })
   })
   $effect(() => {
-    void query
-    void venue
+    void filters
+    void onlyRecent
+    void order
     limit = 120
+    cursor = 0
   })
   // Cancel pending provider-side searches when the dialog closes.
   $effect(() => () => {
@@ -406,13 +403,8 @@
     remoteController?.abort()
   })
 
-  function pctOf(instrument: Instrument) {
-    const row = stats[instrument.key]
-    if (!row) return NaN
-    if (row.changePct !== undefined) return row.changePct
-    return row.price !== undefined && row.prevDayPrice
-      ? change(row.price, row.prevDayPrice)
-      : NaN
+  function registerResult(instrument: Instrument) {
+    if (hub && !hub.instrument(instrument.key)) hub.registerInstrument(instrument)
   }
   function typeLabel(instrument: Instrument) {
     if (instrument.type === 'perp')
@@ -457,7 +449,9 @@
       if (e.key === 'Enter' && filtered.length) {
         e.preventDefault()
         e.stopPropagation()
-        select((filtered[cursor] ?? filtered[0]).key)
+        const instrument = filtered[cursor] ?? filtered[0]
+        registerResult(instrument)
+        select(instrument.key)
       }
     }}
   /><kbd>↵</kbd>
@@ -470,7 +464,7 @@
       onclick={() => {
         onlyStars = false
         onlyRecent = false
-      }}>All <small>{available}</small></button
+      }}><List size={12} />All <small>{available}</small></button
     ><button
       class:active={onlyStars}
       onclick={() => {
@@ -482,7 +476,7 @@
       onclick={() => {
         onlyRecent = true
         onlyStars = false
-      }}>Recent</button
+      }}><History size={12} />Recent</button
     >
   </div>
   <div class="filter-group" role="group" aria-label="Market type">
@@ -538,9 +532,10 @@
 
 {#if visibleCategories.length > 1}
   <div class="asset-tabs" role="group" aria-label="Asset class">
-    {#each visibleCategories as [value, label] (value)}<button
+    {#each visibleCategories as [value, label] (value)}{@const Icon = categoryIcons[value]}<button
+        aria-pressed={category === value}
         class:active={category === value}
-        onclick={() => (category = value)}>{label}</button
+        onclick={() => (category = value)}><Icon size={12} />{label}</button
       >{/each}
   </div>
 {/if}
@@ -694,10 +689,18 @@
   {/if}
 {/if}
 
+<div class="results-heading">
+  <span>{matches.length.toLocaleString()} {matches.length === 1 ? 'symbol' : 'symbols'}</span>
+  <label><ArrowDownWideNarrow size={14} /><select bind:value={order} aria-label="Sort symbols">
+    <option value="relevance">{onlyRecent ? 'Recently viewed' : 'Best match'}</option>
+    <option value="symbol">Symbol A–Z</option><option value="volume">Highest 24h volume</option>
+    <option value="gainers">Biggest gainers</option><option value="losers">Biggest losers</option>
+  </select></label>
+</div>
 <div class="result-list">
   {#each filtered as instrument, index (instrument.key)}
     {@const row = stats[instrument.key]}
-    {@const pct = pctOf(instrument)}
+    {@const pct = marketChange(row)}
     {@const last = row?.markPrice ?? row?.midPrice ?? row?.price}
     {@const latency = latencyOf(instrument)}
     <div
@@ -706,7 +709,7 @@
       class="result"
       class:current={instrument.key === current}
     >
-      <button class="result-asset" onclick={() => select(instrument.key)}
+      <button class="result-asset" onclick={() => { registerResult(instrument); select(instrument.key) }}
         ><Coin symbol={instrument.base} /><span class="result-lines"
           ><b>{instrument.display}</b><small
             >{instrument.name ?? marketName(instrument.base)}
@@ -758,7 +761,7 @@
         aria-label={(watch.includes(instrument.key) ? 'Remove ' : 'Add ') +
           instrument.display +
           ' in watchlist'}
-        onclick={() => toggle(instrument.key)}
+        onclick={() => { registerResult(instrument); toggle(instrument.key) }}
         ><Star
           size={16}
           fill={watch.includes(instrument.key) ? 'currentColor' : 'none'}
@@ -772,7 +775,7 @@
           ? 'Loading markets…'
           : 'No active markets available. Check connection status above or configure providers in settings.'}
     </div>{/each}
-  {#if filtered.length >= limit}
+  {#if matches.length > limit}
     <button class="text-action load-more" onclick={() => (limit += 120)}
       >Show more results</button
     >
@@ -780,6 +783,28 @@
 </div>
 
 <style>
+  .results-heading, .results-heading label, .asset-tabs button {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .results-heading {
+    justify-content: space-between;
+    flex: none;
+    padding: 5px 14px;
+    border-bottom: 1px solid var(--edge);
+    color: var(--muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .results-heading select {
+    color: var(--ui-foreground);
+    font: inherit;
+    background: var(--panel);
+    border: 1px solid var(--edge);
+    border-radius: 5px;
+    padding: 3px 5px;
+  }
   .filter-tabs {
     display: flex;
     flex-wrap: wrap;

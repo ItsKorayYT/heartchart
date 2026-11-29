@@ -10,6 +10,7 @@ import {
 } from 'klinecharts'
 import { catalogue, shortName, type Appearance, type Study } from './studies'
 import { registerDrawings } from './drawings'
+import { chartFont } from './chart-font'
 import { wilderAtr } from './calculations'
 import { technicalStudies, validTechnicalParams, type StudyResult } from './technical-studies'
 import { AdvancedStudyRunner, advancedOptions, advancedStudies, trimNativeTrix } from './advanced-studies'
@@ -128,7 +129,7 @@ export function chartStyles(a: Appearance, charting?: ChartingSettings): DeepPar
   const text = {
     color: a.axisColor,
     size: a.fontSize,
-    family: 'IBM Plex Mono, monospace',
+    family: chartFont,
     weight: 400,
     marginStart: 8,
     marginEnd: 7,
@@ -206,8 +207,8 @@ export function chartStyles(a: Appearance, charting?: ChartingSettings): DeepPar
     },
     xAxis: {
       ...axis,
-      show: a.timeAxis && !observationOrder,
-      size: a.timeAxis ? (observationOrder ? 0 : 29) : 0,
+      show: a.timeAxis,
+      size: a.timeAxis ? 29 : 0,
       tickText: { ...text, show: a.timeAxis && !observationOrder },
     },
     yAxis: { ...axis, size: 72 },
@@ -226,6 +227,7 @@ export function chartStyles(a: Appearance, charting?: ChartingSettings): DeepPar
       vertical: {
         line: { color: a.crossColor, style: a.crossStyle, dashedValue: [3, 3] },
         text: {
+          show: !observationOrder,
           backgroundColor: a.theme === 'light' ? '#e5e0ed' : '#423d50',
           color: a.theme === 'light' ? '#292332' : '#f6f3fc',
           family: text.family,
@@ -236,6 +238,21 @@ export function chartStyles(a: Appearance, charting?: ChartingSettings): DeepPar
     overlay: {
       line: { color: '#ac9dff', size: 1.5 },
       point: { color: '#b7aaff', borderColor: '#29233c' },
+      text: {
+        style: 'stroke_fill',
+        color: a.theme === 'light' ? '#292332' : '#f6f3fc',
+        backgroundColor: a.background,
+        borderColor: a.axisColor,
+        borderSize: 1,
+        borderRadius: 2,
+        size: a.fontSize,
+        family: text.family,
+        weight: text.weight,
+        paddingLeft: 5,
+        paddingRight: 5,
+        paddingTop: 3,
+        paddingBottom: 3,
+      },
     },
   }
 }
@@ -285,7 +302,7 @@ function advancedDraw(definition: AdvancedStudy, study: Study, showLabels: boole
     }
     if (showLabels && study.labels !== false) {
       ctx.fillStyle = study.color
-      ctx.font = '600 11px IBM Plex Mono, monospace'
+      ctx.font = '600 11px ' + chartFont
       ctx.textAlign = 'center'
       const lastLabel = { up: -Infinity, down: -Infinity }
       for (let i = Math.max(0, from); i < to; i++) {

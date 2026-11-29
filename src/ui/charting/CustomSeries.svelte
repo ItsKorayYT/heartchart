@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { Chart } from 'klinecharts'
-  import type { ChartingSettings, TransformResult } from '../../lib/charting/types'
+  import type { Chart, Coordinate } from 'klinecharts'
+  import type { ChartingSettings, KagiRenderData, PointFigureRenderData, TransformResult } from '../../lib/charting/types'
   import { emptyCapabilities } from '../../lib/charting/types'
   import type { Appearance } from '../../lib/studies'
+  import { chartFont } from '../../lib/chart-font'
 
   let {
     chart,
@@ -21,225 +22,215 @@
   } = $props()
 
   let canvas = $state<HTMLCanvasElement>()
-  let frame = $state<{ x: number; y: number; width: number; height: number }>()
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let frame = 0
 
   function schedule() {
-    if (timer !== undefined) return
-    timer = setTimeout(() => {
-      timer = undefined
+    if (frame) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
       draw()
-    }, 40)
+    })
   }
 
-  function point(timestamp: number, value: number) {
-    const converted = chart.convertToPixel([{ timestamp, value }], { paneId: 'candle_pane' })
-    const p = Array.isArray(converted) ? converted[0] : converted
-    if (typeof p?.x !== 'number' || typeof p?.y !== 'number') return
-    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return
-    return { x: p.x, y: p.y }
+  function scaleY(value: number) {
+    return (chart.convertToPixel({ value }) as { y?: number }).y ?? NaN
   }
 
   function draw() {
     const element = canvas
-    const plot = chart.getDom('candle_pane', 'main')?.getBoundingClientRect()
-    if (!plot || !element || !plot.width || !plot.height) return
-    const outer = host.getBoundingClientRect()
-    const area = {
-      x: 0,
-      y: 0,
-      width: outer.width,
-      height: outer.height,
-    }
-    frame = area
+    const area = chart.getSize()
+    const plot = chart.getSize('candle_pane', 'main')
+    if (!area?.width || !area.height || !plot?.width || !plot.height || !element) return
     const dpr = window.devicePixelRatio || 1
-    element.width = Math.ceil(area.width * dpr)
-    element.height = Math.ceil(area.height * dpr)
+    const width = Math.round(area.width * dpr)
+    const height = Math.round(area.height * dpr)
+    if (element.width !== width) element.width = width
+    if (element.height !== height) element.height = height
     const ctx = element.getContext('2d')
     if (!ctx) return
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, area.width, area.height)
+    const bars = chart.getDataList()
+    const range = chart.getVisibleRange()
+    const from = Math.max(0, range.from)
+    const to = Math.min(bars.length, range.to)
+    if (to <= from) return
+
+    const first = Math.max(0, from - 1)
+    const end = Math.min(bars.length, to + 1)
+    const points = chart.convertToPixel(
+      bars.slice(first, end).map(({ close }, index) => ({ dataIndex: first + index, value: close })),
+    ) as Coordinate[]
     ctx.save()
+    ctx.translate(plot.left, chart.getSize('candle_pane')?.top ?? 0)
     ctx.beginPath()
     ctx.rect(0, 0, plot.width, plot.height)
     ctx.clip()
     const type = settings.type
-    const bars = chart.getDataList()
-    const range = chart.getVisibleRange()
-    if (type === 'kagi' && result?.render?.kind === 'kagi') drawKagi(ctx, result)
-    else if (type === 'pointFigure' && result?.render?.kind === 'pointFigure') drawColumns(ctx, result, bars)
-    else if (type === 'stepLine') drawStep(ctx, bars, range)
-    else if (type === 'baseline') drawBaseline(ctx, bars, range)
-    else if (type === 'highLow') drawHighLow(ctx, bars, range)
+    if (type === 'kagi' && result?.render?.kind === 'kagi') drawKagi(ctx, result.render, points, first)
+    else if (type === 'pointFigure' && result?.render?.kind === 'pointFigure')
+      drawColumns(ctx, result.render, points, first, plot.height)
+    else if (type === 'stepLine') drawStep(ctx, points)
+    else if (type === 'baseline') drawBaseline(ctx, points, bars[from].close, plot.width, plot.height)
+    else if (type === 'highLow') drawHighLow(ctx, points, bars, first)
     ctx.restore()
-    if (!emptyCapabilities(type).timeAxis) drawObservationAxis(ctx, bars, range, area, plot.height)
+    if (appearance.timeAxis && !emptyCapabilities(type).timeAxis)
+      drawObservationAxis(ctx, points, first, from, to, plot.left, plot.width)
   }
 
-  /**
-   * Non-time representations hide KLineChart's date labels and print their own
-   * observation-order labels inside the plot, so the axis cannot be mistaken for
-   * elapsed time.
-   */
   function drawObservationAxis(
     ctx: CanvasRenderingContext2D,
-    bars: ReturnType<Chart['getDataList']>,
-    range: { from: number; to: number },
-    area: { width: number; height: number },
-    plotHeight: number,
+    points: Coordinate[],
+    first: number,
+    from: number,
+    to: number,
+    left: number,
+    width: number,
   ) {
-    void plotHeight
-    const from = Math.max(0, range.from)
-    const to = Math.min(bars.length, range.to)
-    if (to <= from) return
-    const count = to - from
-    const step = Math.max(1, Math.ceil(count / 12))
-    // Always reserve the bottom strip of the plot for observation labels. This
-    // also removes any time-axis pixels left behind by a representation switch.
-    const stripTop = Math.max(0, area.height - 30)
-    ctx.fillStyle = appearance.background
-    ctx.fillRect(0, stripTop, area.width, area.height - stripTop)
+    const axis = chart.getSize('x_axis_pane')
+    if (!axis?.height) return
+    const step = Math.max(1, Math.ceil(62 / chart.getBarSpace().bar))
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(left, axis.top, width, axis.height)
+    ctx.clip()
     ctx.fillStyle = appearance.axisColor
-    ctx.globalAlpha = 0.9
-    ctx.font = '9px IBM Plex Mono, monospace'
+    ctx.font = appearance.fontSize + 'px ' + chartFont
     ctx.textAlign = 'center'
-    for (let index = from; index < to; index += step) {
-      const x = point(bars[index].timestamp, bars[index].close)?.x
-      if (x === undefined) continue
-      ctx.fillText('#' + (index + 1), x, area.height - 9)
+    ctx.textBaseline = 'middle'
+    for (let index = Math.ceil(from / step) * step; index < to; index += step) {
+      ctx.fillText('#' + (index + 1), left + points[index - first].x, axis.top + axis.height / 2)
     }
-    ctx.globalAlpha = 1
-    ctx.textAlign = 'start'
+    ctx.restore()
   }
 
-  function drawKagi(ctx: CanvasRenderingContext2D, data: TransformResult) {
-    if (data.render?.kind !== 'kagi') return
-    for (const segment of data.render.segments) {
-      const a = point(segment.fromTime, segment.fromValue)
-      const b = point(segment.toTime, segment.toValue)
-      if (!a || !b) continue
-      ctx.strokeStyle = segment.direction === 'up' ? settings.colors.up : settings.colors.down
-      ctx.lineWidth = segment.thick ? 2.6 : 1.1
-      ctx.lineCap = 'round'
+  function drawKagi(
+    ctx: CanvasRenderingContext2D,
+    data: KagiRenderData,
+    points: Coordinate[],
+    first: number,
+  ) {
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    for (const direction of ['up', 'down'] as const) {
+      ctx.strokeStyle = settings.colors[direction]
+      ctx.lineWidth = direction === 'up' ? 2.6 : 1.1
       ctx.beginPath()
-      ctx.moveTo(a.x, a.y)
-      ctx.lineTo(b.x, b.y)
+      for (let offset = 1; offset < points.length; offset++) {
+        const segment = data.segments[first + offset - 1]
+        if (segment?.direction !== direction) continue
+        const a = points[offset - 1]
+        const b = points[offset]
+        ctx.moveTo(a.x, a.y)
+        ctx.lineTo(b.x, a.y)
+        ctx.lineTo(b.x, b.y)
+      }
       ctx.stroke()
     }
   }
 
   function drawColumns(
     ctx: CanvasRenderingContext2D,
-    data: TransformResult,
-    bars: ReturnType<Chart['getDataList']>,
+    { columns, boxSize }: PointFigureRenderData,
+    points: Coordinate[],
+    first: number,
+    height: number,
   ) {
-    if (data.render?.kind !== 'pointFigure') return
-    const { columns, boxSize } = data.render
     const spacing = chart.getBarSpace().bar
-    const visible = chart.getVisibleRange()
-    const first = Math.max(0, visible.from - 2)
-    const last = Math.min(columns.length, visible.to + 2)
-    // Pixel height of one box, measured from the actual price scale.
-    const a = point(bars[first]?.timestamp ?? bars[0]?.timestamp ?? 0, 0)
-    const b = point(bars[first]?.timestamp ?? bars[0]?.timestamp ?? 0, boxSize)
-    const unit = a && b ? Math.abs(a.y - b.y) : 0
-    if (!(unit > 2)) return
-    const glyph = Math.max(2, Math.min(spacing * 0.66, unit * 0.72, 12))
-    ctx.lineWidth = Math.max(1, Math.min(1.6, unit / 8))
-    for (let index = first; index < last; index++) {
-      const column = columns[index]
-      const bar = data.bars[index] ?? bars[index]
-      if (!column || !bar) continue
-      const x = point(bar.timestamp, column.direction === 'X' ? column.high : column.low)?.x
-      if (x === undefined) continue
-      ctx.strokeStyle = column.direction === 'X' ? settings.colors.up : settings.colors.down
-      for (const level of column.boxes) {
-        const center = point(bar.timestamp, level * boxSize)
-        if (!center) continue
-        const half = glyph / 2
-        ctx.beginPath()
-        if (column.direction === 'X') {
-          ctx.moveTo(center.x - half, center.y - half)
-          ctx.lineTo(center.x + half, center.y + half)
-          ctx.moveTo(center.x + half, center.y - half)
-          ctx.lineTo(center.x - half, center.y + half)
-        } else {
-          ctx.ellipse(center.x, center.y, half, half * 0.85, 0, 0, Math.PI * 2)
+    const [upper, lower] = chart.convertFromPixel([{ y: -12 }, { y: height + 12 }]) as { value: number }[]
+    const minLevel = Math.ceil(Math.min(upper.value, lower.value) / boxSize)
+    const maxLevel = Math.floor(Math.max(upper.value, lower.value) / boxSize)
+    ctx.lineWidth = 1.2
+    for (const direction of ['X', 'O'] as const) {
+      ctx.strokeStyle = direction === 'X' ? settings.colors.up : settings.colors.down
+      ctx.beginPath()
+      for (const [offset, { x }] of points.entries()) {
+        const column = columns[first + offset]
+        if (column?.direction !== direction) continue
+        const low = scaleY(column.low)
+        const high = scaleY(column.high)
+        const unit = column.boxes.length > 1
+          ? Math.abs(high - low) / (column.boxes.length - 1)
+          : Math.abs(scaleY(column.high + boxSize) - high)
+        if (!Number.isFinite(unit)) continue
+        if (unit <= 2 || spacing <= 2) {
+          ctx.moveTo(x, low)
+          ctx.lineTo(x, low === high ? high + 1 : high)
+          continue
         }
-        ctx.stroke()
+        const half = Math.max(1, Math.min(spacing * 0.33, unit * 0.36, 6))
+        const base = column.boxes[0]
+        const start = Math.max(0, minLevel - base)
+        const end = Math.min(column.boxes.length, maxLevel - base + 1)
+        const levels = column.boxes.slice(start, Math.max(start, end))
+        const centers = chart.convertToPixel(levels.map((level) => ({ value: level * boxSize }))) as { y: number }[]
+        for (const { y } of centers) {
+          if (direction === 'X') {
+            ctx.moveTo(x - half, y - half)
+            ctx.lineTo(x + half, y + half)
+            ctx.moveTo(x + half, y - half)
+            ctx.lineTo(x - half, y + half)
+          } else {
+            ctx.moveTo(x + half, y)
+            ctx.ellipse(x, y, half, half * 0.85, 0, 0, Math.PI * 2)
+          }
+        }
       }
+      ctx.stroke()
     }
   }
 
-  function drawStep(
-    ctx: CanvasRenderingContext2D,
-    bars: ReturnType<Chart['getDataList']>,
-    range: { from: number; to: number },
-  ) {
-    const rows = bars.slice(Math.max(0, range.from), Math.min(bars.length, range.to))
-    if (rows.length < 2) return
+  function drawStep(ctx: CanvasRenderingContext2D, points: Coordinate[]) {
     ctx.strokeStyle = settings.colors.step
     ctx.lineWidth = settings.stepWidth
-    ctx.lineJoin = 'miter'
     ctx.beginPath()
-    let started = false
-    for (const bar of rows) {
-      const p = point(bar.timestamp, bar.close)
-      if (!p) continue
-      if (!started) {
-        ctx.moveTo(p.x, p.y)
-        started = true
-      } else ctx.lineTo(p.x, p.y)
+    ctx.moveTo(points[0].x, points[0].y)
+    for (let index = 1; index < points.length; index++) {
+      const { x, y } = points[index]
+      ctx.lineTo(x, points[index - 1].y)
+      ctx.lineTo(x, y)
     }
     ctx.stroke()
   }
 
   function drawBaseline(
     ctx: CanvasRenderingContext2D,
-    bars: ReturnType<Chart['getDataList']>,
-    range: { from: number; to: number },
+    points: Coordinate[],
+    visibleClose: number,
+    width: number,
+    height: number,
   ) {
-    const rows = bars.slice(Math.max(0, range.from), Math.min(bars.length, range.to))
-    if (rows.length < 2) return
-    const baseline =
-      settings.baseline.price && settings.baseline.price > 0
-        ? settings.baseline.price
-        : rows[0].close
-    const baseY = point(rows[0].timestamp, baseline)?.y
-    if (baseY === undefined) return
-    ctx.globalAlpha = settings.baseline.fillOpacity / 100
-    for (let i = 1; i < rows.length; i++) {
-      const a = point(rows[i - 1].timestamp, rows[i - 1].close)
-      const b = point(rows[i].timestamp, rows[i].close)
-      if (!a || !b) continue
-      ctx.fillStyle = b.y <= baseY ? settings.baseline.aboveColor : settings.baseline.belowColor
+    const { price, aboveColor, belowColor, fillOpacity, lineColor, lineWidth } = settings.baseline
+    const baseY = scaleY(price ?? visibleClose)
+    if (!Number.isFinite(baseY)) return
+
+    const path = new Path2D()
+    path.moveTo(points[0].x, points[0].y)
+    for (const { x, y } of points.slice(1)) path.lineTo(x, y)
+    const area = new Path2D(path)
+    area.lineTo(points.at(-1)!.x, baseY)
+    area.lineTo(points[0].x, baseY)
+    area.closePath()
+    const boundary = Math.max(0, Math.min(height, baseY))
+    for (const top of [true, false]) {
+      ctx.save()
       ctx.beginPath()
-      ctx.moveTo(a.x, a.y)
-      ctx.lineTo(b.x, b.y)
-      ctx.lineTo(b.x, baseY)
-      ctx.lineTo(a.x, baseY)
-      ctx.closePath()
-      ctx.fill()
+      ctx.rect(0, top ? 0 : boundary, width, top ? boundary : height - boundary)
+      ctx.clip()
+      ctx.fillStyle = top !== appearance.inverted ? aboveColor : belowColor
+      ctx.globalAlpha = fillOpacity / 100
+      ctx.fill(area)
+      ctx.restore()
     }
-    ctx.globalAlpha = 1
-    ctx.strokeStyle = settings.baseline.lineColor
-    ctx.lineWidth = settings.baseline.lineWidth
-    ctx.beginPath()
-    let started = false
-    for (const bar of rows) {
-      const p = point(bar.timestamp, bar.close)
-      if (!p) continue
-      if (!started) {
-        ctx.moveTo(p.x, p.y)
-        started = true
-      } else ctx.lineTo(p.x, p.y)
-    }
-    ctx.stroke()
-    ctx.strokeStyle = settings.baseline.lineColor
+
+    ctx.strokeStyle = lineColor
+    ctx.lineWidth = lineWidth
+    ctx.stroke(path)
     ctx.globalAlpha = 0.55
     ctx.setLineDash([4, 4])
     ctx.beginPath()
     ctx.moveTo(0, baseY)
-    ctx.lineTo(frame?.width ?? 0, baseY)
+    ctx.lineTo(width, baseY)
     ctx.stroke()
     ctx.setLineDash([])
     ctx.globalAlpha = 1
@@ -247,39 +238,50 @@
 
   function drawHighLow(
     ctx: CanvasRenderingContext2D,
+    points: Coordinate[],
     bars: ReturnType<Chart['getDataList']>,
-    range: { from: number; to: number },
+    first: number,
   ) {
-    const rows = bars.slice(Math.max(0, range.from), Math.min(bars.length, range.to))
     const spacing = chart.getBarSpace().bar
     const tick = Math.max(1.5, Math.min(4, spacing * 0.22))
+    const prices = bars.slice(first, first + points.length)
+      .flatMap(({ high, low }) => [{ value: high }, { value: low }])
+    const ys = chart.convertToPixel(prices) as { y: number }[]
     ctx.strokeStyle = settings.colors.highLow
     ctx.lineWidth = 1.2
-    for (const bar of rows) {
-      const high = point(bar.timestamp, bar.high)
-      const low = point(bar.timestamp, bar.low)
-      if (!high || !low) continue
-      const x = high.x
-      ctx.beginPath()
-      ctx.moveTo(x, high.y)
-      ctx.lineTo(x, low.y)
-      ctx.moveTo(x - tick, high.y)
-      ctx.lineTo(x + tick, high.y)
-      ctx.moveTo(x - tick, low.y)
-      ctx.lineTo(x + tick, low.y)
-      ctx.stroke()
+    ctx.beginPath()
+    for (const [index, { x }] of points.entries()) {
+      const high = ys[index * 2].y
+      const low = ys[index * 2 + 1].y
+      ctx.moveTo(x, high)
+      ctx.lineTo(x, low)
+      ctx.moveTo(x - tick, high)
+      ctx.lineTo(x + tick, high)
+      ctx.moveTo(x - tick, low)
+      ctx.lineTo(x + tick, low)
     }
+    ctx.stroke()
   }
 
   $effect(() => {
     const resize = new ResizeObserver(schedule)
     resize.observe(host)
+    const plot = chart.getDom('candle_pane', 'main')
+    if (plot) resize.observe(plot)
+    const axisDrag = (event: PointerEvent) => {
+      if (event.buttons === 1) schedule()
+    }
+    // The price axis can change without an x-axis scroll or zoom action.
+    host.addEventListener('pointermove', axisDrag, { passive: true })
+    host.addEventListener('dblclick', schedule)
     const actions = ['onVisibleRangeChange', 'onZoom', 'onScroll', 'onPaneDrag'] as const
     for (const action of actions) chart.subscribeAction(action, schedule)
     return () => {
-      clearTimeout(timer)
-      timer = undefined
+      cancelAnimationFrame(frame)
+      frame = 0
       resize.disconnect()
+      host.removeEventListener('pointermove', axisDrag)
+      host.removeEventListener('dblclick', schedule)
       for (const action of actions) chart.unsubscribeAction(action, schedule)
     }
   })
@@ -296,15 +298,14 @@
   aria-hidden="true"
   bind:this={canvas}
   data-testid="advanced-chart-canvas"
-  style:left={(frame?.x ?? 0) + 'px'}
-  style:top={(frame?.y ?? 0) + 'px'}
-  style:width={(frame?.width ?? 0) + 'px'}
-  style:height={(frame?.height ?? 0) + 'px'}
 ></canvas>
 
 <style>
   canvas {
     position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     z-index: 2;
     pointer-events: none;
   }

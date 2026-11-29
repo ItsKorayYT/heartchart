@@ -710,17 +710,13 @@ export function transformCandles(
 
 /** Stable key for deciding when the feed must rebuild its representation. */
 export function chartingKey(settings: ChartingSettings) {
-  return JSON.stringify({
-    type: settings.type,
-    ha: settings.heikinAshi,
-    renko: settings.renko,
-    range: settings.rangeBars,
-    kagi: settings.kagi,
-    pf: settings.pointFigure,
-    baseline: settings.baseline,
-    colors: settings.colors,
-    stepWidth: settings.stepWidth,
-    indicatorSource: settings.indicatorSource,
-  })
+  switch (settings.type) {
+    case 'heikinAshi': return JSON.stringify([settings.type, settings.heikinAshi])
+    case 'renko': return JSON.stringify([settings.type, settings.renko])
+    case 'rangeBars': return JSON.stringify([settings.type, settings.rangeBars])
+    case 'kagi': return JSON.stringify([settings.type, settings.kagi])
+    case 'pointFigure': return JSON.stringify([settings.type, settings.pointFigure])
+    default: return 'raw'
+  }
 }
 

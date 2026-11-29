@@ -5,6 +5,7 @@ import {
   type IndicatorDrawCallback,
 } from 'klinecharts'
 import { chartId, type ScriptInstance } from './library'
+import { chartFont } from '../chart-font'
 import type { ScriptDrawing } from './drawing'
 import type { ScriptBar, ScriptPlot, ScriptResult } from './runtime'
 
@@ -61,7 +62,7 @@ function drawPlots(
             ctx.arc(px, py, 3, 0, Math.PI * 2)
             ctx.fill()
           } else if (plot.shape === 'label') {
-            ctx.font = '11px system-ui'
+            ctx.font = '11px ' + chartFont
             ctx.textAlign = 'center'
             ctx.fillText(plot.text || plot.title, px, py - 5)
           } else {
@@ -165,7 +166,7 @@ function drawObject(
     ctx.arc(x(a), y(b), 4, 0, Math.PI * 2)
     ctx.fill()
   } else {
-    ctx.font = '11px system-ui'
+    ctx.font = '11px ' + chartFont
     if (item.kind === 'cell') {
       const cellWidth = Math.min(96, width / 4),
         px = width - (b + 1) * cellWidth - 8,

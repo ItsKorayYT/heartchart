@@ -4,6 +4,26 @@ import { advanceDefinitions, fixtureHistory } from './advanced-indicator-fixture
 
 test.beforeEach(async ({ page }) => fixtureHistory(page))
 
+test('opens the EMA and VOL editors from the chart and saves their settings', async ({ page }) => {
+  await page.goto('/preview')
+  const dialog = page.getByRole('dialog', { name: 'indicators' })
+  await page.getByTitle('Configure EMA', { exact: true }).click()
+  const period = dialog.getByLabel('EMA parameters')
+  await period.fill('34')
+  await period.press('Tab')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(page.getByTitle('Configure EMA')).toContainText('34')
+  await page.getByTitle('Configure VOL', { exact: true }).click()
+  await dialog.getByLabel('Placement').selectOption('price')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.reload()
+  await page.getByTitle('Configure VOL', { exact: true }).click()
+  await expect(dialog.getByLabel('Placement')).toHaveValue('price')
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByTitle('Configure EMA', { exact: true }).click()
+  await expect(period).toHaveValue('34')
+})
+
 async function openLibrary(page: Page) {
   await page.getByRole('button', { name: 'Indicators', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'indicators' })

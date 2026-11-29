@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Chart } from 'klinecharts'
   import type { Interval } from '../../lib/market'
+  import { chartFont } from '../../lib/chart-font'
   import {
     buildFootprint,
     type FootprintBar,
@@ -147,7 +148,7 @@
         }
         if (spacing >= settings.minTextSpacing && settings.showVolume) {
           ctx.fillStyle = '#e9e5f3'
-          ctx.font = '8px IBM Plex Mono, monospace'
+          ctx.font = '8px ' + chartFont
           ctx.textAlign = 'center'
           const text = settings.showDelta && row.delta !== 0
             ? (row.delta > 0 ? '+' : '') + format(row.delta)
@@ -172,7 +173,7 @@
       }
       if (spacing > 60) {
         ctx.fillStyle = '#9895a3'
-        ctx.font = '8px IBM Plex Mono, monospace'
+        ctx.font = '8px ' + chartFont
         ctx.textAlign = 'center'
         ctx.fillText(format(bar.delta), x, 10)
       }

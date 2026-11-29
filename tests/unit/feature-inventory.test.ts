@@ -49,13 +49,21 @@ describe('integrated feature inventory', () => {
 
   it('keeps the advanced drawing tools alongside the original set', () => {
     const names = Object.keys(toolNames)
-    // 18 original tools + 15 Advanced Charting additions (including Measured move).
-    expect(names).toHaveLength(33)
+    expect(names).toHaveLength(49)
     for (const tool of [
       'segment',
       'horizontalStraightLine',
+      'horizontalRayLine',
+      'horizontalSegment',
+      'verticalRayLine',
+      'verticalSegment',
+      'crossLine',
+      'parallelStraightLine',
       'fibonacciLine',
+      'fibonacciChannel',
+      'timeCycles',
       'rectangle',
+      'rotatedRectangle',
       'longPosition',
       'fibonacciTimeZones',
       'fibonacciFan',
@@ -65,6 +73,7 @@ describe('integrated feature inventory', () => {
       'trendFibExtension',
       'anchoredVwap',
       'anchoredVolumeProfile',
+      'fixedRangeVolumeProfile',
       'elliottWave',
       'priceTimeProjection',
       'supportResistance',

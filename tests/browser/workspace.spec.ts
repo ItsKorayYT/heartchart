@@ -16,6 +16,7 @@ test('mainnet chart, responsive views, market selection and workspace persistenc
   await candles
   await expect(page.locator('.feed')).toHaveText('Live feed')
   await expect(page.locator('.chart-message')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Lines & channels', exact: true }).click()
   await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
   await expect(page.locator('.trade-row').first()).toBeVisible()
   await mkdir('.qa', { recursive: true })
