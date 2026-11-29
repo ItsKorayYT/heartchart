@@ -1,0 +1,45 @@
+name: Verify Linux packages
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Native desktop packages workflow run ID
+        required: true
+permissions:
+  actions: read
+  contents: read
+jobs:
+  launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: heartchart-linux-${{ matrix.arch }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Install Debian package and verify checksums
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          sudo apt-get update
+          sudo apt-get install -y ./packages/*.deb xvfb xdotool dbus-x11
+          chmod +x packages/*.AppImage
+      - name: Launch both package formats
+        run: |
+          for executable in /usr/bin/heartchart ./packages/*.AppImage; do
+            xvfb-run -a dbus-run-session -- bash -euc '
+              export APPIMAGE_EXTRACT_AND_RUN=1
+              "$1" &
+              app=$!
+              trap "kill $app 2>/dev/null || true" EXIT
+              timeout 90 xdotool search --sync --onlyvisible --name "Heartchart"
+            ' bash "$executable"
+          done
