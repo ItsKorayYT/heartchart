@@ -2,7 +2,7 @@
   <img src="public/icon-192.png" width="72" height="72" alt="">
   <h1>Heartchart</h1>
   <p>A multi-exchange charting terminal for spot and perpetual markets.</p>
-  <p><strong><a href="https://itskorayyt.github.io/heartchart/">Download for Windows &amp; Android</a></strong> · <a href="https://github.com/ItsKorayYT/heartchart/releases/latest">Latest release</a> · <a href="LICENSE">GPLv3</a></p>
+  <p><strong><a href="https://itskorayyt.github.io/heartchart/">Download for Windows, Linux &amp; Android</a></strong> · <a href="https://github.com/ItsKorayYT/heartchart/releases/latest">Latest release</a> · <a href="LICENSE">GPLv3</a></p>
 </div>
 
 ![Heartchart desktop workspace with a price chart, indicators, and market sidebar](docs/screenshots/desktop-crypto.png)
@@ -12,6 +12,7 @@
 | Platform | Which download to choose |
 | --- | --- |
 | **Windows x64** | Choose the setup executable for a guided installation, or the standalone executable to run Heartchart directly. Both are unsigned in v2.1.2. |
+| **Linux x64 and ARM64** | Download the AppImage for your processor, make it executable with `chmod +x`, and open it. On Debian-based systems, install the matching `.deb` with `sudo apt install ./filename.deb`. |
 | **Android** | Choose the debug-signed APK to install on a device. The unsigned App Bundle is for distribution tooling. |
 
 ## Inside the terminal

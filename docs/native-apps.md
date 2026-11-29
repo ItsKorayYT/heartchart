@@ -41,6 +41,10 @@ node --version
 
 The desktop and mobile GitHub Actions workflows run on manual dispatch. They collect packages and checksums as workflow artifacts. The macOS and Linux jobs require native runners. The workflows leave publication and store submissions to a separate release decision.
 
+### Linux package verification
+
+In GitHub Actions, run **Native desktop packages** with **linux_only** selected to build the AppImage and Debian package on native x64 and ARM64 Ubuntu runners. Each architecture produces a workflow artifact with both packages, a manifest and SHA-256 checksums. To test those exact files, run **Verify Linux packages** with the numeric build run ID. It checks the hashes, installs the Debian package and opens a Heartchart window from each format in a virtual display.
+
 ## Downloads and data migration
 
 The web edition links to `/downloads/` from About. The page shows release notes and labels platforms without packages. Generate a manifest from built files, then copy the resulting `manifest.json`, `SHA256SUMS.txt` and `packages/` into the same directory as the built download page. For a local preview, generate them in `dist/downloads/` after building the web edition.
