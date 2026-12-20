@@ -1,4 +1,5 @@
 import { test, expect, chromium } from '@playwright/test'
+import { selectDrawingTool } from './drawing-tools'
 import { mkdir } from 'node:fs/promises'
 test('mainnet chart, responsive views, market selection and workspace persistence', async ({
   page,
@@ -82,7 +83,7 @@ test('mainnet chart, responsive views, market selection and workspace persistenc
     page.locator('.watch-row').filter({ hasText: 'SUI' }),
   ).toBeVisible()
   await expect(page.locator('.chart-message')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Trend line', exact: true }).click()
+  await selectDrawingTool(page, 'Trend line')
   const box = (await page.locator('.chart-canvas').boundingBox())!
   await page.mouse.click(box.x + 100, box.y + 135)
   await page.mouse.move(box.x + 240, box.y + 110)
@@ -130,14 +131,15 @@ test('mainnet chart, responsive views, market selection and workspace persistenc
   expect(errors).toEqual([])
 })
 
-test('Chrome accepts installation in a standard browser profile', async () => {
+test('Chrome accepts installation in a standard browser profile', async ({ baseURL }) => {
   const profile = await chromium.launchPersistentContext('', {
+    baseURL,
     channel: process.env.PW_CHANNEL || 'chrome',
     headless: true,
   })
   try {
     const page = await profile.newPage()
-    await page.goto('http://127.0.0.1:4173')
+    await page.goto('/')
     await page.evaluate(() => navigator.serviceWorker.ready)
     const cdp = await profile.newCDPSession(page)
     await expect

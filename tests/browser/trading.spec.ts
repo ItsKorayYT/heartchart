@@ -175,6 +175,7 @@ test('mobile layout keeps the paper trading panel usable', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await waitForMarket(page)
+  await page.locator('.mobile-nav').getByText('More').click()
   await page.getByTestId('mobile-paper-trading').click()
   await expect(page.getByTestId('paper-trading-panel')).toBeVisible()
   await placeMarketOrder(page, 'buy')
@@ -188,8 +189,8 @@ test('mobile navigation reaches the strategy tester and the trading journal', as
   await page.setViewportSize({ width: 390, height: 844 })
   await waitForMarket(page)
 
-  // At this width the desktop navigation is hidden; the mobile bar must carry
-  // both of the features that were previously unreachable on a phone.
+  const more = page.locator('.mobile-nav').getByText('More')
+  await more.click()
   await expect(page.getByTestId('mobile-strategy-tester')).toBeVisible()
   await expect(page.getByTestId('mobile-trading-journal')).toBeVisible()
 
@@ -198,6 +199,7 @@ test('mobile navigation reaches the strategy tester and the trading journal', as
   await expect(page.getByTestId('strategy-instrument')).toBeVisible()
   await page.keyboard.press('Escape')
 
+  await more.click()
   await page.getByTestId('mobile-trading-journal').click()
   await expect(page.getByRole('dialog', { name: 'journal' })).toBeVisible()
   await expect(page.getByTestId('journal-new')).toBeVisible()

@@ -8,12 +8,12 @@ execution SDK was added, and no public deployment was performed.
 
 | Item | Value |
 | --- | --- |
-| Repository | `C:/Users/koray/Documents/heartchart` |
+| Repository | `../heartchart` |
 | Branch | `master` |
 | Reported and actual starting commit | `b5fc776f76e564c81bae8fc613acf29d4bf785fe` ("Fix market search usability, connection reliability, and provider connectivity") |
 | Starting tree | clean except the pre-existing untracked `NUL` (never read, moved, modified or committed) |
 | Version at start | Heartchart 2.1.0, Heartchart Script 1.1, simulation engine v3 |
-| Git binary | `C:/Users/koray/scoop/apps/git/current/cmd/git.exe` |
+| Git binary | `git.exe` |
 | Node | portable `%LOCALAPPDATA%/heartchart-tools/node-v22.23.5-win-x64` (npm 10.9.9) |
 | Rust / Java / Android | rustc 1.93.1, cargo 1.93.1, JDK 21, Android SDK 36, NDK 28.2.13676358, emulator 37.3.10 |
 | Tauri | runtime 2.12.7, CLI 2.12.6, JS API 2.12.5 |

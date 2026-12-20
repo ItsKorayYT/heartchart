@@ -11,8 +11,8 @@ behaviour for persisted data, and the regression tests that must pass.
 
 | | |
 | --- | --- |
-| Canonical repository | `C:/Users/koray/Documents/heartchart` |
-| Worktree | `C:/Users/koray/Documents/heartchart-trading` |
+| Canonical repository | `../heartchart` |
+| Worktree | `../heartchart-trading` |
 | Branch | `feature/paper-trading` |
 | **Starting commit** (shared base with `master`) | `87de86a7a4e1d2d4fc7d1204a2a11123ca04a7fd` |
 | Feature commits | `645a877` simulation engine · `79f53ed` UI, replay wiring, backtester, journal · `1a8ee1c` replay integration, eligibility rules, browser tests, docs · `0a781ad` final documentation |
@@ -29,7 +29,7 @@ untracked `NUL` file in the canonical checkout was left untouched. The
 The machine's default Node is 21.6.1, which cannot run this repository's Vite 8 /
 rolldown toolchain (`node:util.styleText` is missing). A portable **Node
 22.23.5** was installed outside the repo at
-`C:/Users/koray/AppData/Local/heartchart-tools/node-v22.23.5-win-x64` and is
+`$env:LOCALAPPDATA/heartchart-tools/node-v22.23.5-win-x64` and is
 prepended to `PATH` for every command. The global Node installation was not
 changed. Any CI or reviewer environment must use Node ≥ 22.12
 (`package.json` already declares `engines.node >= 22.12.0`).
@@ -266,8 +266,8 @@ Behaviour that must be preserved on merge:
    clean and `feature/paper-trading` must contain all commits.
 2. Run the merge in a scratch worktree first:
    ```powershell
-   git -C C:/Users/koray/Documents/heartchart worktree add C:/Users/koray/Documents/heartchart-merge -b merge/paper-trading master
-   cd C:/Users/koray/Documents/heartchart-merge
+   git -C ../heartchart worktree add ../heartchart-merge -b merge/paper-trading master
+   cd ../heartchart-merge
    git merge feature/paper-trading
    ```
 3. Resolve `src/App.svelte` and `src/lib/storage.ts` per §4.1 and §4.2. Keep both
@@ -277,7 +277,7 @@ Behaviour that must be preserved on merge:
    removed providers, credentials or licensing text.
 5. Re-verify:
    ```powershell
-   $env:PATH = "C:/Users/koray/AppData/Local/heartchart-tools/node-v22.23.5-win-x64;" + $env:PATH
+   $env:PATH = "$env:LOCALAPPDATA/heartchart-tools/node-v22.23.5-win-x64;" + $env:PATH
    npm ci
    npm run check                 # 0 errors, 0 warnings
    npm test                      # full unit suite

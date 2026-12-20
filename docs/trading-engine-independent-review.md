@@ -645,7 +645,7 @@ The suites are strong on the documented happy paths, but each defect sits in a g
 
 ## Appendix A — Exact commands
 
-All commands were run from `C:\Users\koray\Documents\heartchart-charting` (the worktree at `6b4f108`) on Windows, using the portable Node `C:\Users\koray\AppData\Local\heartchart-tools\node-v22.23.5-win-x64\node.exe` (the `node` on `PATH` is v21.6.1 and cannot run Vitest 4's `node:util.styleText` dependency).
+All commands were run from `../heartchart-charting` (the worktree at `6b4f108`) on Windows, using the portable Node `$env:LOCALAPPDATA/heartchart-tools/node-v22.23.5-win-x64\node.exe` (the `node` on `PATH` is v21.6.1 and cannot run Vitest 4's `node:util.styleText` dependency).
 
 ```powershell
 # 0. Checkpoint / cleanliness
@@ -656,7 +656,7 @@ git diff --name-only -- src/lib/trading docs/paper-trading.md tests/unit/trading
 
 # 1. Compile the engine outside the repo (CommonJS, so Node can require the
 #    extensionless TS imports without touching the repo build)
-$env:TEMP = 'C:\Users\koray\AppData\Local\Temp'
+# Use the current Windows temporary directory.
 node node_modules/typescript/bin/tsc --ignoreConfig --module commonjs --target es2022 `
   --moduleResolution node --skipLibCheck --esModuleInterop --ignoreDeprecations 6.0 `
   --outDir "$env:TEMP\hc-review\build" --rootDir . `

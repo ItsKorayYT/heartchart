@@ -4,7 +4,7 @@
     </style>
     <style name="Theme.heartchart.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/heartchart_background</item>
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
         <item name="postSplashScreenTheme">@style/Theme.heartchart</item>
     </style>
 </resources>

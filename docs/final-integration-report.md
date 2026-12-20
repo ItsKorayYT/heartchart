@@ -10,12 +10,12 @@ final verified foundation checkpoint before the next product direction.
 
 | Item | Value |
 | --- | --- |
-| Canonical checkout | `C:/Users/koray/Documents/heartchart` |
+| Canonical checkout | `../heartchart` |
 | Branch | `master` |
 | Starting commit | `799af5b4413e7ba42d9e900b8e860f670742f9aa` (551 unit tests, Heartchart Script 1.1) |
 | Feature branch | `feature/advanced-charting` @ `7afcec6a00304f433a97f3752fb85c82be4fb2f5` |
 | Shared checkpoint | `6b4f1083063dd24b3028ca36fad29e57e34b134b` |
-| Git binary | `C:/Users/koray/scoop/apps/git/current/cmd/git.exe` |
+| Git binary | `git.exe` |
 | Node | portable `%LOCALAPPDATA%/heartchart-tools/node-v22.23.5-win-x64` |
 | Toolchain | npm 10.9.9, Vite 8, Vitest 4.1, Playwright 1.55, Chrome |
 
@@ -368,7 +368,7 @@ production preview with fixed Hyperliquid fixtures.
 
 ```powershell
 $env:PATH = "$env:LOCALAPPDATA\heartchart-tools\node-v22.23.5-win-x64;$env:PATH"
-cd C:/Users/koray/Documents/heartchart
+cd ../heartchart
 npm run check
 npm test
 npm run build

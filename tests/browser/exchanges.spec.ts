@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { selectDrawingTool } from './drawing-tools'
 import { mkdir } from 'node:fs/promises'
 
 test.beforeAll(async () => {
@@ -158,7 +159,7 @@ test('mixed-exchange four-chart workspace, drawings and persistence', async ({
 
   // Drawings are scoped by pane + market identity.
   await page.getByRole('button', { name: 'Activate chart 2' }).click()
-  await page.getByRole('button', { name: 'Horizontal line', exact: true }).click()
+  await selectDrawingTool(page, 'Horizontal line')
   const box = (await page
     .locator('.chart-cell.current-cell .chart-canvas')
     .boundingBox())!
@@ -175,7 +176,7 @@ test('mixed-exchange four-chart workspace, drawings and persistence', async ({
     )
     .toBe(1)
   await page.getByRole('button', { name: 'Activate chart 3' }).click()
-  await page.getByRole('button', { name: 'Horizontal line', exact: true }).click()
+  await selectDrawingTool(page, 'Horizontal line')
   const box3 = (await page
     .locator('.chart-cell.current-cell .chart-canvas')
     .boundingBox())!

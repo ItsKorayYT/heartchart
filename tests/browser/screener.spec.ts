@@ -25,6 +25,7 @@ test('screens market data, saves a filter and opens a market in the chart', asyn
 test('opens the virtualized screener and filters on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
+  await page.locator('.mobile-nav').getByText('More').click()
   await page.getByRole('button', { name: 'Screener', exact: true }).click()
   const view = page.getByRole('dialog', { name: 'screener' })
   await expect(view.getByRole('table', { name: 'Market screener' })).toBeVisible()

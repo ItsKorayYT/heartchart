@@ -6,6 +6,7 @@ import {
   type Candle,
   type Interval,
 } from './market'
+import { manualPriceRange, restorePriceRange } from './price-scale'
 import { cached, remember } from './storage'
 import type { ExchangeHub } from './exchanges/hub'
 import type { MarketKey } from './exchanges/types'
@@ -368,6 +369,8 @@ export class ChartFeed {
     const symbolChanged =
       market !== this.market || places !== this.places || size !== this.size
     const periodChanged = interval !== this.interval || !this.chart.getPeriod()
+    const keepRange = symbolChanged && market === this.market && !periodChanged
+      ? manualPriceRange(this.chart) : undefined
     this.stop()
     this.replay = replay
     this.market = market
@@ -400,6 +403,7 @@ export class ChartFeed {
         pricePrecision: places,
         volumePrecision: size,
       })
+    if (keepRange) restorePriceRange(this.chart, keepRange)
     if (periodChanged) this.chart.setPeriod(asPeriod(interval))
     if (!symbolChanged && !periodChanged) this.chart.resetData()
   }

@@ -9,8 +9,8 @@ and the recommended merge order.
 
 | | |
 | --- | --- |
-| Repository | `C:/Users/koray/Documents/heartchart` (canonical checkout, untouched by this work) |
-| Worktree | `C:/Users/koray/Documents/heartchart-global` |
+| Repository | `../heartchart` (canonical checkout, untouched by this work) |
+| Worktree | `../heartchart-global` |
 | Branch | `feature/global-markets` |
 | Starting commit | `e8c53cb46008eb276e1a03e4fd3bc634920e26f8` (`Recover chart discovery after a venue outage`, same as the stable checkpoint) |
 | Master state at start | `e8c53cb` — Sol's indicator work was in progress in the canonical checkout |
@@ -21,7 +21,7 @@ and the recommended merge order.
 | Final commit | `git log --oneline feature/global-markets` — no merge into master was performed |
 
 The worktree was created with
-`git worktree add -b feature/global-markets C:/Users/koray/Documents/heartchart-global e8c53cb`
+`git worktree add -b feature/global-markets ../heartchart-global e8c53cb`
 without modifying, stashing, committing or discarding anything in the canonical
 checkout.
 
@@ -364,7 +364,7 @@ technical-study flows; screenshot inspection is documented in the final report.
 
 ## 9. Verification evidence for this branch
 
-All commands below were run inside `C:/Users/koray/Documents/heartchart-global`
+All commands below were run inside `../heartchart-global`
 with Node 24 (bundled runtime) against the isolated preview on port 4174:
 
 | Check | Result |

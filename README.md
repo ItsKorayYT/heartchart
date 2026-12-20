@@ -13,7 +13,15 @@
 | --- | --- |
 | **Windows x64** | Choose the setup executable for a guided installation, or the standalone executable to run Heartchart directly. Both are unsigned in v2.1.2. |
 | **Linux x64 and ARM64** | Download the AppImage for your processor, make it executable with `chmod +x`, and open it. On Debian-based systems, install the matching `.deb` with `sudo apt install ./filename.deb`. |
-| **Android** | Choose the debug-signed APK to install on a device. The unsigned App Bundle is for distribution tooling. |
+| **Android** | Use a release-signed APK for installation. The existing v2.1.2 APK is a debug build for testing. An unsigned App Bundle requires signing before distribution. |
+
+## Changes since v2.1.2
+
+The [published v2.1.2 release](https://github.com/ItsKorayYT/heartchart/releases/tag/v2.1.2) predates the following changes on `master`. See the [changelog](CHANGELOG.md) for details.
+
+- On phones, use **Chart**, **Watchlist**, **Markets**, **Draw** and **More**. Open **More** for Screener, Paper Trading, Backtesting, Journal and Settings. Swipe down, tap outside the sheet or use Android Back to dismiss it.
+- Swipe the chart toolbar sideways to reach additional controls. Timeframe and chart type menus stay within the visible screen.
+- **Auto fit** is purple while the active chart scales prices automatically. Drag vertically on the chart or drag the price axis to switch to manual scaling. Select **Auto fit** to restore automatic scaling and return to the latest candle.
 
 ## Inside the terminal
 
@@ -156,7 +164,7 @@ multi-exchange suite verifies Hyperliquid spot/perpetual, Binance spot/USDT-M,
 Bybit spot/linear and OKX spot/swap markets, filters, live trades and order books,
 mixed-exchange four-chart layouts, per-market drawings, exchange settings,
 disabled venues and legacy data migration. Screenshots and a headless interaction
-timing sample are written under `.qa/`. The layout suite covers 360, 390, 768, 1024,
+timing sample are written under `.qa/`. The layout suite covers 320, 360, 390, 430, 480, 768, 1024,
 1440 and 1920 pixels plus landscape.
 
 </details>

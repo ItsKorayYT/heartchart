@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { writeFile, mkdir } from 'node:fs/promises'
+import { selectDrawingTool } from './drawing-tools'
 test('drawing overlays, backfill, crosshair and chart interaction profile', async ({
   page,
 }) => {
@@ -37,7 +38,7 @@ test('drawing overlays, backfill, crosshair and chart interaction profile', asyn
     ['Rectangle', 2],
     ['Price range', 2],
   ] as const) {
-    await page.getByRole('button', { name, exact: true }).click()
+    await selectDrawingTool(page, name)
     for (let p = 0; p < points; p++)
       await chartPoint(210 + 60 * p, 155 + 25 * p)
     await expect(page.locator('.draw-hint')).toHaveCount(0)

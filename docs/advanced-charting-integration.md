@@ -11,19 +11,19 @@
 
 | Item | Value |
 | --- | --- |
-| Canonical checkout | `C:/Users/koray/Documents/heartchart` (master, Sol / Heartchart Script, port 4173) |
-| Isolated worktree | `C:/Users/koray/Documents/heartchart-charting` |
+| Canonical checkout | `../heartchart` (master, Sol / Heartchart Script, port 4173) |
+| Isolated worktree | `../heartchart-charting` |
 | Branch | `feature/advanced-charting` |
 | Checkpoint | `6b4f1083063dd24b3028ca36fad29e57e34b134b` |
 | Preview | `http://127.0.0.1:4176` (production preview, `npm run preview -- --host 127.0.0.1 --port 4176 --strictPort`) |
-| Git binary | `C:/Users/koray/scoop/apps/git/current/cmd/git.exe` (Windows Git; not MSYS2) |
+| Git binary | `git.exe` (Windows Git; not MSYS2) |
 | Node | portable `%LOCALAPPDATA%/heartchart-tools/node-v22.23.5-win-x64` (system Node untouched) |
 
 The worktree was created with:
 
 ```powershell
-& 'C:/Users/koray/scoop/apps/git/current/cmd/git.exe' worktree add `
-  -b feature/advanced-charting 'C:/Users/koray/Documents/heartchart-charting' `
+git worktree add `
+  -b feature/advanced-charting '../heartchart-charting' `
   6b4f1083063dd24b3028ca36fad29e57e34b134b
 ```
 
@@ -152,7 +152,7 @@ calculation files.
 
 ```powershell
 $env:PATH = "$env:LOCALAPPDATA\heartchart-tools\node-v22.23.5-win-x64;$env:PATH"
-cd C:/Users/koray/Documents/heartchart-charting
+cd ../heartchart-charting
 
 npm run check
 npm test

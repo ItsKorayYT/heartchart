@@ -126,5 +126,8 @@ export async function nativeNotificationPermission(request = false): Promise<Not
 
 export async function sendNativeNotification(title: string, body: string) {
   const { sendNotification } = await import('@tauri-apps/plugin-notification')
-  sendNotification({ title, body })
+  // The Rust notification plugin accepts no global config. Android resolves
+  // the small icon by drawable name on each notification.
+  const icon = /Android/.test(navigator.userAgent) ? 'ic_stat_heartchart' : undefined
+  sendNotification({ title, body, icon })
 }

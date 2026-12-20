@@ -9,6 +9,7 @@
     type KLineData,
   } from 'klinecharts'
   import { CircleDot, RotateCcw, Crosshair as CrossIcon } from '@lucide/svelte'
+  import { automaticPriceScale, observePriceScale } from '../lib/price-scale'
   import { ChartFeed, type HistoryState } from '../lib/chart-data'
   import { chartStyles, refreshFlowStudies, registerTools, syncAnalyticsPanel, syncStudies } from '../lib/chart-tools'
   import { chartFont } from '../lib/chart-font'
@@ -408,6 +409,14 @@
     untrack(scheduleTradeOverlay)
   })
 
+  let automatic = $state(false)
+  function syncPriceScale() {
+    automatic = !!chart && automaticPriceScale(chart)
+  }
+  export function isAutoFit() {
+    return automatic
+  }
+
   onMount(() => {
     registerTools()
     const c = init(host, {
@@ -490,6 +499,9 @@
     })
     resize.observe(host)
     chart = c
+    const stopScale = observePriceScale(c, host, syncPriceScale,
+      () => !drawing && !profilePicking && !selectReplay && !!c.getDataList().length)
+    syncPriceScale()
     let mounted = true
     void document.fonts.load('500 11px ' + chartFont).then(() => {
       if (mounted) c.resize()
@@ -498,6 +510,7 @@
       mounted = false
       if (overlayFrame) cancelAnimationFrame(overlayFrame)
       overlayFrame = 0
+      stopScale()
       resize.disconnect()
       feed?.stop()
       dispose(host)
@@ -516,6 +529,7 @@
       hover = undefined
       book?.selectMarket(drawingPrefix(paneId) + m)
       feed?.select(m, i, p, v, priorRefresh >= 0 && r !== priorRefresh, cursor)
+      syncPriceScale()
       priorRefresh = r
     })
   })
@@ -676,6 +690,7 @@
         bottom: appearance.bottomMargin / 100,
       },
     })
+    syncPriceScale()
   })
   $effect(() => {
     if (book) book.mode = magnet
@@ -888,6 +903,7 @@
       reverse: appearance.inverted,
       position: appearance.axisSide,
     })
+    syncPriceScale()
   }
   export function fit() {
     autoScale()

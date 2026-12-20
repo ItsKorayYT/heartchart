@@ -188,7 +188,7 @@ Mark/index futures klines also exist: classic `kline/query` accepts index symbol
    `POST https://api-futures.kucoin.com/api/v1/bullet-public` (futures), no body/params.
    Real response:
    ```json
-   {"code":"200000","data":{"token":"2neAiuYv...","instanceServers":[
+   {"code":"200000","data":{"token":"<token>","instanceServers":[
      {"endpoint":"wss://ws-api-spot.kucoin.com/","encrypt":true,"protocol":"websocket",
       "pingInterval":18000,"pingTimeout":10000}]}}
    ```

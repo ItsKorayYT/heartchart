@@ -2,11 +2,11 @@
   "_meta": {
     "source": "POST https://api.kucoin.com/api/v1/bullet-public",
     "capturedAt": "2026-11-25T19:20:55.644Z",
-    "note": "real captured sample (token value is the real ephemeral token issued to this probe; it is single-use and expires)"
+    "note": "Public WebSocket response with a placeholder in place of the temporary session token."
   },
   "code": "200000",
   "data": {
-    "token": "2neAiuYvAU61ZDXANAGAsiL4-iAExhsBXZxftpOeh_55i3Ysy2q2LEsEWU64mdzUOPusi34M_wGoSf7iNyEWJ92_zIBmWSG9902AHvFKRL8wEeVzpSj2_NiYB9J6i9GjsxUuhPw3Blq6rhZlGykT3Vp1phUafnulOOpts-MEmEHcMqjLYtozPl4YmMMEiJdqJBvJHl5Vs9Y=.j9j2PjjODtuJyR1gcpaUXw==",
+    "token": "fixture",
     "instanceServers": [
       {
         "endpoint": "wss://ws-api-spot.kucoin.com/",

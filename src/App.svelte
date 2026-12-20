@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { fade, fly } from 'svelte/transition'
   import { onMount, tick, untrack } from 'svelte'
   import {
     Save,
@@ -25,6 +26,7 @@
     ChartLine,
     ChartNoAxesCombined,
     ChevronDown,
+    ChevronRight,
     Expand,
     Keyboard,
     LayoutGrid,
@@ -157,6 +159,7 @@
   import { Code } from '@lucide/svelte'
   import { FlaskConical, NotebookPen, Wallet } from '@lucide/svelte'
   type Modal =
+    | 'more'
     | 'layouts'
     | 'workspaces'
     | 'application'
@@ -1171,6 +1174,51 @@
       )
     }
   })
+  const mobileLinks = [
+    { command: 'screener', label: 'Screener', icon: ScanSearch, liveOnly: true },
+    { command: 'trading', label: 'Paper Trading', icon: Wallet, testId: 'mobile-paper-trading' },
+    { command: 'strategies', label: 'Backtesting', icon: FlaskConical, liveOnly: true, testId: 'mobile-strategy-tester' },
+    { command: 'journal', label: 'Journal', icon: NotebookPen, liveOnly: true, testId: 'mobile-trading-journal' },
+    { command: 'application', label: 'Settings', icon: Settings2 },
+  ]
+  const destination = $derived(
+    modal === 'markets' ? 'markets' :
+    modal === 'tools' || modal === 'drawingLibrary' ? 'draw' :
+    modal === 'more' || mobileLinks.some(link => link.command === modal) ? 'more' :
+    mobileWatch ? 'watch' : tradeDock ? 'more' : 'chart',
+  )
+  const sheetDuration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 160
+  function swipeDown(node: HTMLElement) {
+    let start: PointerEvent | undefined
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    matchMedia('(max-width: 700px)').addEventListener('change', event => {
+      if (!event.matches && modal === 'more') close()
+    }, options)
+    node.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0 || node.scrollTop > 0) return
+      start = event
+    }, options)
+    node.addEventListener('pointermove', (event) => {
+      if (!start || event.pointerId !== start.pointerId) return
+      const dy = event.clientY - start.clientY
+      if (dy > 8 && dy > Math.abs(event.clientX - start.clientX)) {
+        node.setPointerCapture(event.pointerId)
+        node.style.translate = '0 ' + dy + 'px'
+      }
+    }, options)
+    function end(event: PointerEvent) {
+      if (!start || event.pointerId !== start.pointerId) return
+      if (event.type === 'pointerup' && node.hasPointerCapture(event.pointerId) &&
+          event.clientY - start.clientY > 60) close()
+      else node.style.translate = ''
+      start = undefined
+    }
+    node.addEventListener('pointerup', end, options)
+    node.addEventListener('pointercancel', end, options)
+    return { destroy: () => controller.abort() }
+  }
+
   async function open(m: Modal) {
     if (nativeUpdateBusy) return
     if (m !== 'indicators') studyId = ''
@@ -1238,6 +1286,46 @@
     synthetics = synthetics.filter((definition) => definition.key !== key)
     session?.hub.configureSynthetics(synthetics)
   }
+  // Keep the menu in the themed Svelte root, outside the toolbar's scrollport.
+  function toolbarMenu(menu: HTMLElement) {
+    const host = menu.parentElement!
+    const viewport = window.visualViewport
+    workspace.append(menu)
+    function position() {
+      const anchor = host.getBoundingClientRect()
+      const left = (viewport?.offsetLeft ?? 0) + 10
+      const top = (viewport?.offsetTop ?? 0) + 10
+      const width = (viewport?.width ?? innerWidth) - 20
+      const height = (viewport?.height ?? innerHeight) - 20
+      const sheet = innerWidth <= 700 && !menu.classList.contains('interval-pop')
+      const bottom = top + height - (sheet && height > 300 ? 55 : 0)
+      menu.style.maxWidth = width + 'px'
+      menu.style.setProperty('--menu-height', (bottom - top) + 'px')
+      const x = menu.classList.contains('more-pop') ? anchor.right - menu.offsetWidth : anchor.left
+      const y = sheet ? bottom - menu.offsetHeight : anchor.bottom + 9
+      menu.style.left = Math.max(left, Math.min(x, left + width - menu.offsetWidth)) + 'px'
+      menu.style.top = Math.max(top, Math.min(y, bottom - menu.offsetHeight)) + 'px'
+    }
+    const observer = new ResizeObserver(position)
+    observer.observe(menu)
+    observer.observe(host)
+    window.addEventListener('scroll', position, true)
+    window.addEventListener('resize', position)
+    viewport?.addEventListener('resize', position)
+    viewport?.addEventListener('scroll', position)
+    position()
+    return {
+      destroy() {
+        observer.disconnect()
+        window.removeEventListener('scroll', position, true)
+        window.removeEventListener('resize', position)
+        viewport?.removeEventListener('resize', position)
+        viewport?.removeEventListener('scroll', position)
+        menu.remove()
+      },
+    }
+  }
+
   function pickInterval(i: Interval) {
     if (!timeframes.includes(i)) return
     for (const p of desk.panes)
@@ -1589,7 +1677,7 @@
 <svelte:window
   onkeydown={key}
   onpointerdown={(e) => {
-    if (pop && !(e.target as Element).closest('.pop-host')) pop = null
+    if (pop && !(e.target as Element).closest('.pop-host, .pop')) pop = null
   }}
 />
 <main
@@ -1802,6 +1890,7 @@
             class="interval-more"
             class:chosen={!quickTimeframes.some((q) => q === interval)}
             aria-label="All timeframes"
+            aria-expanded={pop === 'interval'}
             title="All timeframes"
             onclick={() => (pop = pop === 'interval' ? null : 'interval')}
             ><span class="compact-interval">{interval}</span
@@ -1809,7 +1898,7 @@
                 class="wide-interval">{interval}</span
               >{/if}<ChevronDown size={13} /></button
           >
-          {#if pop === 'interval'}<div class="pop interval-pop">
+          {#if pop === 'interval'}<div use:toolbarMenu class="pop interval-pop">
               <h3>Timeframe</h3>
               <div>
                 {#each timeframes as i}<div class="interval-choice">
@@ -1861,7 +1950,7 @@
               >{instrument?.synthetic ? 'Line' : chartTypeLabels[activeChartType]}</span
             ><ChevronDown size={12} /></button
           >
-          {#if pop === 'mode'}<div class="pop mode-pop advanced-mode-pop">
+          {#if pop === 'mode'}<div use:toolbarMenu class="pop mode-pop advanced-mode-pop">
               {#each ['Time-based', 'Transformed'] as group}
               <section aria-label={group}>
                 <h3>{group}</h3>
@@ -1958,7 +2047,7 @@
               title="More chart actions"
               onclick={() => (pop = pop === 'more' ? null : 'more')}
               ><Ellipsis size={16} /></button
-            >{#if pop === 'more'}<div class="pop more-pop">
+            >{#if pop === 'more'}<div use:toolbarMenu class="pop more-pop">
                 {#each options.pins as k}<button
                     class="mobile-pin"
                     onclick={() => run(k)}><Star size={14} />{commandLabels[k]}</button
@@ -2278,6 +2367,7 @@
                   >Log</option
                 ><option value="percentage">Percent</option></select
               ><span>{appearance.zone}</span><i></i><button
+                aria-pressed={view?.isAutoFit() ?? false}
                 title="Reset price scale and return to latest candle"
                 onclick={() => view?.fit()}>Auto fit</button
               >
@@ -2421,55 +2511,48 @@
       >
     </div>
   </footer>
-  <nav class="mobile-nav">
-    <button
-      class:active={!mobileWatch && !modal}
-      onclick={() => {
-        mobileWatch = false
-        close()
-      }}><ChartCandlestick />Chart</button
-    >{#if !replay}<button
-      class:active={mobileWatch}
-      onclick={() => {
-        mobileWatch = true
-        close()
-      }}><Star />Watchlist</button
-    >{/if}<button onclick={() => open('markets')}><Search />Markets</button>
-    {#if !replay}<button class="mobile-screener" onclick={() => open('screener')}><ScanSearch />Screener</button>{/if}<button
-      class="mobile-paper"
-      class:active={tradeDock}
-      data-testid="mobile-paper-trading"
-      onclick={() => {
-        tradeDock = !tradeDock
-        close()
-      }}><Wallet />Paper</button
-    >{#if !replay}<button
-        class="mobile-strategies"
-        aria-label="Strategy tester"
-        title="Strategy tester"
-        data-testid="mobile-strategy-tester"
-        onclick={() => {
-          tradeDock = false
-          strategyScript = undefined
-          open('strategies')
-        }}><FlaskConical />Test</button
-      ><button
-        class="mobile-journal"
-        aria-label="Trading journal"
-        title="Trading journal"
-        data-testid="mobile-trading-journal"
-        onclick={() => {
-          tradeDock = false
-          open('journal')
-        }}><NotebookPen />Journal</button
-      >{/if}<button
-      onclick={() => open('tools')}><PencilRuler />Draw</button
-    ><button onclick={() => open('application')}><Settings2 />Settings</button>
+  <nav class="mobile-nav" aria-label="Primary">
+    <button aria-current={destination === 'chart' ? 'page' : undefined}
+      onclick={() => { mobileWatch = tradeDock = false; close() }}><ChartCandlestick />Chart</button>
+    <button aria-current={destination === 'watch' ? 'page' : undefined} disabled={!!replay}
+      onclick={() => { tradeDock = false; mobileWatch = true; close() }}><Star />Watchlist</button>
+    <button aria-current={destination === 'markets' ? 'page' : undefined}
+      onclick={() => open('markets')}><Search />Markets</button>
+    <button aria-current={destination === 'draw' ? 'page' : undefined}
+      onclick={() => { mobileWatch = false; open('tools') }}><PencilRuler />Draw</button>
+    <button aria-current={destination === 'more' ? 'page' : undefined}
+      aria-haspopup="dialog" aria-expanded={modal === 'more'}
+      onclick={() => open('more')}><Ellipsis />More</button>
   </nav>
+  {#if modal === 'more'}
+    <div class="backdrop more-backdrop" transition:fade={{ duration: sheetDuration }}>
+      <button class="dismiss" tabindex="-1" aria-label="Dismiss dialog" onclick={close}></button>
+      <div class="dialog more-sheet" role="dialog" aria-modal="true" aria-label="More"
+        bind:this={dialog} tabindex="-1" use:swipeDown
+        transition:fly={{ y: 48, duration: sheetDuration, opacity: 1 }}>
+        <div class="sheet-grip"></div>
+        <header><h2>More</h2><button aria-label="Close" onclick={close}><X size={19} /></button></header>
+        <div class="sheet-links">
+          {#each mobileLinks as link}
+            <button disabled={!!replay && link.liveOnly} data-testid={link.testId}
+              class:current={link.command === 'trading' && tradeDock}
+              onclick={() => {
+                if (link.command === 'trading') mobileWatch = false
+                if (link.command === 'strategies' || link.command === 'journal') tradeDock = false
+                run(link.command)
+              }}>
+              <span><link.icon size={19} /></span>{link.label}
+              {#if link.command === 'trading' && tradeDock}<Check size={17} />{:else}<ChevronRight size={17} />{/if}
+            </button>
+          {/each}
+        </div>
+      </div>
+    </div>
+  {/if}
   {#if toast}<div class="toast" role="status">
       <Check size={14} />{toast}
     </div>{/if}
-  {#if modal}
+  {#if modal && modal !== 'more'}
     <div class="backdrop">
       <button
         class="dismiss"
@@ -2795,9 +2878,5 @@
   @media (max-width: 700px) {
     .screen-navigation, .replay-toggle span, .alert-toggle span { display: none; }
     .screener-dialog { width: 100%; }
-    /* Nine destinations must fit a phone without losing their labels. */
-    .mobile-nav button { min-width: 0; font-size: 8px; gap: 2px; padding: 0 1px; }
-    .mobile-nav:has(.mobile-screener) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-    .mobile-nav:has(.mobile-screener):has(.mobile-paper) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   }
 </style>
