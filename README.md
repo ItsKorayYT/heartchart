@@ -11,13 +11,15 @@
 
 | Platform | Which download to choose |
 | --- | --- |
-| **Windows x64** | Choose the setup executable for a guided installation, or the standalone executable to run Heartchart directly. Both are unsigned in v2.1.2. |
-| **Linux x64 and ARM64** | Download the AppImage for your processor, make it executable with `chmod +x`, and open it. On Debian-based systems, install the matching `.deb` with `sudo apt install ./filename.deb`. |
-| **Android** | Use a release-signed APK for installation. The existing v2.1.2 APK is a debug build for testing. An unsigned App Bundle requires signing before distribution. |
+| **Windows x64** | Choose the setup executable for a guided installation, or the standalone executable to run Heartchart directly. Both are unsigned in v2.1.3. |
+| **Linux x64 and ARM64** | For Linux packages, see [v2.1.2](https://github.com/ItsKorayYT/heartchart/releases/tag/v2.1.2). Download the AppImage for your processor, make it executable with `chmod +x`, and open it. On Debian-based systems, install the matching `.deb` with `sudo apt install ./filename.deb`. |
+| **Android** | Install the release-signed universal APK for ARM64 and x86-64 devices. |
 
-## Changes since v2.1.2
+**Upgrading from the v2.1.2 debug APK** — Android requires a fresh install because the signing certificate changed. Export your data under **Settings → Storage & backups** and save it outside the app before uninstalling. Uninstalling deletes local app data. Restore your backup after installing v2.1.3.
 
-The [published v2.1.2 release](https://github.com/ItsKorayYT/heartchart/releases/tag/v2.1.2) predates the following changes on `master`. See the [changelog](CHANGELOG.md) for details.
+## New in v2.1.3
+
+See the [changelog](CHANGELOG.md) for all changes.
 
 - On phones, use **Chart**, **Watchlist**, **Markets**, **Draw** and **More**. Open **More** for Screener, Paper Trading, Backtesting, Journal and Settings. Swipe down, tap outside the sheet or use Android Back to dismiss it.
 - Swipe the chart toolbar sideways to reach additional controls. Timeframe and chart type menus stay within the visible screen.

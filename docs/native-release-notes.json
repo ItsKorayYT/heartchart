@@ -1,9 +1,8 @@
 [
-  "Drawing tools are organized into five groups, with new horizontal rays, channels and range tools. Press Backspace to remove a selected drawing.",
-  "Chart labels use consistent typography, and the loading screen shows the market, timeframe and exchange.",
-  "Panning is smoother in Kagi, Point & Figure, Step Line, Baseline and High-Low charts.",
-  "Heartchart’s native edition bundles the charting terminal, workspaces and research tools inside the application.",
-  "Linux downloads include AppImage and Debian packages for x86-64 and ARM64.",
-  "Use Storage & backups to move saved Heartchart data between the web app and native installations.",
-  "Desktop builds use the system WebView, native file save dialogs and the operating system’s window controls."
+  "Android now uses a release certificate. If you have the v2.1.2 debug APK, export your data under Storage & backups before uninstalling. Install v2.1.3 and restore your backup.",
+  "Five tabs give charts more room on phones. More opens Screener, Paper Trading, Backtesting, Journal and Settings.",
+  "Timeframe and chart type menus stay on screen as you scroll the toolbar.",
+  "Auto Fit follows each pane’s price axis and keeps manual scaling as new candles arrive.",
+  "Android uses the Heartchart logo throughout and fixes a notification initialization crash in interim builds.",
+  "Windows x64 builds are unsigned. Linux packages remain available from the v2.1.2 release."
 ]

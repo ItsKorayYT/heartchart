@@ -1,13 +1,19 @@
 # Changelog
 
-## Unreleased
+## [2.1.3](https://github.com/ItsKorayYT/heartchart/releases/tag/v2.1.3) — 2026-12-20
+
+### Distribution
+
+- Android now uses a dedicated release certificate. The v2.1.2 debug APK cannot be updated in place. Export a backup outside the app before removing it, then restore the backup after installing v2.1.3.
+- This release includes a universal APK for ARM64 and x86-64 and unsigned Windows x64 installer and standalone builds.
+- Linux packaging and launch checks now cover x64 and ARM64 in the desktop workflows. Linux downloads remain available from v2.1.2.
 
 ### Android and mobile
 
 - The bottom bar now has five destinations with equal touch targets. More opens a sheet for Screener, Paper Trading, Backtesting, Journal and Settings.
 - Timeframe, chart type and chart action menus stay visible above the scrolling toolbar. They reposition when the visible screen changes.
 - Android now uses the Heartchart mark for adaptive, round and legacy launcher icons, the splash screen and notifications. The adaptive foreground fits inside the 66 dp safe circle.
-- Android notifications specify their icon when sent. This avoids a startup crash in builds that supplied an unsupported global notification configuration.
+- Android notifications specify their icon when sent. Removing an unsupported global notification configuration fixes a startup crash in interim builds. Release builds keep the notification drawable during resource shrinking.
 
 ### Charts
 
