@@ -4,6 +4,9 @@ fn main() {
         "about",
         "open_external",
         "updates_enabled",
+        "check_update",
+        "download_update",
+        "install_update",
         "fetch_public_market_data",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))

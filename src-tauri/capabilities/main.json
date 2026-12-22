@@ -3,6 +3,10 @@
   "description": "Local Heartchart window",
   "windows": ["main"],
   "permissions": [
+    "allow-updates-enabled",
+    "allow-check-update",
+    "allow-download-update",
+    "allow-install-update",
     "allow-save-export",
     "allow-about",
     "allow-open-external",

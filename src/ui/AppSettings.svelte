@@ -46,7 +46,7 @@
   import { assetClassLabel } from '../lib/exchanges/identity'
   import { parseBackup } from '../lib/backup'
   import { exportBackup, replaceBackup, type SavedBars } from '../lib/storage'
-  import { nativeApp, nativeDesktop, isNativeHttpAvailable, showNativeAbout } from '../lib/platform'
+  import { nativeApp, isNativeHttpAvailable, showNativeAbout } from '../lib/platform'
   import packageInfo from '../../package.json' with { type: 'json' }
   import NativeUpdates from './NativeUpdates.svelte'
   let {
@@ -104,9 +104,10 @@
     ['Performance', Gauge],
     ['Workspaces', PanelsTopLeft],
     ['Storage & backups', Database],
+    ...(nativeApp ? [['Updates', Download] as const] : []),
     ['About', Info],
   ] as const
-  let group = $state(untrack(() => initial === 'Updates' ? 'About' : initial)),
+  let group = $state(untrack(() => initial)),
     capture = $state<Command | null>(null),
     msg = $state(''),
     confirm = $state(''),
@@ -726,6 +727,8 @@
           <button class="primary" onclick={apply}>Confirm and reload</button
           ><button onclick={() => (confirm = '')}>Cancel</button>
         </div>{/if}
+    {:else if group === 'Updates' && nativeApp}
+      <NativeUpdates blocked={updateBlocked} onBusy={updateBusy} />
     {:else}<div class="about">
         <img src="/mark.svg" width="42" height="42" alt="" />
         <h2>Heartchart</h2>
@@ -741,9 +744,6 @@
               <p>License index is unavailable.</p>
             {/await}
           </details>
-          {#if nativeDesktop}
-            <NativeUpdates blocked={updateBlocked} onBusy={updateBusy} checkOnOpen={initial === 'Updates'} />
-          {/if}
         {:else}<a href="/downloads/" target="_blank" rel="noreferrer">Download Heartchart</a><a
           href="/licenses/index.txt"
           target="_blank"

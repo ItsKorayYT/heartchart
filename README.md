@@ -2,7 +2,7 @@
   <img src="public/icon-192.png" width="72" height="72" alt="">
   <h1>Heartchart</h1>
   <p>A multi-exchange charting terminal for spot and perpetual markets.</p>
-  <p><strong><a href="https://itskorayyt.github.io/heartchart/">Download for Windows, Linux &amp; Android</a></strong> · <a href="https://github.com/ItsKorayYT/heartchart/releases/latest">Latest release</a> · <a href="LICENSE">GPLv3</a></p>
+  <p><strong><a href="https://github.com/ItsKorayYT/heartchart/releases/latest">Download for Windows, Linux &amp; Android</a></strong> · <a href="LICENSE">GPLv3</a></p>
 </div>
 
 ![Heartchart desktop workspace with a price chart, indicators, and market sidebar](docs/screenshots/desktop-crypto.png)
@@ -11,15 +11,20 @@
 
 | Platform | Which download to choose |
 | --- | --- |
-| **Windows x64** | Choose the setup executable for a guided installation, or the standalone executable to run Heartchart directly. Both are unsigned in v2.1.3. |
-| **Linux x64 and ARM64** | For Linux packages, see [v2.1.2](https://github.com/ItsKorayYT/heartchart/releases/tag/v2.1.2). Download the AppImage for your processor, make it executable with `chmod +x`, and open it. On Debian-based systems, install the matching `.deb` with `sudo apt install ./filename.deb`. |
+| **Windows x64** | Choose the setup executable for a guided installation or the standalone executable to run directly. Windows updates use the installer. Neither executable has an Authenticode certificate. |
+| **Linux x86_64** | Download the AppImage, run `chmod +x Heartchart_2.1.4_amd64.AppImage`, then launch it from a writable folder. |
 | **Android** | Install the release-signed universal APK for ARM64 and x86-64 devices. |
 
-**Upgrading from the v2.1.2 debug APK** — Android requires a fresh install because the signing certificate changed. Export your data under **Settings → Storage & backups** and save it outside the app before uninstalling. Uninstalling deletes local app data. Restore your backup after installing v2.1.3.
+Install v2.1.4 manually to enable future updates. On Android install directly over the production v2.1.3 APK. If you still have the v2.1.2 debug APK, export your data under **Settings → Storage & backups** and save it outside the app before uninstalling. That build uses a different signing certificate. Restore the backup after installing the release APK.
 
-## New in v2.1.3
+## New in v2.1.4
 
 See the [changelog](CHANGELOG.md) for all changes.
+
+- Check for signed GitHub Releases in **Settings → Updates**. Automatic checks run daily. Downloads are opt-in.
+- Tap to place the crosshair, then drag anywhere on the chart like a touchpad. Lift and reposition your finger without moving the crosshair. Tap again to dismiss.
+- Switch instruments and pan vertically without jumping back to the previous price range. Each pane keeps its own scale.
+- Run the Linux x86_64 AppImage directly and receive future updates in place.
 
 - On phones, use **Chart**, **Watchlist**, **Markets**, **Draw** and **More**. Open **More** for Screener, Paper Trading, Backtesting, Journal and Settings. Swipe down, tap outside the sheet or use Android Back to dismiss it.
 - Swipe the chart toolbar sideways to reach additional controls. Timeframe and chart type menus stay within the visible screen.
@@ -67,6 +72,8 @@ icons, fonts and dependency notices.
 4. Open the site once online to populate the offline shell and candle cache. On a supported browser, use its install command or Add to Home Screen. Production installation and service workers require HTTPS. Localhost also works for testing.
 
 When a new shell finishes downloading, the terminal offers **Update available · Reload**. Older fingerprinted assets can remain on the server for users finishing an earlier session.
+
+On Windows x64, Linux AppImage and Android, open **Settings → Updates** for signed GitHub Releases. Checks run daily. Downloads are opt-in and installation requires confirmation. See [native release staging and key recovery](docs/native-updates.md).
 
 See [Chart workspace refinement](docs/refinement.md) for pane controls, watchlist and depth settings, and performance measurements. The [analysis tools guide](docs/expansion.md) covers replay, custom timeframes, alerts, the screener, synthetic charts, volume profiles, indicators, and perpetual market analytics.
 

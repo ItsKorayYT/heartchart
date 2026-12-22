@@ -57,9 +57,9 @@ Pass a separate `--artifact` per file. Allowed package kinds are `installer`, `s
 
 To transfer local data, open **Application settings → Storage & backups → Export backup** in the source app. Use **Import backup** in the destination and confirm the replacement. Export the destination first if it already contains data. Provider credentials are excluded from backups and must be entered separately. Web and native profiles have independent storage.
 
-## Signed desktop updates
+## Signed native updates
 
-The default build has no updater endpoint or public key. To prepare a signed channel, use a local Tauri config overlay with a trusted HTTPS endpoint, its updater public key, and `bundle.createUpdaterArtifacts: true`. Provide the private key and its password only through the release environment's `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The endpoint must return the version, release notes, package URL and signature in Tauri's updater manifest format. The app reports unavailable servers and checks only from the desktop menu or About. Installation requires confirmation, is blocked during replay, and never calls an automatic frontend reload. Mobile packages follow their distribution channel.
+Starting with 2.1.4, Windows x64, Linux AppImage and Android APK builds check GitHub Releases daily and through **Settings → Updates**. The app pins the updater public key and verifies signatures on both the feed and the selected package. Downloads are opt-in. Installation requires confirmation and is blocked during replay. Follow the [release staging and recovery guide](native-updates.md) to sign the complete set of assets offline.
 
 Updater signatures authenticate updates to Heartchart. Authenticode, Developer ID and notarization separately establish trust with the operating system. Use separate credentials for each. See the [Tauri updater configuration](https://v2.tauri.app/plugin/updater/) and [platform signing guides](https://v2.tauri.app/distribute/sign/windows/).
 

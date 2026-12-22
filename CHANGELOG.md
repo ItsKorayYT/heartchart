@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.1.4](https://github.com/ItsKorayYT/heartchart/releases/tag/v2.1.4) — 2026-12-22
+
+- **Integrated GitHub auto-updater.** Windows x64, Linux AppImage and Android check for signed releases every 24 hours. Settings → Updates offers manual checks, release notes, optional automatic downloads, progress, skip and reminder controls. Installation requires confirmation.
+- **Touchpad-style crosshair.** Tap to place the cursor, drag from anywhere to move it relative to its current position and tap to dismiss. Reposition your finger without losing the selected candle.
+- **Price-axis fix.** Switching instruments, exchanges or timeframes clears stale gestures and pending scale changes. Vertical drags start from the newly displayed range, independently in each pane.
+- **Linux AppImage.** The x86_64 AppImage joins the Windows x64 installer and standalone executable and the universal Android APK.
+
+Install this first updater-enabled release manually. The Android production certificate is unchanged from v2.1.3. Windows updates use the installer even if you launched a standalone copy.
+
 ## [2.1.3](https://github.com/ItsKorayYT/heartchart/releases/tag/v2.1.3) — 2026-12-20
 
 ### Distribution

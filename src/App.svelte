@@ -85,6 +85,7 @@
   import { read, save } from './lib/storage'
   import { exportCharts, type Capture } from './lib/export-chart'
   import { nativeApp, nativeDesktop, nativeMobile, nativeNotificationPermission, openNativeLink, sendNativeNotification } from './lib/platform'
+  import { updates as nativeUpdates } from './lib/updates.svelte'
   import ChartSettings from './ui/ChartSettings.svelte'
   import ComparisonSettings from './ui/charting/ComparisonSettings.svelte'
   import OrderFlowPanel from './ui/charting/OrderFlowPanel.svelte'
@@ -1110,6 +1111,7 @@
       void openNativeLink(link.href).catch((error) => tell(String(error)))
     }
     if (nativeApp) {
+      void nativeUpdates.start()
       document.addEventListener('click', externalLink)
       void nativeNotificationPermission().then((permission) => {
         notificationPermission = permission
@@ -1123,6 +1125,7 @@
           return
         }
         appGroup = payload === 'backup' ? 'Storage & backups' : 'Updates'
+        if (payload === 'updates') void nativeUpdates.check()
         void open('application')
       }),
     ).catch(() => undefined) : undefined
@@ -1165,6 +1168,7 @@
       document.removeEventListener('visibilitychange', visibility)
       window.removeEventListener('heartchart-system-back', systemBack)
       document.removeEventListener('click', externalLink)
+      nativeUpdates.stop()
       void menuListener?.then((unlisten) => unlisten?.())
       document.removeEventListener('fullscreenchange', fullscreen)
       reg?.removeEventListener('updatefound', found)
@@ -2547,6 +2551,16 @@
           {/each}
         </div>
       </div>
+    </div>
+  {/if}
+  {#if nativeApp && nativeUpdates.notice && nativeUpdates.release && !modal && !toast && !replay}
+    <div class="toast" role="status">
+      <button onclick={() => {
+        nativeUpdates.notice = false
+        appGroup = 'Updates'
+        void open('application')
+      }}>Heartchart {nativeUpdates.release.version} · Review update</button>
+      <button onclick={() => nativeUpdates.defer()}>Later</button>
     </div>
   {/if}
   {#if toast}<div class="toast" role="status">

@@ -139,5 +139,5 @@ Those workflows have not been run. Apple builds require macOS/Xcode with
 appropriate signing and provisioning; Linux requires a WebKitGTK stack. These
 platforms remain **unverified**.
 
-The signed desktop updater stays disabled in the default production
-configuration pending a release endpoint and public key.
+The checks above predate the signed channel. For 2.1.4 and later, see
+[native update verification and release staging](native-updates.md).

@@ -1,3 +1,4 @@
+mod updates;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -313,29 +314,6 @@ fn about(app: tauri::AppHandle) {
         .show(|_| {});
 }
 
-#[tauri::command]
-fn updates_enabled(app: tauri::AppHandle) -> bool {
-    #[cfg(desktop)]
-    {
-        use tauri_plugin_updater::{Config, UpdaterExt};
-        let Some(settings) = app.config().plugins.0.get("updater") else {
-            return false;
-        };
-        let Ok(config) = serde_json::from_value::<Config>(settings.clone()) else {
-            return false;
-        };
-        !config.pubkey.trim().is_empty()
-            && !config.endpoints.is_empty()
-            && config.endpoints.iter().all(|url| url.scheme() == "https")
-            && app.updater().is_ok()
-    }
-    #[cfg(mobile)]
-    {
-        let _ = app;
-        false
-    }
-}
-
 fn is_app_origin(url: &Url, dev_url: Option<&Url>) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
         return false;
@@ -447,8 +425,11 @@ pub fn run() {
                 .open_js_links_on_click(false)
                 .build(),
         )
+        .manage(updates::Updates::default())
         .manage(Mutex::new(()))
         .manage(MarketHttp(build_market_http()));
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(updates::android_plugin());
     #[cfg(desktop)]
     let builder = {
         use tauri_plugin_window_state::{Builder, StateFlags};
@@ -463,7 +444,10 @@ pub fn run() {
             save_export,
             about,
             open_external,
-            updates_enabled,
+            updates::updates_enabled,
+            updates::check_update,
+            updates::download_update,
+            updates::install_update,
             fetch_public_market_data
         ])
         .setup(|app| {

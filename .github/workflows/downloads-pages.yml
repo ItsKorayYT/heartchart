@@ -1,7 +1,5 @@
 name: Publish Heartchart downloads
 on:
-  release:
-    types: [published]
   workflow_dispatch:
 permissions:
   contents: read

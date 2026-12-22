@@ -42,6 +42,14 @@
       "capabilities": ["main", "desktop"]
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQzRTQ0RjgzQUYyMkJBREMKUldUY3VpS3ZnMC9rMDRxR2JrUnBQaWlRYkFOOGo1eThhU2JzZHdrMnhKZmR1dnJHcWM5N01RWS8K",
+      "requireSignedVersion": true,
+      "endpoints": ["https://github.com/ItsKorayYT/heartchart/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  },
   "bundle": {
     "active": true,
     "category": "Finance",

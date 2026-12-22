@@ -1,7 +1,11 @@
 [CmdletBinding()]
 param(
     [ValidateSet('All', 'Windows', 'Android')]
-    [string]$Target = 'All'
+    [string]$Target = 'All',
+    [switch]$SignedUpdates,
+    [string]$LinuxX64,
+    [string]$LinuxArm64,
+    [string]$Notes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -9,6 +13,14 @@ $root = Split-Path -Parent $PSScriptRoot
 $buildWindows = $Target -ne 'Android'
 $buildAndroid = $Target -ne 'Windows'
 $buildLock = $null
+if ($SignedUpdates -and ($Target -ne 'All' -or !$LinuxX64 -or !$Notes)) {
+    throw 'SignedUpdates requires Target All, LinuxX64 and Notes.'
+}
+if ($SignedUpdates) {
+    $LinuxX64 = (Resolve-Path -LiteralPath $LinuxX64).Path
+    if ($LinuxArm64) { $LinuxArm64 = (Resolve-Path -LiteralPath $LinuxArm64).Path }
+    $Notes = (Resolve-Path -LiteralPath $Notes).Path
+}
 
 function Invoke-BuildCommand {
     param([string]$Program, [string[]]$Arguments)
@@ -104,6 +116,15 @@ try {
             if (!$savedEnvironment[$name] -and (Test-Path -LiteralPath $cache)) {
                 [Environment]::SetEnvironmentVariable($name, $cache, 'Process')
             }
+        }
+        if ($SignedUpdates) {
+            if (Test-Path -LiteralPath 'src-tauri/gen/android/keystore.properties') {
+                throw 'Offline staging requires unsigned Gradle output. An existing Gradle signing configuration was found.'
+            }
+            Invoke-BuildCommand npm.cmd @('run', 'native', '--', 'android', 'build', '--apk', '--target', 'aarch64', 'x86_64', '--', '--locked')
+            $apk = 'src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk'
+            & "$PSScriptRoot/stage-updates.ps1" -WindowsInstaller $packages[$setup] -WindowsStandalone $packages["Heartchart_${version}_x64_standalone.exe"] -UnsignedApk $apk -LinuxX64 $LinuxX64 -LinuxArm64 $LinuxArm64 -Notes $Notes
+            return
         }
         Invoke-BuildCommand npm.cmd @('run', 'native:android:apk')
         Invoke-BuildCommand npm.cmd @('run', 'native:android:aab')

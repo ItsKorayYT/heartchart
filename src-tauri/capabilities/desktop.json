@@ -4,12 +4,9 @@
   "windows": ["main"],
   "platforms": ["windows", "macOS", "linux"],
   "permissions": [
-    "allow-updates-enabled",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "core:resources:allow-close",
-    "core:window:allow-set-fullscreen",
-    "updater:allow-check",
-    "updater:allow-download-and-install"
+    "core:window:allow-set-fullscreen"
   ]
 }

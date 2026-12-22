@@ -21,6 +21,9 @@ src-tauri/icons/StoreLogo.png
 src-tauri/icons/Square*Logo.png
 *.jks
 *.keystore
+*.p12
+*.dpapi
+*.key
 
 /hcx/
 /hcx-inside/

@@ -1,6 +1,6 @@
 [package]
 name = "heartchart"
-version = "2.1.3"
+version = "2.1.4"
 authors = ["ItsKorayYT"]
 homepage = "https://itskorayyt.github.io/heartchart/"
 license = "GPL-3.0-only"
@@ -19,6 +19,11 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
+serde_json = "=1.0.154"
+semver = "=1.0.28"
+minisign-verify = "=0.3.0"
+sha2 = "=0.10.9"
+tempfile = "=3.27.0"
 base64 = "=0.22.1"
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
@@ -31,7 +36,6 @@ tauri-plugin-notification = "=2.8.1"
 tauri-plugin-opener = "=2.7.3"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-serde_json = "=1.0.154"
 tauri-plugin-updater = "=2.14.1"
 tauri-plugin-window-state = "=2.5.0"
 

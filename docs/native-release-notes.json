@@ -1,8 +1,7 @@
 [
-  "Android now uses a release certificate. If you have the v2.1.2 debug APK, export your data under Storage & backups before uninstalling. Install v2.1.3 and restore your backup.",
-  "Five tabs give charts more room on phones. More opens Screener, Paper Trading, Backtesting, Journal and Settings.",
-  "Timeframe and chart type menus stay on screen as you scroll the toolbar.",
-  "Auto Fit follows each pane’s price axis and keeps manual scaling as new candles arrive.",
-  "Android uses the Heartchart logo throughout and fixes a notification initialization crash in interim builds.",
-  "Windows x64 builds are unsigned. Linux packages remain available from the v2.1.2 release."
+  "Integrated GitHub auto-updater. Open Settings → Updates to check now, read release notes or enable automatic downloads. Checks run daily and installation requires confirmation.",
+  "Tap the chart to place the crosshair, then drag anywhere like a touchpad. Lift and reposition your finger without losing the candle. Tap again to dismiss.",
+  "Fixed the price axis jumping back to the previous instrument after a vertical drag. Each pane now starts from its own visible range.",
+  "Linux x86_64 AppImage support includes signed in-place updates.",
+  "Install v2.1.4 manually to enable future updates. The Android APK retains the v2.1.3 production certificate. Windows updates use the installer."
 ]

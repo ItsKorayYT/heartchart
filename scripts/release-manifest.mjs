@@ -8,6 +8,7 @@ const { values } = parseArgs({
   options: {
     output: { type: 'string', default: 'release-artifacts/downloads' },
     artifact: { type: 'string', multiple: true, default: [] },
+    updates: { type: 'string' },
   },
 })
 const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
@@ -49,7 +50,30 @@ for (const option of values.artifact) {
 }
 
 await mkdir(output, { recursive: true })
+if (values.updates) {
+  const { stageUpdates } = await import('./sign-updates.mjs')
+  await stageUpdates(output, version, artifacts, values.updates)
+}
 await writeFile(join(output, 'SHA256SUMS.txt'), artifacts.map(({ file, sha256 }) => `${sha256}  packages/${file}\n`).join(''))
 const temporary = join(output, `manifest.${process.pid}.tmp`)
 await writeFile(temporary, JSON.stringify({ version, artifacts }, null, 2) + '\n')
 await rename(temporary, join(output, 'manifest.json'))
+
+// GitHub serves release assets by basename. Stage a flat, explicit upload set
+// and include metadata and detached signatures in the public checksums.
+if (values.updates) {
+  const release = join(output, 'github')
+  await mkdir(release)
+  const sums = []
+  for (const file of [
+    ...artifacts.flatMap(({ file }) => [join('packages', file), join('packages', file + '.sig')]),
+    'latest.json', 'latest.json.sig', 'android.json', 'android.json.sig', 'manifest.json',
+  ]) {
+    const target = join(release, basename(file))
+    await copyFile(join(output, file), target)
+    const hash = createHash('sha256')
+    for await (const chunk of createReadStream(target)) hash.update(chunk)
+    sums.push(hash.digest('hex') + '  ' + basename(file))
+  }
+  await writeFile(join(release, 'SHA256SUMS.txt'), sums.join('\n') + '\n')
+}

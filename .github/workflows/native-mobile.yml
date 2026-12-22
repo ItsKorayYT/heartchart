@@ -26,6 +26,13 @@ jobs:
       - run: rustup target add aarch64-linux-android x86_64-linux-android
       - run: npm ci
       - run: npm run native:android:apk
+      - name: Build universal APK for offline production signing
+        run: npm run native -- android build --apk --target aarch64 x86_64 -- --locked
+      - uses: actions/upload-artifact@v6
+        with:
+          name: heartchart-android-release-input
+          path: src-tauri/gen/android/app/build/outputs/apk/universal/release/*-unsigned.apk
+          if-no-files-found: error
       - run: npm run native:android:aab
       - name: Stage test APK and unsigned AAB
         run: |

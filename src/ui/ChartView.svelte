@@ -5,11 +5,11 @@
     init,
     dispose,
     type Chart,
-    type Crosshair,
     type KLineData,
   } from 'klinecharts'
   import { CircleDot, RotateCcw, Crosshair as CrossIcon } from '@lucide/svelte'
   import { automaticPriceScale, observePriceScale } from '../lib/price-scale'
+  import { observeTouchCrosshair } from '../lib/touch-crosshair'
   import { ChartFeed, type HistoryState } from '../lib/chart-data'
   import { chartStyles, refreshFlowStudies, registerTools, syncAnalyticsPanel, syncStudies } from '../lib/chart-tools'
   import { chartFont } from '../lib/chart-font'
@@ -25,7 +25,7 @@
     type Study,
     type Appearance,
   } from '../lib/studies'
-  import { price, compact, durationMs, type Interval, type Candle } from '../lib/market'
+  import { price, compact, percent, durationMs, type Interval, type Candle } from '../lib/market'
   import type { ExchangeHub } from '../lib/exchanges/hub'
   import type { Instrument, MarketKey } from '../lib/exchanges/types'
   import { supportsVolume } from '../lib/exchanges/types'
@@ -222,6 +222,7 @@
     enabledStudies.some((study) => study.visible !== false && advancedStudies[study.name]?.flow))
   let restoreViewport = untrack(() => viewport)
   let host = $state<HTMLDivElement>(undefined!)
+  let touch: ReturnType<typeof observeTouchCrosshair> | undefined
   let chart = $state.raw<Chart>(),
     feed: ChartFeed | undefined,
     book: DrawingBook | undefined
@@ -443,17 +444,28 @@
       scheduleTradeOverlay()
     })
 
+    const navigable = () => !drawing && !profilePicking && !selectReplay &&
+      status.kind !== 'loading' && !!c.getDataList().length
+    touch = observeTouchCrosshair(c, host, () => appearance.crosshair && navigable(), () => {
+      hover = undefined
+      hoverIndex = -1
+      if (!syncing) oncross?.(undefined)
+    })
+    const scale = observePriceScale(c, host, syncPriceScale, () => !touch?.active() && navigable())
     feed = new ChartFeed(
       c,
       stream,
       (s) => {
         status = s
+        if (s.kind === 'loading') touch?.clear()
+        scale.setLoading(s.kind === 'loading')
       },
       (bar) => {
         last = bar
         onbar(bar)
       },
       () => {
+        touch?.schedule()
         if (scripts.length) scriptRevision++
       },
       (result) => {
@@ -471,6 +483,7 @@
       () => action?.('objects'),
     )
     c.subscribeAction('onVisibleRangeChange', () => {
+      touch?.schedule()
       scheduleTradeOverlay()
       if (syncing) return
       const range = c.getVisibleRange(),
@@ -479,28 +492,24 @@
         to = bars[Math.min(bars.length - 1, range.to - 1)]?.timestamp
       if (from && to && from < to) onwindow?.(from, to)
     })
-    c.subscribeAction('onCrosshairChange', (data) => {
-      const cr = data as Crosshair | undefined
+    c.subscribeAction('onCrosshairChange', () => {
+      const cr = touch?.current()
       if (!appearance.crosshair || cr?.x === undefined) {
         hover = undefined
         return
       }
-      const point = c.convertFromPixel([{ x: cr.x, y: cr.y ?? 0 }], {
-        paneId: cr.paneId,
-      })
-      const index = (Array.isArray(point) ? point[0] : point)?.dataIndex
-      hoverIndex = index ?? -1
-      hover = cr.kLineData ?? c.getDataList()[index ?? -1]
-      if (!syncing) oncross?.(hover?.timestamp)
+      hoverIndex = cr.dataIndex ?? -1
+      const previous = hover?.timestamp
+      hover = cr.kLineData
+      if (!syncing && previous !== hover?.timestamp) oncross?.(hover?.timestamp)
     })
     const resize = new ResizeObserver(() => {
       if (host.clientWidth && host.clientHeight) c.resize()
+      touch?.schedule()
       scheduleTradeOverlay()
     })
     resize.observe(host)
     chart = c
-    const stopScale = observePriceScale(c, host, syncPriceScale,
-      () => !drawing && !profilePicking && !selectReplay && !!c.getDataList().length)
     syncPriceScale()
     let mounted = true
     void document.fonts.load('500 11px ' + chartFont).then(() => {
@@ -510,11 +519,15 @@
       mounted = false
       if (overlayFrame) cancelAnimationFrame(overlayFrame)
       overlayFrame = 0
-      stopScale()
+      scale.dispose()
+      touch?.dispose()
       resize.disconnect()
       feed?.stop()
       dispose(host)
     }
+  })
+  $effect(() => {
+    if (!appearance.crosshair || drawing || selectReplay || profilePicking) untrack(() => touch?.clear())
   })
   $effect(() => {
     const c = chart,
@@ -526,7 +539,7 @@
       r = cursor ? 0 : refresh
     if (!c) return
     untrack(() => {
-      hover = undefined
+      if (!touch?.active()) hover = undefined
       book?.selectMarket(drawingPrefix(paneId) + m)
       feed?.select(m, i, p, v, priorRefresh >= 0 && r !== priorRefresh, cursor)
       syncPriceScale()
@@ -832,7 +845,10 @@
     ))
   }
   export function syncCross(timestamp?: number) {
-    if (!chart) return
+    if (!chart || status.kind === 'loading' || !appearance.crosshair) return
+    syncing = true
+    touch?.clear()
+    syncing = false
     const rect = chart.getSize('candle_pane', 'main')
     const pt = timestamp
       ? chart.convertToPixel([{ timestamp }], { paneId: 'candle_pane' })
@@ -844,6 +860,9 @@
         ? {}
         : { x, y: (rect?.height ?? 0) / 2, paneId: 'candle_pane' },
     )
+    const cr = touch?.current()
+    hoverIndex = x === undefined ? -1 : cr?.dataIndex ?? -1
+    hover = x === undefined ? undefined : cr?.kLineData
   }
   export function syncWindow(from: number, to: number) {
     if (!chart || syncing) return
@@ -1006,7 +1025,8 @@
   role="region"
   aria-label="Market price chart"
   oncontextmenu={context}
-  onpointerleave={() => {
+  onpointerleave={(event) => {
+    if (event.pointerType === 'touch') return
     hover = undefined
     oncross?.(undefined)
   }}
@@ -1057,7 +1077,7 @@
     {#if !replay && appearance.countdown && last}<small class="candle-clock"
         >Close in {countdown(last.timestamp, interval, clock)}</small
       >{/if}
-    {#if appearance.ohlc}<div class="ohlc"
+    {#if appearance.ohlc}<div class="ohlc" class:inspecting={!!hover}
         title={capabilities.transformed
           ? 'Transformed representation values. Execution and paper fills use the raw market prices shown in the summary.'
           : undefined}>
@@ -1068,7 +1088,10 @@
               class:down={current && current.close < current.open}
               >{price(item[1], places)}</strong
           ></span
-        >{/each}{#if !instrument.synthetic}<span
+        >{/each}{#if hover && hover.open && !instrument.synthetic}<span
+          class:up={hover.close >= hover.open} class:down={hover.close < hover.open}
+          title="Candle change">{percent((hover.close - hover.open) / Math.abs(hover.open) * 100)}</span
+        >{/if}{#if !instrument.synthetic}<span
           class="legend-vol"
           title={volumeAvailable
             ? undefined
@@ -1345,6 +1368,7 @@
 </div>
 
 <style>
+  .ohlc.inspecting .legend-vol { display: inline; }
   .chart-loading {
     z-index: 5;
     background: radial-gradient(ellipse at center, color-mix(in srgb, var(--purple) 6%, var(--chart-bg)), var(--chart-bg) 68%);

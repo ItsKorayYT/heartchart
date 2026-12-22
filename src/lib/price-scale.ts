@@ -8,6 +8,45 @@ type PriceAxis = YAxis & {
 }
 type ChartWithStore = Chart & {
   getChartStore(): { getPressedOverlayInfo(): { overlay: unknown } }
+  _chartEvent: {
+    stopFlingScroll(): void
+    touchCancelEvent(event: { x: number; y: number }): void
+    _prevYAxisRanges: Map<YAxis, AxisRange>
+    _mouseDownWidget: unknown
+    _event: {
+      _clearLongTapTimeout(): void
+      _resetTapTimeout(): void
+      _resetClickTimeout(): void
+      _stopPinch(): void
+      _unsubscribeRootTouchEvents: (() => void) | null
+      _unsubscribeRootMouseEvents: (() => void) | null
+      _mousePressed: boolean
+      _activeTouchId: number | null
+      _touchMoveStartCoordinate: unknown
+      _longTapActive: boolean
+    }
+  }
+}
+
+// setSymbol/setPeriod reset Auto Fit but retain the axis object and its
+// gesture history. End this chart's document-level drag listeners as well.
+function cancelGesture(chart: ChartWithStore) {
+  const events = chart._chartEvent
+  const input = events._event
+  events.stopFlingScroll()
+  input._clearLongTapTimeout()
+  input._resetTapTimeout()
+  input._resetClickTimeout()
+  input._stopPinch()
+  input._unsubscribeRootTouchEvents?.()
+  input._unsubscribeRootMouseEvents?.()
+  input._unsubscribeRootTouchEvents = input._unsubscribeRootMouseEvents = null
+  input._mousePressed = input._longTapActive = false
+  input._activeTouchId = input._touchMoveStartCoordinate = null
+  events._mouseDownWidget = null
+  // Use the engine's cancel path to clear scaling, scroll and range snapshots
+  // without dispatching a click to a widget on the replacement chart.
+  events.touchCancelEvent({ x: -1, y: -1 })
 }
 
 function priceAxis(chart: Chart) {
@@ -45,9 +84,11 @@ function pan(axis: PriceAxis, range: AxisRange, fraction: number) {
 }
 
 export function observePriceScale(chart: Chart, host: HTMLElement, sync: () => void, canPan: () => boolean) {
+  const engine = chart as ChartWithStore
   const controller = new AbortController()
   const options = { signal: controller.signal, capture: true, passive: true }
   let frame = 0
+  let loading = false
   function schedule() {
     // Axis drags and double taps mutate the flag without emitting onZoom.
     if (!frame) frame = requestAnimationFrame(() => { frame = 0; sync() })
@@ -57,16 +98,26 @@ export function observePriceScale(chart: Chart, host: HTMLElement, sync: () => v
   // at pointer down. Handle the first vertical gesture, then leave it to KLine.
   let activePointer: number | undefined
   let start: { pointer: PointerEvent; axis: PriceAxis; range: AxisRange; height: number; moving: boolean } | undefined
+  // Old bars remain in getDataList() until the init callback. Don't let
+  // native axis drags or wheel zoom freeze those prices in manual mode.
+  for (const name of ['mousedown', 'touchstart', 'wheel'] as const) {
+    host.addEventListener(name, event => {
+      if (loading) event.stopPropagation()
+    }, options)
+  }
   host.addEventListener('pointerdown', (event) => {
     start = undefined
-    if (!event.isPrimary || event.button !== 0) return
+    if (loading || !event.isPrimary || event.button !== 0) return
+    // touchEndEvent skips cleanup when the finger leaves every widget.
+    // Only the upcoming native down event may seed this gesture's ranges.
+    engine._chartEvent._prevYAxisRanges.clear()
     activePointer = event.pointerId
     if (!canPan()) return
     const axis = priceAxis(chart)
     if (!axis?.getAutoCalcTickFlag() || !axis.scrollZoomEnabled) return
     const plot = chart.getDom('candle_pane', 'main')
     if (!plot?.contains(event.target as Node) || !plot.clientHeight) return
-    start = { pointer: event, axis, range: axis.getRange(), height: plot.clientHeight, moving: false }
+    start = { pointer: event, axis, range: { ...axis.getRange() }, height: plot.clientHeight, moving: false }
   }, options)
   window.addEventListener('pointermove', (event) => {
     if (!event.buttons || event.pointerId !== activePointer) return
@@ -79,7 +130,7 @@ export function observePriceScale(chart: Chart, host: HTMLElement, sync: () => v
       if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return
       if (Math.abs(dx) >= Math.abs(dy) || !canPan() ||
           (event.pointerType === 'touch' && event.timeStamp - pointer.timeStamp > 450) ||
-          (chart as ChartWithStore).getChartStore().getPressedOverlayInfo().overlay) {
+          engine.getChartStore().getPressedOverlayInfo().overlay) {
         start = undefined
         return
       }
@@ -96,8 +147,25 @@ export function observePriceScale(chart: Chart, host: HTMLElement, sync: () => v
     }, options)
   }
   for (const name of ['wheel', 'dblclick', 'touchend'] as const) host.addEventListener(name, schedule, options)
-  return () => {
-    controller.abort()
-    cancelAnimationFrame(frame)
+  return {
+    setLoading(value: boolean) {
+      if (value) {
+        loading = true
+        activePointer = start = undefined
+        cancelAnimationFrame(frame)
+        frame = 0
+        cancelGesture(engine)
+      } else if (loading) {
+        // Request layout even when indicator calculations defer the usual
+        // tick build. KLineCharts flushes layout before the next input task.
+        chart.resize()
+        loading = false
+        sync()
+      }
+    },
+    dispose() {
+      controller.abort()
+      cancelAnimationFrame(frame)
+    },
   }
 }
