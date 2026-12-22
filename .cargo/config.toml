@@ -1,0 +1,12 @@
+# Repository-local Cargo build settings tuned for 16 GB RAM laptops (Ryzen 7 6800H: 8c/16t).
+#
+# - Keeps incremental dev compilation enabled by default and avoids setting release-only
+#   RUSTFLAGS here so `cargo check`, `cargo test`, and `tauri dev` share one warm fingerprint.
+# - Release/reproducible builds explicitly override CARGO_INCREMENTAL=0 via `scripts/build-release.mjs`
+#   and `scripts/build-reproducible.mjs`.
+# - Override concurrency at any time via `CARGO_BUILD_JOBS=<n>` or `-j <n>`.
+# - Optional `sccache` is auto-enabled by build scripts only for non-incremental release workloads
+#   when installed on PATH (gracefully skipped otherwise).
+
+[build]
+jobs = 4

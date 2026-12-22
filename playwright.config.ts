@@ -5,10 +5,12 @@ import { defineConfig } from '@playwright/test'
 const port = Number(process.env.PW_PORT || 4173)
 const host = process.env.PW_HOST || '127.0.0.1'
 const baseURL = process.env.PW_BASE_URL || `http://${host}:${port}`
+const envWorkers = Number(process.env.HEARTCHART_PW_WORKERS)
+const workers = Number.isInteger(envWorkers) && envWorkers >= 1 ? envWorkers : 1
 
 export default defineConfig({
   testDir: 'tests/browser',
-  workers: 1,
+  workers,
   timeout: 90000,
   expect: { timeout: 15000 },
   use: {

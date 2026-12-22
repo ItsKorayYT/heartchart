@@ -21,12 +21,36 @@ abstract class BuildTask : DefaultTask() {
     @Input
     var release: Boolean? = null
 
+    private fun abiForTarget(targetName: String): String? = when (targetName) {
+        "aarch64" -> "arm64-v8a"
+        "armv7" -> "armeabi-v7a"
+        "i686" -> "x86"
+        "x86_64" -> "x86_64"
+        else -> null
+    }
+
     @TaskAction
     fun assemble() {
         val rootDirRel = rootDirRel ?: throw GradleException("rootDirRel cannot be null")
         val target = target ?: throw GradleException("target cannot be null")
         val release = release ?: throw GradleException("release cannot be null")
-        val executable = if (Os.isFamily(Os.FAMILY_WINDOWS)) "npm.cmd" else "npm"
+
+        // Development-only fast path: when `scripts/build-android.mjs` already compiled the exact
+        // debug native library and linked it into jniLibs, skip the redundant second Node/Tauri/Cargo
+        // round-trip. Never enabled for release builds or direct Gradle/Tauri invocations.
+        if (!release && System.getenv("HEARTCHART_SKIP_GRADLE_RUST_BUILD") == "1") {
+            val abi = abiForTarget(target)
+            if (abi != null) {
+                val prebuilt = File(projectDir, "src/main/jniLibs/$abi/libheartchart_lib.so")
+                if (prebuilt.exists() && prebuilt.length() > 0L) {
+                    logger.lifecycle("Reusing freshly built debug native library at ${prebuilt.path} (HEARTCHART_SKIP_GRADLE_RUST_BUILD=1)")
+                    return
+                }
+            }
+        }
+
+        val executable = System.getenv("HEARTCHART_NPM")?.takeIf { it.isNotBlank() }
+            ?: if (Os.isFamily(Os.FAMILY_WINDOWS)) "npm.cmd" else "npm"
 
         execOperations.exec {
             workingDir(File(projectDir, rootDirRel))
