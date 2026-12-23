@@ -15,6 +15,7 @@ import { read, save } from './storage'
 import { toolNames } from './studies'
 import { calculateVolumeProfile, defaultProfile, profileBar } from './volume-profile'
 import { chartMarkers } from './chart-markers'
+import { smoothBrush } from './brush'
 export interface FibLevel { ratio: number; visible: boolean; color?: string }
 export const defaultFibLevels: FibLevel[] = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1].map(ratio => ({ ratio, visible: true }))
 export interface Ink {
@@ -229,7 +230,7 @@ export function registerDrawings() {
       name: 'hc_' + name,
       totalStep: marker ? 2 : base?.totalStep ?? steps[name] ?? (three ? 4 : 3),
       drawingMode: name === 'brush' ? 'continuous' : 'step',
-      needDefaultPointFigure: true,
+      needDefaultPointFigure: name !== 'brush',
       needDefaultXAxisFigure: name === 'crossLine' || base?.needDefaultXAxisFigure,
       needDefaultYAxisFigure: !priceLevel && base?.needDefaultYAxisFigure,
       createYAxisFigures: priceLevel ? priceLevelFigure : undefined,
@@ -238,7 +239,7 @@ export function registerDrawings() {
       createPointFigures(args) {
         const { coordinates, overlay } = args,
           [a, b, c] = coordinates,
-          [v, w, z] = overlay.points.map((p) => p.value ?? 0)
+          [v, w, z] = overlay.points.slice(0, 3).map((p) => p.value ?? 0)
         if (!a) return []
         const d = (overlay.extendData as Ink | undefined) ?? ink,
           figs: OverlayFigure[] = []
@@ -259,6 +260,12 @@ export function registerDrawings() {
           )
         } else if (name === 'fibonacciLine') {
           figs.push(...retracementFigures(args, d))
+        } else if (name === 'brush') {
+          if (b) figs.push({
+            type: 'line',
+            attrs: { coordinates: smoothBrush(coordinates) },
+            styles: { smooth: true, lineCap: 'round', lineJoin: 'round' },
+          })
         } else if (base?.createPointFigures) {
           const native = base.createPointFigures(args)
           figs.push(...(Array.isArray(native) ? native : [native]))
@@ -279,9 +286,6 @@ export function registerDrawings() {
               attrs: { x: a.x + 8, y: a.y - 6, text: d.label || 'Callout', baseline: 'bottom' },
             },
           )
-        } else if (name === 'brush') {
-          for (let index = 1; index < coordinates.length; index++)
-            figs.push(line(coordinates[index - 1], coordinates[index]))
         } else if (name === 'elliottWave') {
           for (let index = 1; index < coordinates.length; index++)
             figs.push(line(coordinates[index - 1], coordinates[index]))
@@ -720,6 +724,7 @@ export class DrawingBook {
   private create(name: string, d?: Drawing, points?: Partial<Point>[]) {
     const model = d ?? {
       ...ink,
+      width: name === 'brush' ? 3 : ink.width,
       color: chartMarkers[name]?.color ?? ink.color,
       label: name === 'note' ? 'Text annotation' : '',
     }
@@ -735,8 +740,21 @@ export class DrawingBook {
       lock: model.lock,
       onDrawEnd: ({ overlay }) => {
         this.pending = ''
-        this.active = ''
-        this.selected = overlay.id
+        if (name === 'brush') {
+          // KLineCharts can dispatch a click immediately after mouse-up. Let it
+          // finish before handing the next stroke a fresh overlay.
+          queueMicrotask(() => {
+            if (this.active === 'brush' && !this.pending) this.pending = this.create('brush')
+          })
+          if (overlay.points.length < 2) {
+            this.chart.removeOverlay({ id: overlay.id })
+            return
+          }
+          this.selected = ''
+        } else {
+          this.active = ''
+          this.selected = overlay.id
+        }
         this.commit([
           ...this.data,
           {
@@ -787,9 +805,9 @@ export class DrawingBook {
   private restore() {
     this.chart.removeOverlay({ groupId })
     this.selected = ''
-    this.pending = ''
-    this.active = ''
     for (const d of this.data) this.create(d.name, d)
+    this.pending = this.active === 'brush' ? this.create('brush') : ''
+    if (!this.pending) this.active = ''
     this.notify()
   }
   select(id: string) {
@@ -803,6 +821,7 @@ export class DrawingBook {
     this.notify()
   }
   draw(name: string) {
+    if (name === 'brush' && this.active === name) return this.cancel()
     this.cancel()
     this.hidden = false
     this.active = name
