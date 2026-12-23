@@ -241,6 +241,81 @@ test('shows loading context and removes only the selected drawing with Backspace
   await expect.poll(drawings).toEqual(['horizontalRayLine', 'fibonacciLine'])
 })
 
+test('brush stays active for separate strokes until explicitly deselected', async ({ page }, testInfo) => {
+  await fixtureHistory(page)
+  await page.routeWebSocket('wss://api.hyperliquid.xyz/ws', () => {})
+  await page.goto('/')
+  await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
+  const box = (await page.locator('.chart-canvas').boundingBox())!
+  const hint = page.locator('.draw-hint')
+  const brush = page.getByRole('button', { name: 'Use Brush / freehand', exact: true })
+  const strokes = () => page.evaluate(() =>
+    JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]')
+      .map((d: { name: string; points: unknown[] }) => [d.name, d.points.length > 1]))
+  await page.getByRole('button', { name: 'Shapes & annotations', exact: true }).click()
+  await page.getByRole('button', { name: 'Brush / freehand', exact: true }).click()
+  await page.mouse.click(box.x + 180, box.y + 160)
+  for (const offset of [0, 100]) {
+    await page.mouse.move(box.x + 200 + offset, box.y + 180 + offset / 2)
+    await page.mouse.down()
+    for (let i = 1; i <= 50; i++) {
+      const t = i / 50
+      await page.mouse.move(box.x + 200 + offset + 220 * t * t - 40 * t,
+        box.y + 180 + offset / 2 - 70 * (1 - (1 - t) ** 4) + (i % 3))
+    }
+    await page.mouse.up()
+    await expect(hint).toContainText('Brush / freehand')
+    await expect(brush).toHaveClass(/chosen/)
+  }
+  const both = [['brush', true], ['brush', true]]
+  await expect.poll(strokes).toEqual(both)
+  await page.mouse.move(2, 2)
+  await page.screenshot({ path: testInfo.outputPath('brush.png'),
+    clip: { x: box.x + 165, y: box.y + 85, width: 350, height: 170 } })
+  await page.getByRole('button', { name: 'Undo drawing' }).click()
+  await expect.poll(strokes).toEqual(both.slice(0, 1))
+  await page.getByRole('button', { name: 'Redo drawing' }).click()
+  await expect.poll(strokes).toEqual(both)
+  await expect(hint).toContainText('Brush / freehand')
+  await brush.click()
+  await expect(hint).toHaveCount(0)
+  await brush.click()
+  await hint.getByRole('button', { name: 'Cancel' }).click()
+  await expect(hint).toHaveCount(0)
+  await expect.poll(strokes).toEqual(both)
+})
+
+test.describe('touch brush', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('lifting a finger finishes only the current stroke', async ({ page }) => {
+    await fixtureHistory(page)
+    await page.routeWebSocket('wss://api.hyperliquid.xyz/ws', () => {})
+    await page.goto('/')
+    await expect(page.locator('.ohlc strong').first()).not.toHaveText('—')
+    await page.locator('.mobile-nav').getByRole('button', { name: 'Draw', exact: true }).tap()
+    await page.getByRole('button', { name: 'Shapes & annotations', exact: true }).tap()
+    await page.getByRole('button', { name: 'Brush / freehand', exact: true }).tap()
+    const box = (await page.locator('.chart-canvas').boundingBox())!
+    const session = await page.context().newCDPSession(page)
+    for (const y of [145, 210]) {
+      for (let i = 0; i <= 12; i++) {
+        await session.send('Input.dispatchTouchEvent', {
+          type: i ? 'touchMove' : 'touchStart', touchPoints: [{ x: box.x + 60 + i * 12, y: box.y + y + i * 3 }],
+        })
+      }
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect(page.locator('.draw-hint')).toContainText('Brush / freehand')
+    }
+    await session.detach()
+    await page.locator('.draw-hint button').tap()
+    await expect(page.locator('.draw-hint')).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() =>
+      JSON.parse(localStorage.getItem('heartchart.v1.drawings.hyperliquid:perp:BTC') || '[]')
+        .map((d: { name: string }) => d.name))).toEqual(['brush', 'brush'])
+  })
+})
+
 test('expanded drawing tools create and persist objects', async ({ page }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -294,6 +369,8 @@ test('expanded drawing tools create and persist objects', async ({ page }) => {
   await page.mouse.move(box.x + 420, box.y + 300, { steps: 12 })
   await page.mouse.move(box.x + 500, box.y + 240, { steps: 12 })
   await page.mouse.up()
+  await expect(page.locator('.draw-hint')).toContainText('Brush / freehand')
+  await page.keyboard.press('Escape')
   await expect(page.locator('.draw-hint')).toHaveCount(0)
 
   await expect
