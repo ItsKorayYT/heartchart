@@ -12,14 +12,20 @@
 | Platform | Which download to choose |
 | --- | --- |
 | **Windows x64** | Choose the setup executable for a guided installation or the standalone executable to run directly. Windows updates use the installer. Neither executable has an Authenticode certificate. |
-| **Linux x86_64** | Download the AppImage, run `chmod +x Heartchart_2.1.4_amd64.AppImage`, then launch it from a writable folder. |
+| **Linux x86_64** | Download the AppImage, run `chmod +x Heartchart_2.1.5_amd64.AppImage`, then launch it from a writable folder. |
 | **Android** | Install the release-signed universal APK for ARM64 and x86-64 devices. |
 
-Install v2.1.4 manually to enable future updates. On Android install directly over the production v2.1.3 APK. If you still have the v2.1.2 debug APK, export your data under **Settings → Storage & backups** and save it outside the app before uninstalling. That build uses a different signing certificate. Restore the backup after installing the release APK.
+From v2.1.4, open **Settings → Updates** to install the latest signed release. Earlier versions require a manual update. On Android install directly over the production v2.1.3 APK. If you still have the v2.1.2 debug APK, export your data under **Settings → Storage & backups** and save it outside the app before uninstalling. That build uses a different signing certificate. Restore the backup after installing the release APK.
 
-## New in v2.1.4
+## New in v2.1.5
+
+- Draw smooth, rounded brush strokes with a mouse or touch. New strokes default to 3 px, and existing drawings keep their saved thickness.
+- Keep drawing after each stroke, even when using undo or redo. Select the brush again, press Escape, tap Cancel or choose another tool to finish.
+- [Development builds](docs/build-performance.md) reuse cached work and limit memory use on 16 GB machines.
 
 See the [changelog](CHANGELOG.md) for all changes.
+
+## Using Heartchart
 
 - Check for signed GitHub Releases in **Settings → Updates**. Automatic checks run daily. Downloads are opt-in.
 - Tap to place the crosshair, then drag anywhere on the chart like a touchpad. Lift and reposition your finger without moving the crosshair. Tap again to dismiss.

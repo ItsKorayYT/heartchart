@@ -71,6 +71,7 @@ jobs:
       - run: npm run native -- build --ci --target "${{ matrix.target }}" --bundles "${{ matrix.bundles }}" -- --locked
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
+          CARGO_INCREMENTAL: '0'
       - name: Stage packages and checksums
         env:
           PLATFORM: ${{ matrix.platform }}

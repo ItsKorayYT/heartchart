@@ -1,7 +1,5 @@
 [
-  "Integrated GitHub auto-updater. Open Settings → Updates to check now, read release notes or enable automatic downloads. Checks run daily and installation requires confirmation.",
-  "Tap the chart to place the crosshair, then drag anywhere like a touchpad. Lift and reposition your finger without losing the candle. Tap again to dismiss.",
-  "Fixed the price axis jumping back to the previous instrument after a vertical drag. Each pane now starts from its own visible range.",
-  "Linux x86_64 AppImage support includes signed in-place updates.",
-  "Install v2.1.4 manually to enable future updates. The Android APK retains the v2.1.3 production certificate. Windows updates use the installer."
+  "Brush strokes now have smoother curves and rounded ends. New strokes start at 3 px. Existing drawings keep their saved thickness.",
+  "Draw several strokes in a row with a mouse or touch. Undo and redo each stroke separately. Press Escape, tap Cancel, select the brush again or choose another tool to stop drawing.",
+  "Development builds reuse more cached work and limit parallel tasks on 16 GB machines."
 ]

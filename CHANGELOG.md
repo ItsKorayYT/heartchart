@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.1.5](https://github.com/ItsKorayYT/heartchart/releases/tag/v2.1.5) — 2026-12-25
+
+- **Smoother brush.** Freehand strokes have rounded ends and no longer show an editing handle at every point. New strokes default to 3 px. Existing strokes keep their saved thickness.
+- **Keep drawing.** The brush stays active between strokes and through undo and redo. Select it again, press Escape, tap Cancel or choose another tool to stop.
+- **Development builds.** Incremental checks, cached web assets and targeted Windows and Android builds reduce repeated work and disk writes. Worker limits reduce memory use on 16 GB machines.
+
 ## [2.1.4](https://github.com/ItsKorayYT/heartchart/releases/tag/v2.1.4) — 2026-12-22
 
 - **Integrated GitHub auto-updater.** Windows x64, Linux AppImage and Android check for signed releases every 24 hours. Settings → Updates offers manual checks, release notes, optional automatic downloads, progress, skip and reminder controls. Installation requires confirmation.
