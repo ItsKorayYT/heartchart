@@ -285,9 +285,15 @@ export function buildCargoEnv({ mode = 'dev', androidTarget = null, extraEnv = {
   const env = { ...process.env }
 
   const nodeDir = dirname(nodeInfo.node)
-  if (existsSync(nodeDir) && !(env.PATH || '').toLowerCase().startsWith(nodeDir.toLowerCase())) {
-    const sep = process.platform === 'win32' ? ';' : ':'
-    env.PATH = `${nodeDir}${sep}${env.PATH || ''}`
+  // Spreading process.env loses Windows' case-insensitive lookup. A second
+  // PATH key can shadow the inherited Path and hide Cargo from child processes.
+  const windows = process.platform === 'win32'
+  const pathKey = windows ? Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH' : 'PATH'
+  const searchPath = env[pathKey] || ''
+  const sep = windows ? ';' : ':'
+  const first = searchPath.split(sep, 1)[0]
+  if (existsSync(nodeDir) && (windows ? first.toLowerCase() !== nodeDir.toLowerCase() : first !== nodeDir)) {
+    env[pathKey] = searchPath ? `${nodeDir}${sep}${searchPath}` : nodeDir
   }
   if (existsSync(nodeInfo.npm)) {
     env.HEARTCHART_NPM = nodeInfo.npm

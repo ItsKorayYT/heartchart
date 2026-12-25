@@ -156,6 +156,16 @@ describe('build-cache content-addressed invalidation', () => {
 })
 
 describe('verify scope classification & dev/prod isolation', () => {
+  it('preserves the inherited tool search path without shadowing Windows Path', () => {
+    const pathKeys = (env: NodeJS.ProcessEnv) => Object.keys(env).filter(key => key.toUpperCase() === 'PATH')
+    const [key] = pathKeys(process.env)
+    for (const mode of ['test', 'release']) {
+      const env = buildCargoEnv({ mode })
+      expect(pathKeys(env)).toEqual([key])
+      expect(env[key].endsWith(process.env[key]!)).toBe(true)
+    }
+  })
+
   it('classifies docs-only changes without triggering frontend, Rust, or Android rebuilds', () => {
     const scope = classifyChangedFiles(['docs/build-performance.md', 'AGENTS.md', 'CHANGELOG.md', 'README.md'])
     expect(scope.docsOnly).toBe(true)
